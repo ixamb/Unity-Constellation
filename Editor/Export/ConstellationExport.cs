@@ -107,7 +107,7 @@ namespace Constellation.Editor.Export
         /// Batch-mode entry point, e.g. for CI:
         /// <c>Unity -batchmode -quit -projectPath . -executeMethod Constellation.Export.ConstellationExport.ExportFromCommandLine
         /// -constellationOutput Exports/graph.json [-constellationFormat json|dot|mermaid|unused-csv]
-        /// [-constellationScope assets-only|assets|packages] [-constellationCenter Assets/Scenes/Main.unity -constellationDepth 2]</c>
+        /// [-constellationScope assets-only|assets|packages] [-constellationExcludePlugins] [-constellationCenter Assets/Scenes/Main.unity -constellationDepth 2]</c>
         /// </summary>
         public static void ExportFromCommandLine()
         {
@@ -117,7 +117,8 @@ namespace Constellation.Editor.Export
                 string output = GetArgument(args, "-constellationOutput")
                     ?? throw new ArgumentException("Missing -constellationOutput <path>.");
                 string format = (GetArgument(args, "-constellationFormat") ?? Path.GetExtension(output).TrimStart('.')).ToLowerInvariant();
-                ScanScope scope = ParseScope(GetArgument(args, "-constellationScope"));
+                ScanScope scope = ScanScopes.WithPluginsExcluded(ParseScope(GetArgument(args, "-constellationScope")),
+                    Array.IndexOf(args, "-constellationExcludePlugins") >= 0);
 
                 if (!ConstellationIndex.Rebuild(scope))
                     throw new InvalidOperationException("The scan was canceled.");

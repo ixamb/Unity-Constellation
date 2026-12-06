@@ -152,7 +152,7 @@ namespace Constellation.Editor.Index
                 YamlFilesParsed = yamlCollector.ParsedFiles,
                 BinaryFilesSkipped = yamlCollector.BinaryFiles,
                 AddressableGuids = softCollector.AddressableGuids,
-                Stamps = ComputeStamps(),
+                Stamps = ComputeStamps(scope),
                 PackagesStamp = ComputePackagesStamp(),
                 CodeLinksPending = _scriptsChangedSinceDomainLoad,
             };
@@ -220,10 +220,10 @@ namespace Constellation.Editor.Index
             LoadedFromCache = true;
 
             // What changed while the index was not in memory (editor closed, version control update…).
-            var (changed, deleted) = StampComparer.Compare(_snapshot.Stamps, ComputeStamps());
+            var (changed, deleted) = StampComparer.Compare(_snapshot.Stamps, ComputeStamps(_snapshot.Scope));
             PendingChanged.UnionWith(changed);
             PendingDeleted.UnionWith(deleted);
-            if (_snapshot.Scope == ScanScope.AssetsAndPackages && _snapshot.PackagesStamp != ComputePackagesStamp())
+            if (ScanScopes.GetBase(_snapshot.Scope) == ScanScope.AssetsAndPackages && _snapshot.PackagesStamp != ComputePackagesStamp())
                 RescanReason = "Packages changed since the last scan.";
             else if (PendingChangeCount > MaxIncrementalChanges)
                 RescanReason = $"{PendingChangeCount} assets changed since the last scan.";
@@ -274,12 +274,12 @@ namespace Constellation.Editor.Index
         /// <summary>Size of the cache file in bytes, or 0.</summary>
         public static long CacheSize => File.Exists(CachePath) ? new FileInfo(CachePath).Length : 0;
 
-        private static Dictionary<string, long> ComputeStamps()
+        private static Dictionary<string, long> ComputeStamps(ScanScope scope)
         {
             var stamps = new Dictionary<string, long>(StringComparer.Ordinal);
             foreach (string path in AssetDatabase.GetAllAssetPaths())
             {
-                if (!path.StartsWith("Assets/", StringComparison.Ordinal))
+                if (!path.StartsWith("Assets/", StringComparison.Ordinal) || ScanScopes.IsExcluded(path, scope))
                     continue;
                 long stamp = GetStamp(path);
                 if (stamp != 0)
@@ -348,8 +348,9 @@ namespace Constellation.Editor.Index
             Changed?.Invoke();
         }
 
+        /// <summary>Changes that matter: scanned assets, plus excluded ones that may have been moved out of the graph.</summary>
         private static bool IsTracked(string path) =>
-            AssetDependencyCollector.IsInScope(path, _snapshot.Scope) || path.StartsWith("Assets/", StringComparison.Ordinal);
+            ScanScopes.IsScanned(path, _snapshot.Scope) || ScanScopes.IsUnderAssets(path);
 
         private static bool IsCodeFile(string path) =>
             path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
@@ -408,8 +409,9 @@ namespace Constellation.Editor.Index
 
                     string guid = AssetDatabase.AssetPathToGUID(path);
                     Type mainType = string.IsNullOrEmpty(guid) || AssetDatabase.IsValidFolder(path) ? null : AssetDatabase.GetMainAssetTypeAtPath(path);
-                    if (mainType == null)
+                    if (mainType == null || ScanScopes.IsExcluded(path, scope))
                     {
+                        // Moved into an excluded folder: its old path is in the deleted list and is removed below.
                         _snapshot.Stamps.Remove(path);
                         continue;
                     }

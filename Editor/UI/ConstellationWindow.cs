@@ -43,6 +43,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>Scan strictly Assets/: nothing outside it is read or shown (on by default).</summary>
         [SerializeField] private bool assetsOnly = true;
+
+        /// <summary>Leave "Plugins" / "Plugin" folders out of the scan.</summary>
+        [SerializeField] private bool excludePlugins;
         [SerializeField] private bool showDetails = true;
         [SerializeField] private View view;
         [SerializeField] private int graphDepth = 2;
@@ -88,9 +91,11 @@ namespace Constellation.Editor.UI
         private ScrollView _content;
         private Label _statusLabel;
 
-        private ScanScope CurrentScope => assetsOnly ? ScanScope.AssetsOnly
+        private ScanScope CurrentScope => ScanScopes.WithPluginsExcluded(
+            assetsOnly ? ScanScope.AssetsOnly
             : includePackages ? ScanScope.AssetsAndPackages
-            : ScanScope.Assets;
+            : ScanScope.Assets,
+            excludePlugins);
 
         [MenuItem("Window/Constellation/Links")]
         private static void OpenFromMenu() => Open();
@@ -256,6 +261,14 @@ namespace Constellation.Editor.UI
             };
             packagesToggle.AddToClassList("cst-toolbar-checkbox");
             packagesToggle.SetEnabled(!assetsOnly);
+            Toggle pluginsToggle = new()
+            {
+                text = "Exclude Plugins",
+                tooltip = "Leave the \"Plugins\" (or \"Plugin\") folders out of the scan, wherever they are: "
+                          + "their assets are neither read nor shown, and links to them are dropped.",
+                value = excludePlugins,
+            };
+            pluginsToggle.AddToClassList("cst-toolbar-checkbox");
 
             // Changing the scope rescans right away (if the project was already scanned). If the user cancels
             // the scan, the checkboxes go back to the scope of the index actually shown.
@@ -265,10 +278,13 @@ namespace Constellation.Editor.UI
                 if (ConstellationIndex.Graph != null && ConstellationIndex.Scope != CurrentScope
                     && !ConstellationIndex.Rebuild(CurrentScope))
                 {
-                    assetsOnly = ConstellationIndex.Scope == ScanScope.AssetsOnly;
-                    includePackages = ConstellationIndex.Scope == ScanScope.AssetsAndPackages || (assetsOnly && includePackages);
+                    ScanScope indexed = ConstellationIndex.Scope;
+                    assetsOnly = ScanScopes.GetBase(indexed) == ScanScope.AssetsOnly;
+                    includePackages = ScanScopes.GetBase(indexed) == ScanScope.AssetsAndPackages || (assetsOnly && includePackages);
+                    excludePlugins = ScanScopes.ExcludesPlugins(indexed);
                     assetsOnlyToggle.SetValueWithoutNotify(assetsOnly);
                     packagesToggle.SetValueWithoutNotify(includePackages);
+                    pluginsToggle.SetValueWithoutNotify(excludePlugins);
                     packagesToggle.SetEnabled(!assetsOnly);
                 }
                 Refresh();
@@ -283,8 +299,14 @@ namespace Constellation.Editor.UI
                 includePackages = evt.newValue;
                 OnScopeChanged();
             });
+            pluginsToggle.RegisterValueChangedCallback(evt =>
+            {
+                excludePlugins = evt.newValue;
+                OnScopeChanged();
+            });
             toolbar.Add(assetsOnlyToggle);
             toolbar.Add(packagesToggle);
+            toolbar.Add(pluginsToggle);
 
             Toggle detailsToggle = new() { text = "Details", value = showDetails };
             detailsToggle.AddToClassList("cst-toolbar-checkbox");
