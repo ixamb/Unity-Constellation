@@ -67,6 +67,80 @@ namespace Constellation.Editor.Core
             return inside;
         }
 
+        /// <summary>Top of the outline above <paramref name="x"/> (smallest y of its edges there; y grows downward), or null.</summary>
+        public static float? TopAt(IReadOnlyList<(float x, float y)> polygon, float x)
+        {
+            float? top = null;
+            for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+            {
+                (float xi, float yi) = polygon[i];
+                (float xj, float yj) = polygon[j];
+                if (x < Math.Min(xi, xj) || x > Math.Max(xi, xj))
+                    continue;
+                float y = Math.Abs(xj - xi) < 0.001f ? Math.Min(yi, yj) : yi + (yj - yi) * (x - xi) / (xj - xi);
+                top = top.HasValue ? Math.Min(top.Value, y) : y;
+            }
+            return top;
+        }
+
+        /// <summary>
+        /// Where a zone's name goes: a tab of <paramref name="width"/> × <paramref name="height"/> straddling the top
+        /// edge of its outline, at the highest point when free, else slid along the edge to the first place that
+        /// covers none of the tabs already placed (those of enclosing zones, placed first). Takes no room in the
+        /// layout: the outline stays around the members alone. Returns (left, top).
+        /// </summary>
+        public static (float x, float y) PlaceTab(IReadOnlyList<(float x, float y)> outline, float width, float height,
+            IReadOnlyList<(float x, float y, float width, float height)> placed, float margin = 2f)
+        {
+            float minX = float.MaxValue, maxX = float.MinValue, topX = 0f, topY = float.MaxValue;
+            foreach ((float x, float y) in outline)
+            {
+                minX = Math.Min(minX, x);
+                maxX = Math.Max(maxX, x);
+                if (y < topY)
+                    (topX, topY) = (x, y);
+            }
+            float low = minX + width * 0.5f + 4f, high = maxX - width * 0.5f - 4f;
+            if (low > high)
+                low = high = (minX + maxX) * 0.5f;
+
+            (float x, float y) Tab(float centerX)
+            {
+                float top = TopAt(outline, centerX) ?? topY;
+                return (centerX - width * 0.5f, top - height * 0.5f);
+            }
+            bool Free((float x, float y) tab)
+            {
+                foreach ((float x, float y, float w, float h) other in placed)
+                {
+                    if (tab.x < other.x + other.w + margin && other.x < tab.x + width + margin
+                        && tab.y < other.y + other.h + margin && other.y < tab.y + height + margin)
+                        return false;
+                }
+                return true;
+            }
+
+            float start = Math.Max(low, Math.Min(high, topX));
+            (float x, float y) first = Tab(start);
+            if (Free(first))
+                return first;
+            float step = Math.Max(8f, width * 0.25f);
+            for (int k = 1; k <= 40; k++)
+            {
+                foreach (float candidate in new[] { start + k * step, start - k * step })
+                {
+                    if (candidate < low || candidate > high)
+                        continue;
+                    (float x, float y) tab = Tab(candidate);
+                    if (Free(tab))
+                        return tab;
+                }
+                if (start + k * step > high && start - k * step < low)
+                    break;
+            }
+            return first;
+        }
+
         private static float Cross((float x, float y) o, (float x, float y) a, (float x, float y) b) =>
             (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
     }

@@ -252,11 +252,8 @@ namespace Constellation.Editor.UI
             }
             if (model.Zones.Count > 0)
             {
-                layout.SetGroups(model.Zones.Select(z =>
-                {
-                    (float width, float height) = GetZoneLabelSize(z.Label);
-                    return new LayoutGroup(z.Id, z.ParentId, z.MemberIds, width, height);
-                }));
+                // Zone names take no room: drawn as tabs on the outlines, they would otherwise stretch the zones.
+                layout.SetGroups(model.Zones.Select(z => new LayoutGroup(z.Id, z.ParentId, z.MemberIds)));
                 // A new map starts zone by zone: mixed groups would jam before they separate.
                 if (GetStartAlpha(known, layout.Bodies.Count) >= 1f)
                     layout.ArrangeByGroups();
@@ -353,10 +350,7 @@ namespace Constellation.Editor.UI
         /// <summary>Font size of zone labels, in pixels: the size of node labels (.cst-graph-label), whatever the zoom.</summary>
         public const float ZoneLabelFontSize = 10f;
 
-        /// <summary>
-        /// Size of a zone's label in pixels; also the room it takes in the layout, in world units (it fits exactly
-        /// at zoom 1).
-        /// </summary>
+        /// <summary>Size of a zone's label (a tab on its outline) in pixels.</summary>
         public static (float width, float height) GetZoneLabelSize(string label) =>
             ((label?.Length ?? 0) * ZoneLabelFontSize * 0.6f + 8f, ZoneLabelFontSize + 4f);
 

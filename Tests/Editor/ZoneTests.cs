@@ -621,6 +621,36 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
+        public void Tab_StraddlesTheTopEdge_AndSlidesOffTheTabsAlreadyPlaced()
+        {
+            // A wide zone; its parent's outline 12 px further out, as nested outlines are drawn.
+            var inner = ZoneOutline.Around(new List<(float, float, float)> { (0f, 100f, 20f), (300f, 140f, 20f) });
+            var outer = ZoneOutline.Around(new List<(float, float, float)> { (0f, 100f, 32f), (300f, 140f, 32f) });
+
+            var placed = new List<(float x, float y, float width, float height)>();
+            (float x, float y) parent = ZoneOutline.PlaceTab(outer, 60f, 14f, placed);
+            float parentTop = ZoneOutline.TopAt(outer, parent.x + 30f).Value;
+            Assert.AreEqual(parentTop, parent.y + 7f, 0.01f, "centered on the edge");
+            Assert.Less(parent.x + 30f, 60f, "at the highest point: the left end");
+            placed.Add((parent.x, parent.y, 60f, 14f));
+
+            (float x, float y) child = ZoneOutline.PlaceTab(inner, 60f, 14f, placed);
+            Assert.AreEqual(ZoneOutline.TopAt(inner, child.x + 30f).Value, child.y + 7f, 0.01f);
+            bool overlap = child.x < parent.x + 62f && parent.x < child.x + 62f && child.y < parent.y + 16f && parent.y < child.y + 16f;
+            Assert.IsFalse(overlap, "slid along its edge, off the parent's tab");
+        }
+
+        [Test]
+        public void ZoneNames_TakeNoRoomInTheLayout()
+        {
+            ProjectMap map = CreateFolderMap();
+            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" };
+            (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false, zones: true);
+            Assert.IsNotEmpty(model.Zones);
+            Assert.IsFalse(model.Zones.Any(z => layout.TryGetGroupLabel(z.Id, out _, out _, out _, out _)));
+        }
+
+        [Test]
         public void Outline_OfOneCircleIsAPolygonAroundIt()
         {
             var outline = ZoneOutline.Around(new List<(float, float, float)> { (10f, 10f, 20f) });
