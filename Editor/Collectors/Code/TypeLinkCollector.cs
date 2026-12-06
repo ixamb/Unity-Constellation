@@ -16,6 +16,7 @@ namespace Constellation.Editor.Collectors.Code
     public sealed class TypeLinkCollector : IGraphCollector
     {
         private const int ProgressInterval = 32;
+        private const int MaxReportedFailures = 5;
 
         private static readonly FieldInfo CustomEditorTarget =
             typeof(CustomEditor).GetField("m_InspectedType", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -33,6 +34,7 @@ namespace Constellation.Editor.Collectors.Code
                 .Where(n => n.InScope && n.Kind == NodeKind.Script && n.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
+            int failed = 0;
             for (int i = 0; i < scripts.Count; i++)
             {
                 Node script = scripts[i];
@@ -45,11 +47,23 @@ namespace Constellation.Editor.Collectors.Code
                 if (script.ClassName == null)
                     script.ClassName = type.FullName;
 
-                CollectFrom(script, type, index, nodes);
-                foreach (CodeUsage usage in CodeUsageScanner.Scan(type, t => index.GetScriptGuid(t) != null))
-                    Link(script, usage.Target, usage.Kind, usage.Description, index, nodes);
+                try
+                {
+                    CollectFrom(script, type, index, nodes);
+                    foreach (CodeUsage usage in CodeUsageScanner.Scan(type, t => index.GetScriptGuid(t) != null))
+                        Link(script, usage.Target, usage.Kind, usage.Description, index, nodes);
+                }
+                catch (Exception exception)
+                {
+                    // One unusual class must not stop the scan of the whole project: its links are left out.
+                    failed++;
+                    if (failed <= MaxReportedFailures)
+                        Debug.LogWarning($"[Constellation] Code links of {script.Path} ({type.FullName}) skipped: {exception}");
+                }
             }
 
+            if (failed > MaxReportedFailures)
+                Debug.LogWarning($"[Constellation] Code links skipped for {failed} scripts in all (only the first {MaxReportedFailures} are detailed).");
             progress?.Invoke("Done", 1f);
             return true;
         }
@@ -94,12 +108,6 @@ namespace Constellation.Editor.Collectors.Code
                 nodes.Graph.AddEdge(source.Id, target.Id, kind, LinkDetail.FromText(kind, text));
         }
 
-        private static string Pretty(Type type)
-        {
-            if (!type.IsGenericType)
-                return type.Name;
-            string name = type.Name.Substring(0, type.Name.IndexOf('`'));
-            return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(Pretty))}>";
-        }
+        private static string Pretty(Type type) => CodeUsageScanner.Pretty(type);
     }
 }

@@ -249,7 +249,11 @@ namespace Constellation.Editor.Collectors.Code
             }
         }
 
-        private static string Pretty(Type type)
+        /// <summary>
+        /// C#-like name of a type: "Singleton&lt;Audio&gt;". A class nested in a generic class is generic too, but its
+        /// name has no "`n" suffix (List&lt;int&gt;.Enumerator).
+        /// </summary>
+        internal static string Pretty(Type type)
         {
             if (type == null)
                 return "?";

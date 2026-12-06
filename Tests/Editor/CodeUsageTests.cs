@@ -128,6 +128,17 @@ namespace Constellation.Tests
             Assert.IsNull(CodeUsageScanner.GetOutermost(typeof(Singleton<>).GetGenericArguments()[0]));
         }
 
+        [Test]
+        public void Pretty_HandlesClassesNestedInGenericClasses()
+        {
+            // Generic (it has the outer class's argument), but no "`1" in its name.
+            Type enumerator = typeof(System.Collections.Generic.List<int>.Enumerator);
+            Assert.IsTrue(enumerator.IsGenericType);
+            Assert.AreEqual("Enumerator<Int32>", CodeUsageScanner.Pretty(enumerator));
+            Assert.AreEqual("Singleton<Audio>", CodeUsageScanner.Pretty(typeof(Singleton<Audio>)));
+            Assert.AreEqual("Manager", CodeUsageScanner.Pretty(typeof(Manager)));
+        }
+
         private class Nested
         {
         }
