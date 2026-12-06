@@ -9,7 +9,9 @@ namespace Constellation.Editor.Collectors.Code
 {
     /// <summary>
     /// Links scripts through their compiled types: inheritance, serialized field types,
-    /// [RequireComponent], [CustomEditor] and [CustomPropertyDrawer]. Read-only (reflection only).
+    /// [RequireComponent], [CustomEditor] and [CustomPropertyDrawer]; and through what their code uses
+    /// (singletons, other static members, component lookups: see <see cref="CodeUsageScanner"/>).
+    /// Read-only (reflection only).
     /// </summary>
     public sealed class TypeLinkCollector : IGraphCollector
     {
@@ -21,7 +23,7 @@ namespace Constellation.Editor.Collectors.Code
         private static readonly FieldInfo PropertyDrawerTarget =
             typeof(CustomPropertyDrawer).GetField("m_Type", BindingFlags.Instance | BindingFlags.NonPublic);
 
-        public string DisplayName => "Script types";
+        public string DisplayName => "Script types and code usages";
 
         public bool Collect(DependencyGraph graph, ScanScope scope, ProgressCallback progress)
         {
@@ -44,6 +46,8 @@ namespace Constellation.Editor.Collectors.Code
                     script.ClassName = type.FullName;
 
                 CollectFrom(script, type, index, nodes);
+                foreach (CodeUsage usage in CodeUsageScanner.Scan(type, t => index.GetScriptGuid(t) != null))
+                    Link(script, usage.Target, usage.Kind, usage.Description, index, nodes);
             }
 
             progress?.Invoke("Done", 1f);
@@ -86,7 +90,7 @@ namespace Constellation.Editor.Collectors.Code
             if (guid == null)
                 return;
             Node target = nodes.GetByGuid(guid);
-            if (target != null)
+            if (target != null && target.Id != source.Id)
                 nodes.Graph.AddEdge(source.Id, target.Id, kind, LinkDetail.FromText(kind, text));
         }
 

@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Constellation.Editor.UI
 {
-    /// <summary>Link families the user can show or hide in the constellation view.</summary>
+    /// <summary>Link families the user can show or hide in the constellation view (values are saved: keep them).</summary>
     [Flags]
     public enum LinkGroup
     {
@@ -15,7 +15,10 @@ namespace Constellation.Editor.UI
         Prefabs = 1 << 2,
         Code = 1 << 3,
         Soft = 1 << 4,
-        All = AssetReferences | Scripts | Prefabs | Code | Soft,
+        Singletons = 1 << 5,
+        StaticAccesses = 1 << 6,
+        ComponentLookups = 1 << 7,
+        All = AssetReferences | Scripts | Prefabs | Code | Soft | Singletons | StaticAccesses | ComponentLookups,
     }
 
     /// <summary>Colors and groupings shared by the constellation view and its legend.</summary>
@@ -61,6 +64,9 @@ namespace Constellation.Editor.UI
             EdgeKind.RequiresComponent,
             EdgeKind.FieldType,
             EdgeKind.EditorFor,
+            EdgeKind.SingletonAccess,
+            EdgeKind.ComponentLookup,
+            EdgeKind.StaticAccess,
             EdgeKind.UsesScript,
             EdgeKind.SoftReference,
             EdgeKind.References,
@@ -80,6 +86,9 @@ namespace Constellation.Editor.UI
                 case EdgeKind.RequiresComponent: return new Color32(255, 120, 90, 255);  // salmon
                 case EdgeKind.EditorFor: return new Color32(186, 170, 120, 255);         // khaki
                 case EdgeKind.SoftReference: return new Color32(110, 235, 140, 255);     // green
+                case EdgeKind.SingletonAccess: return new Color32(255, 70, 70, 255);     // red
+                case EdgeKind.StaticAccess: return new Color32(40, 190, 170, 255);       // teal
+                case EdgeKind.ComponentLookup: return new Color32(255, 140, 220, 255);   // pink
                 default: return new Color32(205, 212, 232, 255);
             }
         }
@@ -97,6 +106,9 @@ namespace Constellation.Editor.UI
                 case EdgeKind.RequiresComponent: return "RequireComponent";
                 case EdgeKind.EditorFor: return "Editor / drawer";
                 case EdgeKind.SoftReference: return "Soft reference";
+                case EdgeKind.SingletonAccess: return "Singleton access";
+                case EdgeKind.StaticAccess: return "Static access";
+                case EdgeKind.ComponentLookup: return "Component lookup";
                 default: return kind.ToString();
             }
         }
@@ -131,6 +143,9 @@ namespace Constellation.Editor.UI
             if ((groups & LinkGroup.Prefabs) != 0) kinds |= PrefabKinds;
             if ((groups & LinkGroup.Code) != 0) kinds |= CodeKinds;
             if ((groups & LinkGroup.Soft) != 0) kinds |= EdgeKind.SoftReference;
+            if ((groups & LinkGroup.Singletons) != 0) kinds |= EdgeKind.SingletonAccess;
+            if ((groups & LinkGroup.StaticAccesses) != 0) kinds |= EdgeKind.StaticAccess;
+            if ((groups & LinkGroup.ComponentLookups) != 0) kinds |= EdgeKind.ComponentLookup;
             return kinds;
         }
 
@@ -142,6 +157,9 @@ namespace Constellation.Editor.UI
             if ((kinds & PrefabKinds) != 0) groups |= LinkGroup.Prefabs;
             if ((kinds & CodeKinds) != 0) groups |= LinkGroup.Code;
             if ((kinds & EdgeKind.SoftReference) != 0) groups |= LinkGroup.Soft;
+            if ((kinds & EdgeKind.SingletonAccess) != 0) groups |= LinkGroup.Singletons;
+            if ((kinds & EdgeKind.StaticAccess) != 0) groups |= LinkGroup.StaticAccesses;
+            if ((kinds & EdgeKind.ComponentLookup) != 0) groups |= LinkGroup.ComponentLookups;
             return groups;
         }
 
@@ -154,6 +172,9 @@ namespace Constellation.Editor.UI
                 case LinkGroup.Prefabs: return "Prefab instances & variants";
                 case LinkGroup.Code: return "Code (inheritance, fields, requires, editors)";
                 case LinkGroup.Soft: return "Soft references (by name)";
+                case LinkGroup.Singletons: return "Singleton accesses (X.Instance…)";
+                case LinkGroup.StaticAccesses: return "Static accesses (other static members)";
+                case LinkGroup.ComponentLookups: return "Component lookups (GetComponent<T>…)";
                 default: return group.ToString();
             }
         }

@@ -482,6 +482,17 @@ namespace Constellation.Editor.Core
             }
         }
 
+        /// <summary>
+        /// Room a group takes as drawn: its expected radius plus the outline padding (which grows with the levels of
+        /// zones nested inside), or more when its members are actually spread further. The actual spread is capped
+        /// so that groups still mixed together (at the start) do not blow each other apart.
+        /// </summary>
+        private static float GetSeparationRadius(GroupState group)
+        {
+            float expected = group.Radius + ZonePadding + group.NestedLevels * ZonePaddingPerLevel;
+            return Math.Max(expected, Math.Min(group.Extent, expected * 1.6f));
+        }
+
         private void SeparateSiblings(List<int> siblings)
         {
             for (int a = 0; a < siblings.Count; a++)
@@ -499,7 +510,7 @@ namespace Constellation.Editor.Core
                         dy = 0.3f;
                         distance = 1.044f;
                     }
-                    float overlap = first.Radius + second.Radius + GroupGap - distance;
+                    float overlap = GetSeparationRadius(first) + GetSeparationRadius(second) + GroupGap - distance;
                     if (overlap <= 0f)
                         continue;
                     float force = overlap * GroupPush;

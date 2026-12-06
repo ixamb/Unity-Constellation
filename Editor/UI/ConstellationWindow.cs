@@ -38,6 +38,9 @@ namespace Constellation.Editor.UI
         private sealed class Preferences
         {
             public LinkGroup visibleLinks = LinkGroup.All;
+
+            /// <summary>1: the code-usage link groups exist (older preferences did not know them).</summary>
+            public int version;
             public int hiddenKinds;
             public int graphDepth = 2;
             public NeighborhoodDirection graphDirection;
@@ -379,6 +382,8 @@ namespace Constellation.Editor.UI
                 return; // unreadable: keep the defaults
             }
             visibleLinks = preferences.visibleLinks;
+            if (preferences.version < 1)
+                visibleLinks |= LinkGroup.Singletons | LinkGroup.StaticAccesses | LinkGroup.ComponentLookups; // new groups: shown
             hiddenKinds = preferences.hiddenKinds;
             graphDepth = Mathf.Clamp(preferences.graphDepth, 1, 5);
             graphDirection = preferences.graphDirection;
@@ -399,6 +404,7 @@ namespace Constellation.Editor.UI
             string json = JsonUtility.ToJson(new Preferences
             {
                 visibleLinks = visibleLinks,
+                version = 1,
                 hiddenKinds = hiddenKinds,
                 graphDepth = graphDepth,
                 graphDirection = graphDirection,
@@ -662,7 +668,8 @@ namespace Constellation.Editor.UI
             linksMenu.menu.AppendAction("Deselect all", _ => { visibleLinks = LinkGroup.None; Refresh(); },
                 _ => (visibleLinks & LinkGroup.All) == LinkGroup.None ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
             linksMenu.menu.AppendSeparator();
-            foreach (LinkGroup group in new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft })
+            foreach (LinkGroup group in new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft,
+                         LinkGroup.Singletons, LinkGroup.StaticAccesses, LinkGroup.ComponentLookups })
             {
                 linksMenu.menu.AppendAction(ConstellationPalette.GetLabel(group), _ => { visibleLinks ^= group; Refresh(); },
                     _ => (visibleLinks & group) != 0 ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
@@ -1245,6 +1252,12 @@ namespace Constellation.Editor.UI
                 yield return (forward ? "inspected" : "editor", "cst-tag--code");
             if (edge.Has(EdgeKind.SoftReference))
                 yield return ("soft", "cst-tag--soft");
+            if (edge.Has(EdgeKind.SingletonAccess))
+                yield return (forward ? "singleton" : "singleton used", "cst-tag--code");
+            if (edge.Has(EdgeKind.StaticAccess))
+                yield return (forward ? "static access" : "static used", "cst-tag--code");
+            if (edge.Has(EdgeKind.ComponentLookup))
+                yield return (forward ? "GetComponent" : "looked up", "cst-tag--code");
         }
 
         /// <summary>Lists where, inside the source asset, the link comes from.</summary>

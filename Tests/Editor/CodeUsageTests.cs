@@ -1,0 +1,135 @@
+using System;
+using System.Collections;
+using System.Linq;
+using Constellation.Editor.Collectors.Code;
+using Constellation.Editor.Core;
+using Constellation.Tests.CodeUsageSamples;
+using NUnit.Framework;
+
+namespace Constellation.Tests.CodeUsageSamples
+{
+    public class Manager
+    {
+        public static Manager Current;
+        public static int Count;
+        public static Manager Instance { get; private set; }
+        public static event Action Changed;
+        public static void Reset() => Count = 0;
+        public static Manager GetInstance() => Instance;
+        public static void Notify() => Changed?.Invoke();
+    }
+
+    public class Singleton<T> where T : class
+    {
+        private static T _instance;
+        public static T Instance => _instance;
+    }
+
+    public class Audio : Singleton<Audio>
+    {
+    }
+
+    public static class Utils
+    {
+        public const int Max = 3;
+        public static int Twice(int value) => value * 2;
+    }
+
+    public class Health : UnityEngine.MonoBehaviour
+    {
+    }
+
+    public class Player : UnityEngine.MonoBehaviour
+    {
+        private void Start()
+        {
+            Manager.Instance.ToString();
+            Audio audio = Audio.Instance;
+            Utils.Twice(Utils.Max);
+            GetComponent<Health>();
+            Manager.Changed += OnChanged;
+        }
+
+        private void Find() => GetComponent(typeof(Health));
+
+        private void OnChanged()
+        {
+        }
+
+        private IEnumerator Routine()
+        {
+            yield return null;
+            Manager current = Manager.Current;
+        }
+
+        private void Lambda()
+        {
+            Action action = () => Manager.Reset();
+            action();
+        }
+
+        private void Factory() => Manager.GetInstance();
+    }
+}
+
+namespace Constellation.Tests
+{
+    public class CodeUsageTests
+    {
+        private static bool IsSample(Type type) => type.Namespace == typeof(Manager).Namespace;
+
+        private static string[] Describe(Type type) =>
+            CodeUsageScanner.Scan(type, IsSample)
+                .Select(u => $"{u.Kind} {u.Target.Name}: {u.Description}")
+                .OrderBy(s => s, StringComparer.Ordinal)
+                .ToArray();
+
+        [Test]
+        public void Scan_FindsSingletonsStaticAccessesAndLookups()
+        {
+            CollectionAssert.AreEquivalent(new[]
+            {
+                "SingletonAccess Manager: Player.Start → Manager.Instance",
+                "SingletonAccess Audio: Player.Start → Singleton<Audio>.Instance",
+                "StaticAccess Utils: Player.Start → Utils.Twice()",
+                "ComponentLookup Health: Player.Start → GetComponent<Health>",
+                "StaticAccess Manager: Player.Start → Manager.Changed",
+                "ComponentLookup Health: Player.Find → GetComponent<Health>",
+                "SingletonAccess Manager: Player.Routine → Manager.Current",
+                "StaticAccess Manager: Player.Lambda (lambda) → Manager.Reset()",
+                "SingletonAccess Manager: Player.Factory → Manager.GetInstance()",
+            }, Describe(typeof(Player)));
+        }
+
+        [Test]
+        public void Scan_IgnoresTheClassItselfAndFrameworkClasses()
+        {
+            // Manager only uses its own statics; Singleton<T> returns a generic parameter.
+            CollectionAssert.IsEmpty(Describe(typeof(Manager)));
+            CollectionAssert.IsEmpty(Describe(typeof(Singleton<>)));
+            CollectionAssert.IsEmpty(CodeUsageScanner.Scan(typeof(Player), _ => false));
+        }
+
+        [TestCase(typeof(Manager), typeof(Manager), true)]
+        [TestCase(typeof(Singleton<Audio>), typeof(Audio), true)]
+        [TestCase(typeof(Manager), typeof(int), false)]
+        [TestCase(typeof(Utils), typeof(Manager), false)]
+        public void IsSingleton(Type declaring, Type returned, bool expected)
+        {
+            Assert.AreEqual(expected, CodeUsageScanner.IsSingleton(declaring, returned));
+        }
+
+        [Test]
+        public void Outermost_IsTheTopLevelGenericDefinition()
+        {
+            Assert.AreEqual(typeof(Singleton<>), CodeUsageScanner.GetOutermost(typeof(Singleton<Audio>)));
+            Assert.AreEqual(typeof(CodeUsageTests), CodeUsageScanner.GetOutermost(typeof(Nested)));
+            Assert.AreEqual(typeof(Manager), CodeUsageScanner.GetOutermost(typeof(Manager[])));
+            Assert.IsNull(CodeUsageScanner.GetOutermost(typeof(Singleton<>).GetGenericArguments()[0]));
+        }
+
+        private class Nested
+        {
+        }
+    }
+}

@@ -26,7 +26,8 @@ namespace Constellation.Editor.Index
         public const int MaxIncrementalChanges = 1500;
 
         private const EdgeKind AssetKinds = EdgeKind.References | EdgeKind.UsesScript | EdgeKind.PrefabInstance | EdgeKind.PrefabVariant;
-        private const EdgeKind CodeKinds = EdgeKind.Inherits | EdgeKind.FieldType | EdgeKind.RequiresComponent | EdgeKind.EditorFor;
+        private const EdgeKind CodeKinds = EdgeKind.Inherits | EdgeKind.FieldType | EdgeKind.RequiresComponent | EdgeKind.EditorFor
+            | EdgeKind.SingletonAccess | EdgeKind.StaticAccess | EdgeKind.ComponentLookup;
         private const EdgeKind AllKinds = AssetKinds | CodeKinds | EdgeKind.SoftReference;
 
         private static IndexSnapshot _snapshot;

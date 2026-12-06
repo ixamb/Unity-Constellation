@@ -5,9 +5,6 @@ namespace Constellation.Tests
 {
     public class ScanScopeTests
     {
-        [TestCase(ScanScope.AssetsOnly, "Assets/Game/Player.prefab", true, true)]
-        [TestCase(ScanScope.AssetsOnly, "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader", false, false)]
-        [TestCase(ScanScope.AssetsOnly, "ProjectSettings/GraphicsSettings.asset", false, false)]
         [TestCase(ScanScope.Assets, "Assets/Game/Player.prefab", true, true)]
         [TestCase(ScanScope.Assets, "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader", false, true)]
         [TestCase(ScanScope.AssetsAndPackages, "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader", true, true)]
@@ -19,11 +16,13 @@ namespace Constellation.Tests
         }
 
         [Test]
-        public void ProjectSettings_AreNotReadInAssetsOnly()
+        public void RemovedScope_IsNotSupported()
         {
-            Assert.IsFalse(ScanScopes.ReadsProjectSettings(ScanScope.AssetsOnly));
-            Assert.IsTrue(ScanScopes.ReadsProjectSettings(ScanScope.Assets));
-            Assert.IsTrue(ScanScopes.ReadsProjectSettings(ScanScope.AssetsAndPackages));
+            // 2 was "Assets only": an old cache with it must be detected, with or without the Plugins modifier.
+            Assert.IsFalse(ScanScopes.IsSupported((ScanScope)2));
+            Assert.IsFalse(ScanScopes.IsSupported((ScanScope)2 | ScanScope.ExcludePlugins));
+            Assert.IsTrue(ScanScopes.IsSupported(ScanScope.Assets | ScanScope.ExcludePlugins));
+            Assert.IsTrue(ScanScopes.IsSupported(ScanScope.AssetsAndPackages));
         }
 
         [Test]
@@ -32,7 +31,6 @@ namespace Constellation.Tests
             // Values are stored as integers in the cache: the original ones must not change.
             Assert.AreEqual(0, (int)ScanScope.Assets);
             Assert.AreEqual(1, (int)ScanScope.AssetsAndPackages);
-            Assert.AreEqual(2, (int)ScanScope.AssetsOnly);
         }
 
         [TestCase("Assets/Plugins/Vendor/Lib.dll", true)]
@@ -51,7 +49,7 @@ namespace Constellation.Tests
         {
             const string plugin = "Assets/Plugins/Vendor/Lib.prefab";
             const string game = "Assets/Game/Player.prefab";
-            foreach (ScanScope scope in new[] { ScanScope.AssetsOnly, ScanScope.Assets, ScanScope.AssetsAndPackages })
+            foreach (ScanScope scope in new[] { ScanScope.Assets, ScanScope.AssetsAndPackages })
             {
                 ScanScope excluding = ScanScopes.WithPluginsExcluded(scope, true);
                 Assert.AreEqual(scope, ScanScopes.GetBase(excluding));
@@ -64,9 +62,7 @@ namespace Constellation.Tests
             }
 
             Assert.IsFalse(ScanScopes.IsVisible("Packages/com.x/Plugins/x.dll", ScanScope.AssetsAndPackages | ScanScope.ExcludePlugins));
-            Assert.IsTrue(ScanScopes.ReadsProjectSettings(ScanScope.Assets | ScanScope.ExcludePlugins));
-            Assert.IsFalse(ScanScopes.ReadsProjectSettings(ScanScope.AssetsOnly | ScanScope.ExcludePlugins));
-            StringAssert.EndsWith("without Plugins", ScanScopes.GetLabel(ScanScope.AssetsOnly | ScanScope.ExcludePlugins));
+            StringAssert.EndsWith("without Plugins", ScanScopes.GetLabel(ScanScope.Assets | ScanScope.ExcludePlugins));
         }
     }
 }

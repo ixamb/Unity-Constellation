@@ -164,6 +164,90 @@ namespace Constellation.Tests
             Assert.IsFalse(ZoneOutline.Contains(outline, dragged.X, dragged.Y), "the zone moved aside");
         }
 
+        /// <summary>Whether two convex outlines overlap: a vertex of one inside the other, or crossing edges.</summary>
+        private static bool Overlap(List<(float x, float y)> first, List<(float x, float y)> second)
+        {
+            if (first.Any(p => ZoneOutline.Contains(second, p.x, p.y)) || second.Any(p => ZoneOutline.Contains(first, p.x, p.y)))
+                return true;
+            for (int i = 0; i < first.Count; i++)
+            {
+                var a1 = first[i];
+                var a2 = first[(i + 1) % first.Count];
+                for (int j = 0; j < second.Count; j++)
+                {
+                    var b1 = second[j];
+                    var b2 = second[(j + 1) % second.Count];
+                    float d1 = Cross(b1, b2, a1), d2 = Cross(b1, b2, a2), d3 = Cross(a1, a2, b1), d4 = Cross(a1, a2, b2);
+                    if (d1 * d2 < 0f && d3 * d4 < 0f)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private static float Cross((float x, float y) o, (float x, float y) a, (float x, float y) b) =>
+            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Groups_DrawnOutlinesOfNestedZonesDoNotOverlap(bool crossLinks)
+        {
+            // Two top-level zones, each with two subzones, each with a subzone: outlines are padded per nested level,
+            // as the view draws them; sibling outlines must not cross.
+            var groups = new List<LayoutGroup>();
+            var ids = new List<string>();
+            var levels = new Dictionary<string, int>();
+            foreach (string top in new[] { "A", "B" })
+            {
+                var topMembers = new List<string>();
+                foreach (string middle in new[] { "1", "2" })
+                {
+                    var middleMembers = Enumerable.Range(0, 6).Select(i => $"{top}{middle}/n{i}").ToList();
+                    var deepMembers = Enumerable.Range(0, 5).Select(i => $"{top}{middle}x/n{i}").ToList();
+                    groups.Add(new LayoutGroup($"{top}/{middle}/x", $"{top}/{middle}", deepMembers));
+                    groups.Add(new LayoutGroup($"{top}/{middle}", top, middleMembers.Concat(deepMembers).ToList()));
+                    levels[$"{top}/{middle}/x"] = 0;
+                    levels[$"{top}/{middle}"] = 1;
+                    topMembers.AddRange(middleMembers.Concat(deepMembers));
+                }
+                topMembers.AddRange(Enumerable.Range(0, 4).Select(i => $"{top}/n{i}"));
+                groups.Add(new LayoutGroup(top, null, topMembers));
+                levels[top] = 2;
+                ids.AddRange(topMembers);
+            }
+            var links = crossLinks
+                ? Enumerable.Range(0, ids.Count / 2).Select(i => (ids[i], ids[ids.Count - 1 - i])).ToList()
+                : new List<(string, string)>();
+            var layout = new ForceLayout(ids, links, size: _ => 6f);
+            layout.SetGroups(groups);
+            layout.ArrangeByGroups();
+            layout.Settle(3000);
+
+            var byId = groups.ToDictionary(g => g.Id);
+            var outlines = groups.ToDictionary(g => g.Id, g => ZoneOutline.Around(g.Members.Select(layout.Get)
+                .Select(b => (b.X, b.Y, b.Size + ForceLayout.ZonePadding + levels[g.Id] * ForceLayout.ZonePaddingPerLevel)).ToList()));
+            bool IsAncestor(string ancestor, string of)
+            {
+                for (string current = of; current != null; current = byId[current].ParentId)
+                {
+                    if (current == ancestor)
+                        return true;
+                }
+                return false;
+            }
+            var overlaps = new List<string>();
+            foreach (LayoutGroup first in groups)
+            {
+                foreach (LayoutGroup second in groups)
+                {
+                    if (string.CompareOrdinal(first.Id, second.Id) < 0 && !IsAncestor(first.Id, second.Id) && !IsAncestor(second.Id, first.Id)
+                        && Overlap(outlines[first.Id], outlines[second.Id]))
+                        overlaps.Add($"{first.Id} × {second.Id}");
+                }
+            }
+            CollectionAssert.IsEmpty(overlaps);
+        }
+
         [Test]
         public void Groups_StillCoolDown()
         {

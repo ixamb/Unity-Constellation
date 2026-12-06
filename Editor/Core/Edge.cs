@@ -36,6 +36,21 @@ namespace Constellation.Editor.Core
 
         /// <summary>Found by matching a string in code (Resources.Load, LoadScene, Addressables…). Heuristic.</summary>
         SoftReference = 1 << 8,
+
+        /// <summary>
+        /// The source script's code reads a singleton of the target script's class: a static field or property that
+        /// returns that class (<c>GameManager.Instance</c>, <c>Audio.Current</c>, <c>Singleton&lt;T&gt;.Instance</c>…).
+        /// </summary>
+        SingletonAccess = 1 << 9,
+
+        /// <summary>The source script's code uses another static member of the target script's class.</summary>
+        StaticAccess = 1 << 10,
+
+        /// <summary>
+        /// The source script's code looks the target component up: <c>GetComponent&lt;T&gt;</c>, <c>AddComponent</c>,
+        /// <c>FindObjectOfType</c>…
+        /// </summary>
+        ComponentLookup = 1 << 11,
     }
 
     /// <summary>Where, inside the source asset, a link comes from (GameObject, component, field).</summary>
