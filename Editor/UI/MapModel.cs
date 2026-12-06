@@ -5,6 +5,19 @@ using UnityEngine;
 
 namespace Constellation.Editor.UI
 {
+    /// <summary>What brings out an item's direct links on the map (values are saved: keep them).</summary>
+    public enum HighlightTrigger
+    {
+        /// <summary>Passing the mouse over an item, a link or a zone.</summary>
+        Hover = 0,
+
+        /// <summary>
+        /// Clicking it (the default); it stays highlighted while the mouse moves on. Clicking it again, clicking the background
+        /// or Esc clears the highlight.
+        /// </summary>
+        Click = 1,
+    }
+
     /// <summary>How the constellation and the project map draw assets (values are saved: keep them).</summary>
     public enum NodeStyle
     {

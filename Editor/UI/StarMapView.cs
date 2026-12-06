@@ -68,6 +68,9 @@ namespace Constellation.Editor.UI
         private bool _dragMoved;
         private bool _panning;
         private Vector2 _lastPointer;
+
+        /// <summary>Where the pointer went down on the background: a release close by is a click, not a pan.</summary>
+        private Vector2 _pressPosition;
         private int _calmFrames;
         private bool _frameWhenSized;
         private string _search = string.Empty;
@@ -127,7 +130,11 @@ namespace Constellation.Editor.UI
             RegisterCallback<PointerDownEvent>(OnPointerDown);
             RegisterCallback<PointerMoveEvent>(OnPointerMove);
             RegisterCallback<PointerUpEvent>(OnPointerUp);
-            RegisterCallback<PointerLeaveEvent>(_ => SetHovered(null, null, null));
+            RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                if (_highlightTrigger == HighlightTrigger.Hover)
+                    SetHovered(null, null, null);
+            });
             RegisterCallback<WheelEvent>(OnWheel);
             RegisterCallback<KeyDownEvent>(OnKeyDown);
             RegisterCallback<GeometryChangedEvent>(_ =>
@@ -151,6 +158,37 @@ namespace Constellation.Editor.UI
 
             _ticker = schedule.Execute(Tick).Every(16);
             _ticker.Pause();
+        }
+
+        private HighlightTrigger _highlightTrigger = HighlightTrigger.Click;
+
+        /// <summary>What brings out an item's links: hovering it, or right-clicking it (it then stays highlighted).</summary>
+        public HighlightTrigger HighlightTrigger
+        {
+            get => _highlightTrigger;
+            set
+            {
+                if (_highlightTrigger == value)
+                    return;
+                _highlightTrigger = value;
+                SetHovered(null, null, null);
+                BuildControls();
+            }
+        }
+
+        /// <summary>
+        /// Click mode: a click on an item, a link or a zone highlights it (again: clears it); on the background,
+        /// clears the highlight.
+        /// </summary>
+        private void SelectByClick(Vector2 position, string hit)
+        {
+            MapLink link = hit == null ? HitTestLink(position) : null;
+            string zoneId = hit == null && link == null ? HitTestZone(position)?.Id : null;
+            bool same = hit == _hoveredId && link == _hoveredLink && zoneId == _hoveredZoneId;
+            if (same || (hit == null && link == null && zoneId == null))
+                SetHovered(null, null, null);
+            else
+                SetHovered(hit, zoneId, link);
         }
 
         public event Action<MapItem> ItemClicked;
@@ -486,6 +524,7 @@ namespace Constellation.Editor.UI
             else
             {
                 _panning = true;
+                _pressPosition = position;
             }
             this.CapturePointer(evt.pointerId);
             evt.StopPropagation();
@@ -516,7 +555,7 @@ namespace Constellation.Editor.UI
                 _lastPointer = position;
                 Redraw();
             }
-            else
+            else if (_highlightTrigger == HighlightTrigger.Hover)
             {
                 string hit = HitTest(position);
                 MapLink link = hit == null ? HitTestLink(position) : null;
@@ -526,8 +565,17 @@ namespace Constellation.Editor.UI
 
         private void OnPointerUp(PointerUpEvent evt)
         {
+            bool clickMode = _highlightTrigger == HighlightTrigger.Click && evt.button == 0;
             if (_draggedId != null && !_dragMoved && _items.TryGetValue(_draggedId, out MapItem clicked))
+            {
+                if (clickMode)
+                    SelectByClick(evt.localPosition, clicked.Id);
                 ItemClicked?.Invoke(clicked);
+            }
+            else if (_panning && clickMode && Vector2.Distance(evt.localPosition, _pressPosition) < 3f)
+            {
+                SelectByClick(evt.localPosition, null); // a click on a link, a zone or the background
+            }
             if (_simulation != null)
                 _simulation.AlphaTarget = 0f;
             _draggedId = null;
@@ -552,6 +600,11 @@ namespace Constellation.Editor.UI
             if (evt.keyCode == KeyCode.F)
             {
                 Frame();
+                evt.StopPropagation();
+            }
+            else if (evt.keyCode == KeyCode.Escape && _highlightTrigger == HighlightTrigger.Click)
+            {
+                SetHovered(null, null, null);
                 evt.StopPropagation();
             }
         }
@@ -1352,7 +1405,7 @@ namespace Constellation.Editor.UI
             element.RegisterCallback<PointerMoveEvent>(evt =>
             {
                 evt.StopPropagation();
-                if (_draggedId == null && !_panning)
+                if (_draggedId == null && !_panning && _highlightTrigger == HighlightTrigger.Hover)
                     SetHovered(null, null, null);
             });
             element.RegisterCallback<WheelEvent>(evt => evt.StopPropagation());
@@ -1370,7 +1423,12 @@ namespace Constellation.Editor.UI
         private void BuildControls()
         {
             _controls.Clear();
-            foreach ((string input, string action) in _model.Controls)
+            if (_model == null)
+            {
+                SetControlsShown(_controlsShown);
+                return;
+            }
+            foreach ((string input, string action) in GetControls())
             {
                 VisualElement row = new() { pickingMode = PickingMode.Ignore };
                 row.AddToClassList("cst-graph-control");
@@ -1383,6 +1441,26 @@ namespace Constellation.Editor.UI
                 _controls.Add(row);
             }
             SetControlsShown(_controlsShown);
+        }
+
+        /// <summary>The model's controls, worded for the highlight trigger in use.</summary>
+        private IEnumerable<(string input, string action)> GetControls()
+        {
+            foreach ((string input, string action) control in _model.Controls)
+            {
+                if (_highlightTrigger == HighlightTrigger.Click)
+                {
+                    if (control.input == "Click")
+                    {
+                        yield return ("Click", "highlight its direct links (stays) · ping it");
+                        yield return ("Click bg / Esc", "clear the highlight");
+                        continue;
+                    }
+                    if (control.input == "Hover")
+                        continue;
+                }
+                yield return control;
+            }
         }
 
         private void BuildLegend()

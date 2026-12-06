@@ -894,6 +894,91 @@ namespace Constellation.Editor.Core
         /// <summary>Space kept between the outlines of two zones side by side, or a zone and a body next to it.</summary>
         public const float ZoneGap = 8f;
 
+        /// <summary>Space kept between two bodies as drawn, whatever pulls them together (gravity, links, zones).</summary>
+        public const float BodyGap = 6f;
+
+        /// <summary>
+        /// Final say on bodies overlapping: as the layout cools, the repulsion (soft, like every force) can lose to
+        /// gravity and links when many large bodies (clusters) crowd together. Overlapping bodies are then moved
+        /// straight apart, a share of the overlap per step (circles along the line between them, boxes along the
+        /// shorter way out). A pinned body stays; the other moves all the way.
+        /// </summary>
+        /// <returns>The total distance the bodies were moved.</returns>
+        private float ResolveBodyOverlaps(float alpha)
+        {
+            if (AlphaTarget > 0f)
+                return 0f;
+            float weight = Math.Min(1f, Math.Max(0f, 1f - alpha * 2f)) * 0.5f; // off while the layout is still hot
+            if (weight <= 0f)
+                return 0f;
+            int count = _bodies.Count;
+            if (_shiftX.Length < count)
+            {
+                _shiftX = new float[count];
+                _shiftY = new float[count];
+            }
+            Array.Clear(_shiftX, 0, count);
+            Array.Clear(_shiftY, 0, count);
+
+            for (int i = 0; i < count; i++)
+            {
+                Body a = _bodies[i];
+                for (int j = i + 1; j < count; j++)
+                {
+                    Body b = _bodies[j];
+                    if (a.Pinned && b.Pinned)
+                        continue;
+                    float dx = a.X - b.X, dy = a.Y - b.Y;
+                    float pushX, pushY;
+                    if (a.IsBox || b.IsBox)
+                    {
+                        float overlapX = a.ExtentX + b.ExtentX + BodyGap - Math.Abs(dx);
+                        float overlapY = a.ExtentY + b.ExtentY + BodyGap - Math.Abs(dy);
+                        if (overlapX <= 0f || overlapY <= 0f)
+                            continue;
+                        if (overlapX < overlapY)
+                            (pushX, pushY) = ((dx >= 0f ? 1f : -1f) * overlapX, 0f);
+                        else
+                            (pushX, pushY) = (0f, (dy >= 0f ? 1f : -1f) * overlapY);
+                    }
+                    else
+                    {
+                        float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+                        float overlap = a.Size + b.Size + BodyGap - distance;
+                        if (overlap <= 0f)
+                            continue;
+                        if (distance < 0.01f)
+                            (dx, dy, distance) = ((i - j) * 0.5f, 0.5f, (float)Math.Sqrt((i - j) * (i - j) * 0.25f + 0.25f));
+                        (pushX, pushY) = (dx / distance * overlap, dy / distance * overlap);
+                    }
+                    // Each moves half (the pinned one none: the other moves all the way).
+                    float aShare = a.Pinned ? 0f : b.Pinned ? 1f : 0.5f;
+                    _shiftX[i] += pushX * aShare * weight;
+                    _shiftY[i] += pushY * aShare * weight;
+                    _shiftX[j] -= pushX * (1f - aShare) * weight;
+                    _shiftY[j] -= pushY * (1f - aShare) * weight;
+                }
+            }
+
+            float moved = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                if (_bodies[i].Pinned || (_shiftX[i] == 0f && _shiftY[i] == 0f))
+                    continue;
+                float length = (float)Math.Sqrt(_shiftX[i] * _shiftX[i] + _shiftY[i] * _shiftY[i]);
+                if (length > MaxZoneShift)
+                {
+                    _shiftX[i] *= MaxZoneShift / length;
+                    _shiftY[i] *= MaxZoneShift / length;
+                    length = MaxZoneShift;
+                }
+                _bodies[i].X += _shiftX[i];
+                _bodies[i].Y += _shiftY[i];
+                moved += length;
+            }
+            return moved;
+        }
+
         /// <summary>Longest move of a body per step when zones are pulled out of each other.</summary>
         public const float MaxZoneShift = 4f;
 
@@ -1211,6 +1296,7 @@ namespace Constellation.Editor.Core
                 movement += speed;
                 free++;
             }
+            movement += ResolveBodyOverlaps(alpha);
             movement += ResolveZoneOverlaps(alpha); // counted: the view keeps running while zones glide apart
             return free == 0 ? 0f : movement / free;
         }

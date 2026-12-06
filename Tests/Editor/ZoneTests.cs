@@ -711,6 +711,61 @@ namespace Constellation.Tests.Tests.Editor
             Assert.AreEqual("Namespace Game.UI", MapModelBuilder.GetGroupTitle(map.GetFolder("Game/UI"), MapGrouping.Namespaces));
         }
 
+        /// <summary>
+        /// Many collapsed folders of very different sizes, linked: the project map at its start. Returns the pairs of
+        /// clusters whose drawn discs (ring included) touch, at zoom 1.
+        /// </summary>
+        internal static List<string> FindClusterCollisions(int seed, int folders)
+        {
+            var random = new Random(seed);
+            DependencyGraph graph = new DependencyGraph();
+            var ids = new List<string>();
+            for (int f = 0; f < folders; f++)
+            {
+                int count = random.Next(3) == 0 ? random.Next(80, 400) : random.Next(1, 30);
+                for (int i = 0; i < count; i++)
+                {
+                    string id = $"f{f}/a{i}";
+                    graph.AddOrGetNode(id, $"Assets/Folder{f}/Asset{i}.prefab", NodeKind.Prefab, null, true);
+                    ids.Add(id);
+                }
+            }
+            for (int k = 0; k < ids.Count / 4; k++)
+                graph.AddEdge(ids[random.Next(ids.Count)], ids[random.Next(ids.Count)], EdgeKind.References);
+            var map = new ProjectMap(graph, n => n.InScope);
+            (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string> { "dir:Assets" }, null, null, false);
+            while (!layout.IsStill)
+                layout.Step();
+
+            var clusters = model.Items.Where(i => i.IsCluster).ToList();
+            var collisions = new List<string>();
+            for (int a = 0; a < clusters.Count; a++)
+            {
+                for (int b = a + 1; b < clusters.Count; b++)
+                {
+                    ForceLayout.Body first = layout.Get(clusters[a].Id), second = layout.Get(clusters[b].Id);
+                    float distance = Distance((first.X, first.Y), (second.X, second.Y));
+                    float touching = MapModelBuilder.GetClusterDrawnRadius(clusters[a].Radius) + MapModelBuilder.GetClusterDrawnRadius(clusters[b].Radius);
+                    if (distance < touching)
+                        collisions.Add($"{clusters[a].Label} × {clusters[b].Label} ({touching - distance:0} overlap)");
+                }
+            }
+            return collisions;
+        }
+
+        [Test]
+        public void Clusters_ManyAndLarge_DoNotCollide()
+        {
+            var failures = new List<string>();
+            foreach (int seed in new[] { 1, 2, 3 })
+            {
+                List<string> collisions = FindClusterCollisions(seed, 40);
+                if (collisions.Count > 0)
+                    failures.Add($"seed {seed}: {collisions.Count} ({string.Join(", ", collisions.Take(3))})");
+            }
+            CollectionAssert.IsEmpty(failures);
+        }
+
         private static ProjectMap CreateFolderMap()
         {
             DependencyGraph graph = new DependencyGraph();

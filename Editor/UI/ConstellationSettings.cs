@@ -39,6 +39,23 @@ namespace Constellation.Editor.UI
             }
         }
 
+        /// <summary>What brings out an item's direct links in the constellation and the project map.</summary>
+        public static HighlightTrigger HighlightTrigger
+        {
+            get
+            {
+                int value = EditorPrefs.GetInt(Key("HighlightTrigger"), (int)HighlightTrigger.Click);
+                return Enum.IsDefined(typeof(HighlightTrigger), value) ? (HighlightTrigger)value : HighlightTrigger.Click;
+            }
+            set
+            {
+                if (EditorPrefs.HasKey(Key("HighlightTrigger")) && value == HighlightTrigger)
+                    return;
+                EditorPrefs.SetInt(Key("HighlightTrigger"), (int)value);
+                Changed?.Invoke();
+            }
+        }
+
         // ---------- Links list ----------
 
         /// <summary>True once the option was set (older versions kept it in the window preferences).</summary>

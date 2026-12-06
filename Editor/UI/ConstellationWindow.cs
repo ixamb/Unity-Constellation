@@ -373,7 +373,7 @@ namespace Constellation.Editor.UI
             _graphToolbar = CreateGraphToolbar();
             rootVisualElement.Add(_graphToolbar);
 
-            _graphView = new StarMapView();
+            _graphView = new StarMapView { HighlightTrigger = ConstellationSettings.HighlightTrigger };
             _graphView.ItemClicked += OnMapItemClicked;
             _graphView.ItemDoubleClicked += OnMapItemDoubleClicked;
             _graphView.ContextMenuRequested += FillMapContextMenu;
@@ -622,6 +622,8 @@ namespace Constellation.Editor.UI
         /// <summary>A setting changed (settings window): the view is rebuilt; with a new node style, nodes make room for their shape.</summary>
         private void OnSettingsChanged()
         {
+            if (_graphView != null)
+                _graphView.HighlightTrigger = ConstellationSettings.HighlightTrigger;
             if (_shownNodeStyle != null && ConstellationSettings.NodeStyle != _shownNodeStyle)
             {
                 _shownNodeStyle = ConstellationSettings.NodeStyle;

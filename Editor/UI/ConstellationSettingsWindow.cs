@@ -39,6 +39,15 @@ namespace Constellation.Editor.UI
             nodeStyle.RegisterValueChangedCallback(evt => ConstellationSettings.NodeStyle = (NodeStyle)evt.newValue);
             map.Add(nodeStyle);
 
+            EnumField highlight = new("Highlight links on", ConstellationSettings.HighlightTrigger)
+            {
+                tooltip = "Hover: passing the mouse over an item brings out its direct links.\n"
+                          + "Click: click an item, a link or a zone to bring them out; they stay while the mouse moves "
+                          + "on (handy on tangled maps). Click it again, click the background or press Esc to clear.",
+            };
+            highlight.RegisterValueChangedCallback(evt => ConstellationSettings.HighlightTrigger = (HighlightTrigger)evt.newValue);
+            map.Add(highlight);
+
             // ---------- Links list ----------
             VisualElement links = AddSection(sections, "Links list");
             Toggle details = new("Show link details")
@@ -79,6 +88,7 @@ namespace Constellation.Editor.UI
             void OnChanged()
             {
                 nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
+                highlight.SetValueWithoutNotify(ConstellationSettings.HighlightTrigger);
                 details.SetValueWithoutNotify(ConstellationSettings.ShowLinkDetails);
                 tags.SetValueWithoutNotify(ConstellationSettings.ShowLinkTags);
                 counts.SetValueWithoutNotify(ConstellationSettings.ShowLinkCounts);

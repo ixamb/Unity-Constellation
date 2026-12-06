@@ -96,6 +96,15 @@ namespace Constellation.Editor.UI
         /// <summary>World radius of a cluster holding <paramref name="count"/> assets.</summary>
         public static float GetClusterRadius(int count) => 16f + Mathf.Sqrt(count) * 5f;
 
+        /// <summary>
+        /// Radius a cluster takes as drawn at zoom 1: its disc and its composition ring (the faint haze around may
+        /// overlap a neighbor's).
+        /// </summary>
+        public static float GetClusterDrawnRadius(float radius) => radius + Mathf.Clamp(radius * 0.08f, 1.5f, 5f);
+
+        /// <summary>Room kept around a cluster in the layout, beyond its ring: for its name and a margin.</summary>
+        public const float ClusterPadding = 10f;
+
         /// <param name="expanded">Expanded folder and kind-group ids.</param>
         /// <param name="edgeFilter">Links to aggregate (null: all).</param>
         /// <param name="previousPositions">Positions (and pins) from the previous or saved layout, to keep the map stable.</param>
@@ -242,7 +251,8 @@ namespace Constellation.Editor.UI
             ForceLayout layout = new(
                 model.Items.Select(i => i.Id).ToList(),
                 model.Links.Select(l => (l.From, l.To)),
-                size: id => itemsById[id].IsCluster ? itemsById[id].Radius : 6f,
+                // A cluster takes its disc and ring, plus room around for its name written below.
+                size: id => itemsById[id].IsCluster ? GetClusterDrawnRadius(itemsById[id].Radius) + ClusterPadding : 6f,
                 box: id => GetNodeBox(model, itemsById[id]),
                 initialPosition: id => GetInitialPosition(map, (ProjectMap.Item)itemsById[id].Tag, previousPositions));
             int known = 0;
