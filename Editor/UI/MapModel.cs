@@ -70,6 +70,9 @@ namespace Constellation.Editor.UI
         /// <summary>Kinds listed in the legend.</summary>
         public List<NodeKind> LegendKinds = new();
 
+        /// <summary>Link kinds drawn (the others are left out of multi-kind links); all by default.</summary>
+        public EdgeKind VisibleKinds = (EdgeKind)~0;
+
         /// <summary>Whether to draw unused markers.</summary>
         public bool HighlightUnused;
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Constellation.Editor.Core;
 using UnityEngine;
 
@@ -51,12 +52,86 @@ namespace Constellation.Editor.UI
             }
         }
 
+        /// <summary>Link kinds, most specific first: the first kind of a link gives its main color and its arrowhead.</summary>
+        public static readonly EdgeKind[] KindsByPriority =
+        {
+            EdgeKind.PrefabVariant,
+            EdgeKind.PrefabInstance,
+            EdgeKind.Inherits,
+            EdgeKind.RequiresComponent,
+            EdgeKind.FieldType,
+            EdgeKind.EditorFor,
+            EdgeKind.UsesScript,
+            EdgeKind.SoftReference,
+            EdgeKind.References,
+        };
+
+        /// <summary>One distinct color per link kind (chosen to stay apart from each other on the dark background).</summary>
+        public static Color GetKindColor(EdgeKind kind)
+        {
+            switch (kind)
+            {
+                case EdgeKind.References: return new Color32(205, 212, 232, 255);        // light gray
+                case EdgeKind.UsesScript: return new Color32(183, 148, 246, 255);        // violet
+                case EdgeKind.PrefabInstance: return new Color32(76, 201, 240, 255);     // cyan
+                case EdgeKind.PrefabVariant: return new Color32(110, 140, 255, 255);     // blue
+                case EdgeKind.Inherits: return new Color32(247, 37, 133, 255);           // magenta
+                case EdgeKind.FieldType: return new Color32(255, 196, 0, 255);           // amber
+                case EdgeKind.RequiresComponent: return new Color32(255, 120, 90, 255);  // salmon
+                case EdgeKind.EditorFor: return new Color32(186, 170, 120, 255);         // khaki
+                case EdgeKind.SoftReference: return new Color32(110, 235, 140, 255);     // green
+                default: return new Color32(205, 212, 232, 255);
+            }
+        }
+
+        public static string GetKindLabel(EdgeKind kind)
+        {
+            switch (kind)
+            {
+                case EdgeKind.References: return "Reference";
+                case EdgeKind.UsesScript: return "Script on object";
+                case EdgeKind.PrefabInstance: return "Prefab instance";
+                case EdgeKind.PrefabVariant: return "Prefab variant";
+                case EdgeKind.Inherits: return "Inherits";
+                case EdgeKind.FieldType: return "Field type";
+                case EdgeKind.RequiresComponent: return "RequireComponent";
+                case EdgeKind.EditorFor: return "Editor / drawer";
+                case EdgeKind.SoftReference: return "Soft reference";
+                default: return kind.ToString();
+            }
+        }
+
+        /// <summary>The kinds of a link, most specific first.</summary>
+        public static IEnumerable<EdgeKind> Split(EdgeKind kinds)
+        {
+            foreach (EdgeKind kind in KindsByPriority)
+            {
+                if ((kinds & kind) != 0)
+                    yield return kind;
+            }
+        }
+
+        /// <summary>Main color of a link: the color of its most specific kind.</summary>
         public static Color GetEdgeColor(EdgeKind kinds)
         {
-            if ((kinds & PrefabKinds) != 0) return new Color32(76, 201, 240, 255);
-            if ((kinds & EdgeKind.SoftReference) != 0) return new Color32(128, 237, 153, 255);
-            if ((kinds & (CodeKinds | EdgeKind.UsesScript)) != 0) return new Color32(183, 148, 246, 255);
-            return new Color32(210, 215, 235, 255);
+            foreach (EdgeKind kind in KindsByPriority)
+            {
+                if ((kinds & kind) != 0)
+                    return GetKindColor(kind);
+            }
+            return GetKindColor(EdgeKind.References);
+        }
+
+        /// <summary>The link kinds of a group of the Links menu.</summary>
+        public static EdgeKind GetKinds(LinkGroup groups)
+        {
+            EdgeKind kinds = EdgeKind.None;
+            if ((groups & LinkGroup.AssetReferences) != 0) kinds |= EdgeKind.References;
+            if ((groups & LinkGroup.Scripts) != 0) kinds |= EdgeKind.UsesScript;
+            if ((groups & LinkGroup.Prefabs) != 0) kinds |= PrefabKinds;
+            if ((groups & LinkGroup.Code) != 0) kinds |= CodeKinds;
+            if ((groups & LinkGroup.Soft) != 0) kinds |= EdgeKind.SoftReference;
+            return kinds;
         }
 
         public static LinkGroup GetGroups(EdgeKind kinds)

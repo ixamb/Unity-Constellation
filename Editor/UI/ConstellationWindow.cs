@@ -419,6 +419,7 @@ namespace Constellation.Editor.UI
                 var saved = _resetLayoutRequested ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
                 (MapModel model, ForceLayout layout) = MapModelBuilder.FromNeighborhood(BuildNeighborhood(graph, target), saved,
                     GetScriptAssemblies().GetAssembly);
+                model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
                 _graphView.SetModel(model, layout, keepCamera: sameCenter);
                 _shownLayoutKey = key;
                 _resetLayoutRequested = false;
@@ -579,6 +580,11 @@ namespace Constellation.Editor.UI
             _mapControls.Add(new ToolbarButton(() => SetExpanded(new List<string>())) { text = "Collapse all" });
 
             ToolbarMenu linksMenu = new() { text = "Links" };
+            linksMenu.menu.AppendAction("Select all", _ => { visibleLinks = LinkGroup.All; Refresh(); },
+                _ => (visibleLinks & LinkGroup.All) == LinkGroup.All ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
+            linksMenu.menu.AppendAction("Deselect all", _ => { visibleLinks = LinkGroup.None; Refresh(); },
+                _ => (visibleLinks & LinkGroup.All) == LinkGroup.None ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
+            linksMenu.menu.AppendSeparator();
             foreach (LinkGroup group in new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft })
             {
                 linksMenu.menu.AppendAction(ConstellationPalette.GetLabel(group), _ => { visibleLinks ^= group; Refresh(); },
@@ -700,6 +706,7 @@ namespace Constellation.Editor.UI
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string>(ExpandedItems),
                 edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0, previous, highlightUnused,
                 assemblies.GetAssembly, byAssembly, byAssembly && showAssemblyReferences ? assemblies.References : null);
+            model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
             _graphView.SetModel(model, layout, keepCamera: sameMap && previous.Count > 0);
             _shownLayoutKey = layoutKey;
             _resetLayoutRequested = false;

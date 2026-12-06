@@ -1,0 +1,46 @@
+using System;
+using System.Linq;
+using Constellation.Editor.Core;
+using Constellation.Editor.UI;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Constellation.Tests
+{
+    public class PaletteTests
+    {
+        private static EdgeKind[] AllKinds =>
+            Enum.GetValues(typeof(EdgeKind)).Cast<EdgeKind>().Where(k => k != EdgeKind.None).ToArray();
+
+        [Test]
+        public void EveryLinkKind_HasItsOwnColor()
+        {
+            var colors = AllKinds.Select(k => (Color32)ConstellationPalette.GetKindColor(k)).ToList();
+            Assert.AreEqual(colors.Count, colors.Distinct().Count(), "two link kinds share a color");
+            CollectionAssert.AreEquivalent(AllKinds, ConstellationPalette.KindsByPriority, "every kind has a priority");
+        }
+
+        [Test]
+        public void Split_IsOrderedMostSpecificFirst()
+        {
+            var kinds = ConstellationPalette.Split(EdgeKind.References | EdgeKind.PrefabInstance | EdgeKind.UsesScript).ToList();
+            CollectionAssert.AreEqual(new[] { EdgeKind.PrefabInstance, EdgeKind.UsesScript, EdgeKind.References }, kinds);
+            Assert.AreEqual(ConstellationPalette.GetKindColor(EdgeKind.PrefabInstance),
+                ConstellationPalette.GetEdgeColor(EdgeKind.References | EdgeKind.PrefabInstance));
+        }
+
+        [Test]
+        public void LinkGroups_CoverEveryKindOnce()
+        {
+            EdgeKind all = AllKinds.Aggregate(EdgeKind.None, (sum, k) => sum | k);
+            Assert.AreEqual(all, ConstellationPalette.GetKinds(LinkGroup.All));
+            Assert.AreEqual(EdgeKind.None, ConstellationPalette.GetKinds(LinkGroup.None));
+            foreach (EdgeKind kind in AllKinds)
+            {
+                int groups = new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft }
+                    .Count(g => (ConstellationPalette.GetKinds(g) & kind) != 0);
+                Assert.AreEqual(1, groups, kind + " belongs to exactly one group of the Links menu");
+            }
+        }
+    }
+}

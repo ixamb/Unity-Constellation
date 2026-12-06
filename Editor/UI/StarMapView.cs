@@ -441,45 +441,89 @@ namespace Constellation.Editor.UI
                 return;
 
             bool touchesHover = _hoveredId != null && (link.From == _hoveredId || link.To == _hoveredId);
-            Color color = link.Declared ? ConstellationPalette.Assembly : ConstellationPalette.GetEdgeColor(link.Kinds);
-            color.a = _hoveredId == null ? 0.3f : touchesHover ? 0.9f : 0.05f;
-            float width = link.Declared
-                ? (touchesHover ? 1.6f : 1f)
-                : Mathf.Clamp(1f + Mathf.Log(link.Count, 2f) * 0.7f, 1f, 6f) * (touchesHover ? 1.4f : 1f);
+            float lineAlpha = _hoveredId == null ? 0.45f : touchesHover ? 0.95f : 0.06f;
+            float arrowAlpha = _hoveredId == null ? 0.85f : touchesHover ? 1f : 0.08f;
 
-            Vector2 direction = delta / length;
-            Vector2 start = a + direction * startOffset;
-            Vector2 tip = b - direction * endOffset;
-
-            painter.strokeColor = color;
-            painter.lineWidth = width;
-            painter.BeginPath();
+            // One strand per kind of link, side by side, each in the color of its kind.
+            var strands = new List<Color>();
             if (link.Declared)
             {
-                // Dashed: declared, not observed.
-                float span = Vector2.Distance(start, tip);
-                for (float d = 0f; d < span; d += 10f)
-                {
-                    painter.MoveTo(start + direction * d);
-                    painter.LineTo(start + direction * Mathf.Min(d + 5f, span));
-                }
+                strands.Add(ConstellationPalette.Assembly);
             }
             else
             {
-                painter.MoveTo(start);
-                painter.LineTo(tip);
+                foreach (EdgeKind kind in ConstellationPalette.Split(link.Kinds & _model.VisibleKinds))
+                    strands.Add(ConstellationPalette.GetKindColor(kind));
+                if (strands.Count == 0)
+                    strands.Add(ConstellationPalette.GetEdgeColor(link.Kinds));
             }
-            painter.Stroke();
 
-            float arrow = 3.5f + width;
+            float width = link.Declared
+                ? 1f
+                : Mathf.Clamp(1f + Mathf.Log(link.Count, 2f) * 0.7f, 1f, 6f);
+            if (touchesHover)
+                width *= 1.4f;
+            float strandWidth = strands.Count > 1 ? Mathf.Max(1.2f, width * 0.75f) : width;
+            float spacing = strandWidth + 1.2f;
+            float band = (strands.Count - 1) * spacing; // total width of the strands
+
+            Vector2 direction = delta / length;
             Vector2 normal = new(-direction.y, direction.x);
-            painter.fillColor = color;
+            Vector2 start = a + direction * startOffset;
+            Vector2 tip = b - direction * endOffset;
+
+            // Arrowhead: long and wide enough to read, wider than the strands, outlined to stand out.
+            float arrowLength = 9f + width * 1.6f + band * 0.4f;
+            float arrowHalfWidth = arrowLength * 0.45f + band * 0.5f;
+            bool drawArrow = Vector2.Distance(start, tip) > arrowLength * 1.5f;
+            Vector2 lineEnd = drawArrow ? tip - direction * (arrowLength * 0.65f) : tip; // stops under the head
+
+            for (int i = 0; i < strands.Count; i++)
+            {
+                Vector2 offset = normal * (i * spacing - band * 0.5f);
+                Color color = strands[i];
+                color.a = lineAlpha;
+                painter.strokeColor = color;
+                painter.lineWidth = strandWidth;
+                painter.BeginPath();
+                if (link.Declared)
+                {
+                    // Dashed: declared, not observed.
+                    float span = Vector2.Distance(start, lineEnd);
+                    for (float d = 0f; d < span; d += 10f)
+                    {
+                        painter.MoveTo(start + offset + direction * d);
+                        painter.LineTo(start + offset + direction * Mathf.Min(d + 5f, span));
+                    }
+                }
+                else
+                {
+                    painter.MoveTo(start + offset);
+                    painter.LineTo(lineEnd + offset);
+                }
+                painter.Stroke();
+            }
+
+            if (!drawArrow)
+                return;
+
+            Color head = strands[0];
+            head.a = arrowAlpha;
+            Vector2 back = tip - direction * arrowLength;
+            painter.fillColor = head;
             painter.BeginPath();
             painter.MoveTo(tip);
-            painter.LineTo(tip - direction * arrow * 1.6f + normal * arrow * 0.7f);
-            painter.LineTo(tip - direction * arrow * 1.6f - normal * arrow * 0.7f);
+            painter.LineTo(back + normal * arrowHalfWidth);
+            painter.LineTo(tip - direction * (arrowLength * 0.7f)); // notch: a sharper, more readable head
+            painter.LineTo(back - normal * arrowHalfWidth);
             painter.ClosePath();
             painter.Fill();
+
+            Color outline = ConstellationPalette.Background;
+            outline.a = arrowAlpha;
+            painter.strokeColor = outline;
+            painter.lineWidth = 1.2f;
+            painter.Stroke();
         }
 
         private void DrawStar(Painter2D painter, ForceLayout.Body body, MapItem item)
@@ -650,6 +694,39 @@ namespace Constellation.Editor.UI
                 entry.Add(new Label(kind.ToString()));
                 _legend.Add(entry);
             }
+
+            // Link colors, for the kinds actually drawn.
+            EdgeKind present = EdgeKind.None;
+            bool declared = false;
+            foreach (MapLink link in _model.Links)
+            {
+                if (link.Declared)
+                    declared = true;
+                else
+                    present |= link.Kinds & _model.VisibleKinds;
+            }
+            if (present == EdgeKind.None && !declared)
+                return;
+
+            VisualElement separator = new();
+            separator.AddToClassList("cst-graph-legend-break");
+            _legend.Add(separator);
+            foreach (EdgeKind kind in ConstellationPalette.Split(present))
+                _legend.Add(CreateLinkEntry(ConstellationPalette.GetKindColor(kind), ConstellationPalette.GetKindLabel(kind)));
+            if (declared)
+                _legend.Add(CreateLinkEntry(ConstellationPalette.Assembly, "Declared, unused (dashed)"));
+        }
+
+        private static VisualElement CreateLinkEntry(Color color, string label)
+        {
+            VisualElement entry = new();
+            entry.AddToClassList("cst-graph-legend-item");
+            VisualElement line = new();
+            line.AddToClassList("cst-graph-legend-line");
+            line.style.backgroundColor = color;
+            entry.Add(line);
+            entry.Add(new Label(label));
+            return entry;
         }
     }
 }
