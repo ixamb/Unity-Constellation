@@ -37,6 +37,31 @@ namespace Constellation.Editor.UI
         /// <summary>"Expand one level" stops before the map shows more items than this.</summary>
         private const int MaxExpandedItems = 600;
 
+        /// <summary>
+        /// Filters and options kept across windows and editor sessions, per user and per project (EditorPrefs).
+        /// The window's own serialized fields only live as long as the window.
+        /// </summary>
+        [System.Serializable]
+        private sealed class Preferences
+        {
+            public LinkGroup visibleLinks = LinkGroup.All;
+            public int hiddenKinds;
+            public int graphDepth = 2;
+            public NeighborhoodDirection graphDirection;
+            public bool highlightUnused;
+            public int mapGrouping;
+            public bool showAssemblyReferences = true;
+            public bool showDetails = true;
+            public bool followSelection;
+            public bool assetsOnly = true;
+            public bool includePackages;
+            public bool excludePlugins;
+        }
+
+        private static string PreferencesKey => "Constellation.Preferences." + PlayerSettings.productGUID;
+
+        private string _savedPreferences;
+
         [SerializeField] private string targetGuid;
         [SerializeField] private bool followSelection;
         [SerializeField] private bool includePackages;
@@ -168,10 +193,15 @@ namespace Constellation.Editor.UI
             Refresh();
         }
 
-        private void OnEnable() => ConstellationIndex.Changed += Refresh;
+        private void OnEnable()
+        {
+            LoadPreferences();
+            ConstellationIndex.Changed += Refresh;
+        }
 
         private void OnDisable()
         {
+            SavePreferences();
             ConstellationIndex.Changed -= Refresh;
             SaveShownLayout();
             ConstellationLayouts.Flush();
@@ -240,6 +270,7 @@ namespace Constellation.Editor.UI
             followToggle.RegisterValueChangedCallback(evt =>
             {
                 followSelection = evt.newValue;
+                SavePreferences();
                 if (followSelection)
                     OnSelectionChange();
             });
@@ -353,10 +384,64 @@ namespace Constellation.Editor.UI
             Refresh();
         }
 
+        private void LoadPreferences()
+        {
+            string json = EditorPrefs.GetString(PreferencesKey, null);
+            if (string.IsNullOrEmpty(json))
+                return;
+            Preferences preferences = new();
+            try
+            {
+                JsonUtility.FromJsonOverwrite(json, preferences);
+            }
+            catch (System.ArgumentException)
+            {
+                return; // unreadable: keep the defaults
+            }
+            visibleLinks = preferences.visibleLinks;
+            hiddenKinds = preferences.hiddenKinds;
+            graphDepth = Mathf.Clamp(preferences.graphDepth, 1, 5);
+            graphDirection = preferences.graphDirection;
+            highlightUnused = preferences.highlightUnused;
+            mapGrouping = (MapGrouping)preferences.mapGrouping;
+            showAssemblyReferences = preferences.showAssemblyReferences;
+            showDetails = preferences.showDetails;
+            followSelection = preferences.followSelection;
+            assetsOnly = preferences.assetsOnly;
+            includePackages = preferences.includePackages;
+            excludePlugins = preferences.excludePlugins;
+            _savedPreferences = json;
+        }
+
+        /// <summary>Stores the current filters and options; only writes when something changed.</summary>
+        private void SavePreferences()
+        {
+            string json = JsonUtility.ToJson(new Preferences
+            {
+                visibleLinks = visibleLinks,
+                hiddenKinds = hiddenKinds,
+                graphDepth = graphDepth,
+                graphDirection = graphDirection,
+                highlightUnused = highlightUnused,
+                mapGrouping = (int)mapGrouping,
+                showAssemblyReferences = showAssemblyReferences,
+                showDetails = showDetails,
+                followSelection = followSelection,
+                assetsOnly = assetsOnly,
+                includePackages = includePackages,
+                excludePlugins = excludePlugins,
+            });
+            if (json == _savedPreferences)
+                return;
+            EditorPrefs.SetString(PreferencesKey, json);
+            _savedPreferences = json;
+        }
+
         private void Refresh()
         {
             if (_content == null)
                 return; // UI not built yet
+            SavePreferences(); // every filter or option change ends with a refresh
 
             DependencyGraph graph = ConstellationIndex.Graph;
             _scanButton.text = graph == null ? "Scan" : "Rescan";

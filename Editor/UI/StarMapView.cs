@@ -683,6 +683,9 @@ namespace Constellation.Editor.UI
             if (_model == null)
                 return;
 
+            // Two rows: asset kinds, then link colors.
+            VisualElement kindsRow = new();
+            kindsRow.AddToClassList("cst-graph-legend-row");
             foreach (NodeKind kind in _model.LegendKinds)
             {
                 VisualElement entry = new();
@@ -692,8 +695,10 @@ namespace Constellation.Editor.UI
                 dot.style.backgroundColor = ConstellationPalette.GetNodeColor(kind);
                 entry.Add(dot);
                 entry.Add(new Label(kind.ToString()));
-                _legend.Add(entry);
+                kindsRow.Add(entry);
             }
+            if (kindsRow.childCount > 0)
+                _legend.Add(kindsRow);
 
             // Link colors, for the kinds actually drawn.
             EdgeKind present = EdgeKind.None;
@@ -706,16 +711,24 @@ namespace Constellation.Editor.UI
                     present |= link.Kinds & _model.VisibleKinds;
             }
             if (present == EdgeKind.None && !declared)
+            {
+                IgnorePointer(_legend);
                 return;
+            }
 
-            VisualElement separator = new();
-            separator.AddToClassList("cst-graph-legend-break");
-            _legend.Add(separator);
+            VisualElement linksRow = new();
+            linksRow.AddToClassList("cst-graph-legend-row");
             foreach (EdgeKind kind in ConstellationPalette.Split(present))
-                _legend.Add(CreateLinkEntry(ConstellationPalette.GetKindColor(kind), ConstellationPalette.GetKindLabel(kind)));
+                linksRow.Add(CreateLinkEntry(ConstellationPalette.GetKindColor(kind), ConstellationPalette.GetKindLabel(kind)));
             if (declared)
-                _legend.Add(CreateLinkEntry(ConstellationPalette.Assembly, "Declared, unused (dashed)"));
+                linksRow.Add(CreateLinkEntry(ConstellationPalette.Assembly, "Declared, unused (dashed)"));
+            _legend.Add(linksRow);
+            IgnorePointer(_legend);
         }
+
+        /// <summary>The legend is drawn over the map: it must not catch clicks, hovers or wheel events.</summary>
+        private static void IgnorePointer(VisualElement root) =>
+            root.Query<VisualElement>().ForEach(element => element.pickingMode = PickingMode.Ignore);
 
         private static VisualElement CreateLinkEntry(Color color, string label)
         {
