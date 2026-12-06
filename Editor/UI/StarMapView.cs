@@ -203,12 +203,8 @@ namespace Constellation.Editor.UI
                     zoneLabel.style.color = ConstellationPalette.Background;
                     if (zone.Assembly != null)
                     {
-                        // An assembly folder: "asm" badge at the start of its tab.
-                        zoneLabel.style.paddingLeft = MapModelBuilder.AssemblyBadgeWidth;
-                        Label badge = new("asm") { pickingMode = PickingMode.Ignore };
-                        badge.AddToClassList("cst-graph-zone-asm");
-                        badge.style.width = MapModelBuilder.AssemblyBadgeWidth - 4f;
-                        zoneLabel.Add(badge);
+                        // An assembly folder: its assembly at the start of its tab.
+                        zoneLabel.Add(CreateAssemblyBadge(zone.AssemblyBadge, zone.Assembly, zoneLabel));
                     }
                     _labelLayer.Add(zoneLabel);
                     _zoneLabels[zone.Id] = zoneLabel;
@@ -225,12 +221,8 @@ namespace Constellation.Editor.UI
                     label.style.color = IsBoxed(item) ? Color.Lerp(item.Color, Color.white, 0.55f) : item.Color;
                     if (item.Assembly != null)
                     {
-                        // A collapsed assembly folder: the same "asm" badge as on the tab of its zone.
-                        label.style.paddingLeft = MapModelBuilder.AssemblyBadgeWidth;
-                        Label asm = new("asm") { pickingMode = PickingMode.Ignore };
-                        asm.AddToClassList("cst-graph-zone-asm");
-                        asm.style.width = MapModelBuilder.AssemblyBadgeWidth - 4f;
-                        label.Add(asm);
+                        // A collapsed assembly folder: the same badge as on the tab of its zone.
+                        label.Add(CreateAssemblyBadge(item.AssemblyBadge, item.Assembly, label));
                     }
                     _labelLayer.Add(label);
                     _labels[item.Id] = label;
@@ -731,7 +723,7 @@ namespace Constellation.Editor.UI
             {
                 if (!_zoneOutlines.TryGetValue(zone.Id, out var outline) || outline.Count < 3)
                     continue;
-                (float width, float height) = MapModelBuilder.GetZoneLabelSize(zone.Label, zone.Assembly != null);
+                (float width, float height) = MapModelBuilder.GetZoneLabelSize(zone.Label, zone.AssemblyBadge);
                 (float x, float y) = ZoneOutline.PlaceTab(outline, width, height, placed);
                 placed.Add((x, y, width, height));
                 _zoneLabelRects[zone.Id] = new Rect(x, y, width, height);
@@ -1080,6 +1072,17 @@ namespace Constellation.Editor.UI
             }
         }
 
+        /// <summary>Badge of an assembly folder at the start of <paramref name="owner"/>, which makes room for it.</summary>
+        private static Label CreateAssemblyBadge(string text, string assembly, Label owner)
+        {
+            owner.style.paddingLeft = MapModelBuilder.GetAssemblyBadgeRoom(text);
+            Label badge = new(text) { pickingMode = PickingMode.Ignore, enableRichText = false, tooltip = assembly };
+            badge.AddToClassList("cst-graph-zone-asm");
+            badge.style.width = MapModelBuilder.GetAssemblyBadgeWidth(text);
+            badge.style.fontSize = MapModelBuilder.AssemblyBadgeFontSize;
+            return badge;
+        }
+
         private static void DashedPolygon(Painter2D painter, IReadOnlyList<(float x, float y)> points, Color color, float lineWidth)
         {
             painter.strokeColor = color;
@@ -1275,7 +1278,7 @@ namespace Constellation.Editor.UI
                 {
                     // Centered under the nebula; the width is estimated, Unity lays the text out later.
                     label.style.left = position.x - item.Label.Length * 3.2f
-                        - (item.Assembly != null ? MapModelBuilder.AssemblyBadgeWidth * 0.5f : 0f);
+                        - MapModelBuilder.GetAssemblyBadgeRoom(item.AssemblyBadge) * 0.5f;
                     label.style.top = position.y + radius + 4f;
                 }
                 else

@@ -166,7 +166,10 @@ namespace Constellation.Editor.UI
                         && assemblyFolders.TryGetValue(item.Folder.Path, out string assembly) ? assembly : null,
                 });
                 if (model.Items[model.Items.Count - 1].Assembly is string defined)
+                {
+                    model.Items[model.Items.Count - 1].AssemblyBadge = GetAssemblyBadge(defined, item.Folder.Name);
                     model.Items[model.Items.Count - 1].Info += $"\nAssembly definition: {defined}";
+                }
             }
             var labels = model.Items.ToDictionary(i => i.Id, i => i.Node != null ? i.Node.Name : i.Label, StringComparer.Ordinal);
             foreach (ProjectMap.Link link in links)
@@ -315,6 +318,7 @@ namespace Constellation.Editor.UI
                 if (assemblyFolders != null && assemblyFolders.TryGetValue(folder.Path, out string assembly))
                 {
                     zone.Assembly = assembly;
+                    zone.AssemblyBadge = GetAssemblyBadge(assembly, folder.Name);
                     zone.Info += $"\nAssembly definition: {assembly} (its scripts and those of its subfolders, down to the next .asmdef)";
                 }
                 zones[folder] = zone;
@@ -360,12 +364,26 @@ namespace Constellation.Editor.UI
         /// <summary>Font size of zone labels, in pixels: the size of node labels (.cst-graph-label), whatever the zoom.</summary>
         public const float ZoneLabelFontSize = 10f;
 
-        /// <summary>Size of a zone's label (a tab on its outline) in pixels; with room for the "asm" badge of an assembly folder.</summary>
-        public static (float width, float height) GetZoneLabelSize(string label, bool assemblyBadge = false) =>
-            ((label?.Length ?? 0) * ZoneLabelFontSize * 0.6f + 8f + (assemblyBadge ? AssemblyBadgeWidth : 0f), ZoneLabelFontSize + 4f);
+        /// <summary>Size of a zone's label (a tab on its outline) in pixels; with room for the badge of an assembly folder.</summary>
+        public static (float width, float height) GetZoneLabelSize(string label, string assemblyBadge = null) =>
+            ((label?.Length ?? 0) * ZoneLabelFontSize * 0.6f + 8f + GetAssemblyBadgeRoom(assemblyBadge), ZoneLabelFontSize + 4f);
 
-        /// <summary>Width of the "asm" badge at the start of an assembly folder's tab, in pixels.</summary>
-        public const float AssemblyBadgeWidth = 26f;
+        /// <summary>
+        /// Badge of a folder holding an .asmdef: the name of the assembly ("Game.Runtime" on the folder "Scripts"), or
+        /// just "asm" when the assembly is named after its folder ("Core" in "Core").
+        /// </summary>
+        public static string GetAssemblyBadge(string assembly, string folderName) =>
+            string.Equals(assembly, folderName, StringComparison.OrdinalIgnoreCase) ? "asm" : assembly;
+
+        /// <summary>Font size of the assembly badge, in pixels.</summary>
+        public const float AssemblyBadgeFontSize = 8f;
+
+        /// <summary>Width of an assembly badge, in pixels (0 without badge).</summary>
+        public static float GetAssemblyBadgeWidth(string badge) =>
+            string.IsNullOrEmpty(badge) ? 0f : badge.Length * AssemblyBadgeFontSize * 0.62f + 6f;
+
+        /// <summary>Room the badge takes at the start of a label: its width and a gap.</summary>
+        public static float GetAssemblyBadgeRoom(string badge) => badge == null ? 0f : GetAssemblyBadgeWidth(badge) + 4f;
 
         /// <summary>Short name of a group: folder name, assembly name, or last part of a namespace.</summary>
         public static string GetGroupName(ProjectMap.Folder folder, MapGrouping grouping) => folder.Name;

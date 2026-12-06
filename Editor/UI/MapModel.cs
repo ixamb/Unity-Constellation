@@ -54,9 +54,12 @@ namespace Constellation.Editor.UI
 
         /// <summary>
         /// Folder grouping: the assembly defined by an .asmdef in this folder (its scripts and those below, down to
-        /// the next .asmdef, compile into it); null for an ordinary folder. Drawn with an "asm" badge and a dashed rim.
+        /// the next .asmdef, compile into it); null for an ordinary folder. Drawn with a badge and a dashed rim.
         /// </summary>
         public string Assembly;
+
+        /// <summary>Text of the badge of an assembly folder (see <see cref="MapModelBuilder.GetAssemblyBadge"/>).</summary>
+        public string AssemblyBadge;
 
         /// <summary>Free payload for the code that built the model (e.g. a ProjectMap folder).</summary>
         public object Tag;
@@ -120,6 +123,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>Clusters, folder grouping: the assembly an .asmdef of this folder defines; null otherwise.</summary>
         public string Assembly;
+
+        /// <summary>Text of the badge of an assembly folder (see <see cref="MapModelBuilder.GetAssemblyBadge"/>).</summary>
+        public string AssemblyBadge;
 
         /// <summary>Assets and code types: the details shown when hovered (<see cref="Info"/> says the same in plain text).</summary>
         public NodeCard Card;

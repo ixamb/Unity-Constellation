@@ -650,13 +650,16 @@ namespace Constellation.Tests.Tests.Editor
             CollectionAssert.AreEqual(new string[] { null, "Game.UI", null }, model.Zones.Select(z => z.Assembly));
             StringAssert.Contains("Assembly definition: Game.UI", model.Zones[1].Info);
 
-            Assert.Greater(MapModelBuilder.GetZoneLabelSize("UI", true).width, MapModelBuilder.GetZoneLabelSize("UI").width, "room for the badge");
+            Assert.AreEqual("Game.UI", model.Zones[1].AssemblyBadge, "named otherwise than its folder: the assembly is shown");
+            Assert.AreEqual("asm", MapModelBuilder.GetAssemblyBadge("Core", "Core"), "named after its folder: just marked");
+            Assert.Greater(MapModelBuilder.GetZoneLabelSize("UI", "Game.UI").width, MapModelBuilder.GetZoneLabelSize("UI", "asm").width);
+            Assert.Greater(MapModelBuilder.GetZoneLabelSize("UI", "asm").width, MapModelBuilder.GetZoneLabelSize("UI").width, "room for the badge");
 
             // Collapsed, the folder is a cluster: marked too.
             MapModel collapsed = MapModelBuilder.FromProjectMap(map, new HashSet<string> { "dir:Assets" }, null, null, false,
                 assemblyFolders: asmdefs).model;
             MapItem ui = collapsed.Items.Single(i => i.Id == "dir:Assets/UI");
-            Assert.AreEqual("Game.UI", ui.Assembly);
+            Assert.AreEqual(("Game.UI", "Game.UI"), (ui.Assembly, ui.AssemblyBadge));
             StringAssert.Contains("Assembly definition: Game.UI", ui.Info);
             Assert.IsTrue(collapsed.Items.Where(i => i.Id != ui.Id).All(i => i.Assembly == null));
         }
