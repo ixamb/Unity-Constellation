@@ -1,0 +1,298 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Constellation.Editor.Core
+{
+    /// <summary>
+    /// The whole project as a folder hierarchy. Collapsed folders are shown as clusters, expanded folders
+    /// show their subfolders and assets; links between visible items are aggregated. Pure C#.
+    /// </summary>
+    public sealed class ProjectMap
+    {
+        /// <summary>Above this number of direct assets, an expanded folder groups them by kind.</summary>
+        public const int MaxDirectStars = 120;
+
+        public const string FolderPrefix = "dir:";
+        public const string KindGroupPrefix = "kind:";
+        public const string UnresolvedFolder = "(missing or unresolved)";
+
+        public sealed class Folder
+        {
+            internal Folder(string path, Folder parent)
+            {
+                Path = path;
+                Parent = parent;
+            }
+
+            public string Path { get; }
+            public Folder Parent { get; }
+            public string Name => Path.Substring(Path.LastIndexOf('/') + 1);
+            public string ItemId => FolderPrefix + Path;
+            public List<Folder> Children { get; } = new();
+
+            /// <summary>Assets directly in this folder.</summary>
+            public List<Node> Assets { get; } = new();
+
+            /// <summary>Assets in this folder and its subfolders, by kind.</summary>
+            public Dictionary<NodeKind, int> Composition { get; } = new();
+
+            public int TotalCount { get; internal set; }
+            public int UnusedCount { get; internal set; }
+        }
+
+        public enum ItemType
+        {
+            Star,
+            Folder,
+            KindGroup,
+        }
+
+        /// <summary>Something drawn on the map: an asset, a collapsed folder, or a group of same-kind assets.</summary>
+        public sealed class Item
+        {
+            internal Item(string id, ItemType type)
+            {
+                Id = id;
+                Type = type;
+            }
+
+            public string Id { get; }
+            public ItemType Type { get; }
+
+            /// <summary>The asset (stars only).</summary>
+            public Node Node { get; internal set; }
+
+            /// <summary>The folder (folder clusters), or the folder holding the group (kind groups).</summary>
+            public Folder Folder { get; internal set; }
+
+            /// <summary>The kind of the grouped assets (kind groups only).</summary>
+            public NodeKind GroupKind { get; internal set; }
+
+            public int Count { get; internal set; }
+            public int UnusedCount { get; internal set; }
+            public IReadOnlyDictionary<NodeKind, int> Composition { get; internal set; }
+
+            /// <summary>Folder that contains the item when shown; used to place new items near their parent.</summary>
+            public Folder Parent { get; internal set; }
+        }
+
+        public sealed class Link
+        {
+            internal Link(string from, string to)
+            {
+                From = from;
+                To = to;
+            }
+
+            public string From { get; }
+            public string To { get; }
+
+            /// <summary>Number of asset links aggregated into this one.</summary>
+            public int Count { get; internal set; }
+
+            public EdgeKind Kinds { get; internal set; }
+        }
+
+        private readonly Dictionary<string, Folder> _folders = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Folder> _folderOfNode = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _unused;
+
+        /// <param name="include">Assets to place on the map.</param>
+        /// <param name="unusedIds">Ids of unused assets, counted per folder; may be null.</param>
+        /// <param name="groupOf">
+        /// Path of the group holding each asset, '/' separating levels ("Game.Runtime/Player"); by default the
+        /// asset's folder (<see cref="GetFolderPath"/>). Lets the map be organized by assembly, for example.
+        /// </param>
+        public ProjectMap(DependencyGraph graph, Func<Node, bool> include, ICollection<string> unusedIds = null,
+            Func<Node, string> groupOf = null)
+        {
+            groupOf ??= GetFolderPath;
+            Graph = graph;
+            Root = new Folder(string.Empty, null);
+            _unused = unusedIds != null ? new HashSet<string>(unusedIds, StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (Node node in graph.Nodes.Where(include).OrderBy(n => n.Path, StringComparer.Ordinal))
+            {
+                Folder folder = GetOrCreateFolder(groupOf(node));
+                folder.Assets.Add(node);
+                _folderOfNode[node.Id] = folder;
+                AssetCount++;
+
+                bool isUnused = _unused.Contains(node.Id);
+                for (Folder current = folder; current != null; current = current.Parent)
+                {
+                    current.TotalCount++;
+                    current.Composition[node.Kind] = current.Composition.TryGetValue(node.Kind, out int count) ? count + 1 : 1;
+                    if (isUnused)
+                        current.UnusedCount++;
+                }
+            }
+
+            foreach (Folder folder in _folders.Values)
+                folder.Children.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+            Root.Children.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+        }
+
+        public DependencyGraph Graph { get; }
+
+        /// <summary>Invisible root; its children are "Assets", "Packages", "ProjectSettings"…</summary>
+        public Folder Root { get; }
+
+        public int AssetCount { get; }
+        public int FolderCount => _folders.Count;
+
+        public bool IsUnused(string nodeId) => _unused.Contains(nodeId);
+
+        public Folder GetFolder(string path) => path != null && _folders.TryGetValue(path, out Folder folder) ? folder : null;
+
+        public Folder GetFolderOf(Node node) => _folderOfNode.TryGetValue(node.Id, out Folder folder) ? folder : null;
+
+        public bool Contains(Node node) => _folderOfNode.ContainsKey(node.Id);
+
+        public static string GetFolderPath(Node node)
+        {
+            if (node.Path.StartsWith("(", StringComparison.Ordinal))
+                return UnresolvedFolder;
+            int slash = node.Path.LastIndexOf('/');
+            return slash > 0 ? node.Path.Substring(0, slash) : "(root)";
+        }
+
+        public static string GetKindGroupId(Folder folder, NodeKind kind) => $"{KindGroupPrefix}{folder.Path}#{kind}";
+
+        /// <summary>
+        /// Items to draw for a set of expanded item ids (folder ids and kind-group ids). The root is always open.
+        /// </summary>
+        public List<Item> GetVisibleItems(ICollection<string> expanded)
+        {
+            var items = new List<Item>();
+            Visit(Root, expanded, items);
+            return items;
+        }
+
+        private void Visit(Folder folder, ICollection<string> expanded, List<Item> items)
+        {
+            foreach (Folder child in folder.Children)
+            {
+                if (expanded.Contains(child.ItemId))
+                {
+                    Visit(child, expanded, items);
+                }
+                else
+                {
+                    items.Add(new Item(child.ItemId, ItemType.Folder)
+                    {
+                        Folder = child,
+                        Parent = folder,
+                        Count = child.TotalCount,
+                        UnusedCount = child.UnusedCount,
+                        Composition = child.Composition,
+                    });
+                }
+            }
+
+            if (folder.Assets.Count <= MaxDirectStars)
+            {
+                foreach (Node node in folder.Assets)
+                    items.Add(CreateStar(node, folder));
+                return;
+            }
+
+            foreach (var group in folder.Assets.GroupBy(n => n.Kind).OrderBy(g => g.Key))
+            {
+                string id = GetKindGroupId(folder, group.Key);
+                if (expanded.Contains(id))
+                {
+                    foreach (Node node in group)
+                        items.Add(CreateStar(node, folder));
+                    continue;
+                }
+
+                items.Add(new Item(id, ItemType.KindGroup)
+                {
+                    Folder = folder,
+                    Parent = folder,
+                    GroupKind = group.Key,
+                    Count = group.Count(),
+                    UnusedCount = group.Count(n => _unused.Contains(n.Id)),
+                    Composition = new Dictionary<NodeKind, int> { { group.Key, group.Count() } },
+                });
+            }
+        }
+
+        private Item CreateStar(Node node, Folder folder) => new(node.Id, ItemType.Star)
+        {
+            Node = node,
+            Folder = folder,
+            Parent = folder,
+            Count = 1,
+            UnusedCount = _unused.Contains(node.Id) ? 1 : 0,
+            Composition = new Dictionary<NodeKind, int> { { node.Kind, 1 } },
+        };
+
+        /// <summary>Id of the visible item that represents <paramref name="node"/>, or null if it is not on the map.</summary>
+        public string GetItemIdOf(Node node, ICollection<string> visibleIds)
+        {
+            if (visibleIds.Contains(node.Id))
+                return node.Id;
+            if (!_folderOfNode.TryGetValue(node.Id, out Folder folder))
+                return null;
+
+            string groupId = GetKindGroupId(folder, node.Kind);
+            if (visibleIds.Contains(groupId))
+                return groupId;
+
+            for (Folder current = folder; current != null && current != Root; current = current.Parent)
+            {
+                if (visibleIds.Contains(current.ItemId))
+                    return current.ItemId;
+            }
+            return null;
+        }
+
+        /// <summary>Links between visible items; links inside one item are dropped, parallel ones are merged.</summary>
+        public List<Link> AggregateLinks(IEnumerable<Item> visibleItems, Func<Edge, bool> edgeFilter = null)
+        {
+            var visibleIds = new HashSet<string>(visibleItems.Select(i => i.Id), StringComparer.Ordinal);
+            var itemOfNode = new Dictionary<string, string>(StringComparer.Ordinal);
+            string ItemOf(string nodeId)
+            {
+                if (itemOfNode.TryGetValue(nodeId, out string cached))
+                    return cached;
+                string result = Graph.TryGetNode(nodeId, out Node node) ? GetItemIdOf(node, visibleIds) : null;
+                itemOfNode[nodeId] = result;
+                return result;
+            }
+
+            var links = new Dictionary<(string, string), Link>();
+            foreach (Edge edge in Graph.Edges)
+            {
+                if (edgeFilter != null && !edgeFilter(edge))
+                    continue;
+                string from = ItemOf(edge.SourceId);
+                string to = ItemOf(edge.TargetId);
+                if (from == null || to == null || from == to)
+                    continue;
+
+                if (!links.TryGetValue((from, to), out Link link))
+                    links[(from, to)] = link = new Link(from, to);
+                link.Count++;
+                link.Kinds |= edge.Kinds;
+            }
+            return links.Values.ToList();
+        }
+
+        private Folder GetOrCreateFolder(string path)
+        {
+            if (_folders.TryGetValue(path, out Folder folder))
+                return folder;
+
+            int slash = path.LastIndexOf('/');
+            Folder parent = slash > 0 ? GetOrCreateFolder(path.Substring(0, slash)) : Root;
+            folder = new Folder(path, parent);
+            parent.Children.Add(folder);
+            _folders[path] = folder;
+            return folder;
+        }
+    }
+}

@@ -1,0 +1,655 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Constellation.Editor.Core;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Constellation.Editor.UI
+{
+    /// <summary>
+    /// Navigable star map of a <see cref="MapModel"/>: assets are stars, clusters are nebulas with a ring
+    /// showing their composition, links are thin lines with an arrow toward the dependency (thicker when
+    /// aggregated). Wheel to zoom, drag the background to pan, drag an item to pin it, click, double-click,
+    /// right-click for a menu, F to frame. Drawn with Painter2D.
+    /// </summary>
+    public sealed class StarMapView : VisualElement
+    {
+        private const float MinZoom = 0.05f;
+        private const float MaxZoom = 4f;
+        private const int BackgroundStars = 140;
+        private const int CalmFramesBeforePause = 40;
+        private const double PreSettleMilliseconds = 40;
+
+        /// <summary>Temperature kept while a star is dragged: enough for neighbors to make room, not to bounce.</summary>
+        private const float DragAlpha = 0.12f;
+
+        private readonly VisualElement _labelLayer;
+        private readonly Label _infoLabel;
+        private readonly VisualElement _legend;
+        private readonly Dictionary<string, Label> _labels = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, MapItem> _items = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, HashSet<string>> _neighbors = new(StringComparer.Ordinal);
+        private readonly IVisualElementScheduledItem _ticker;
+
+        private MapModel _model;
+        private ForceLayout _simulation;
+        private float _zoom = 1f;
+        private Vector2 _pan;
+        private string _hoveredId;
+        private string _draggedId;
+        private bool _dragMoved;
+        private bool _panning;
+        private Vector2 _lastPointer;
+        private int _calmFrames;
+        private bool _frameWhenSized;
+        private string _search = string.Empty;
+
+        public StarMapView()
+        {
+            AddToClassList("cst-graph");
+            focusable = true;
+            style.flexGrow = 1;
+            style.overflow = Overflow.Hidden;
+            style.backgroundColor = ConstellationPalette.Background;
+            generateVisualContent += Draw;
+
+            _labelLayer = new VisualElement { pickingMode = PickingMode.Ignore };
+            _labelLayer.AddToClassList("cst-graph-labels");
+            Add(_labelLayer);
+
+            _infoLabel = new Label { pickingMode = PickingMode.Ignore };
+            _infoLabel.AddToClassList("cst-graph-info");
+            Add(_infoLabel);
+
+            _legend = new VisualElement { pickingMode = PickingMode.Ignore };
+            _legend.AddToClassList("cst-graph-legend");
+            Add(_legend);
+
+            RegisterCallback<PointerDownEvent>(OnPointerDown);
+            RegisterCallback<PointerMoveEvent>(OnPointerMove);
+            RegisterCallback<PointerUpEvent>(OnPointerUp);
+            RegisterCallback<PointerLeaveEvent>(_ => SetHovered(null));
+            RegisterCallback<WheelEvent>(OnWheel);
+            RegisterCallback<KeyDownEvent>(OnKeyDown);
+            RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                if (_frameWhenSized && contentRect.width > 1f && contentRect.height > 1f)
+                {
+                    _frameWhenSized = false;
+                    Frame();
+                }
+                Redraw();
+            });
+            this.AddManipulator(new ContextualMenuManipulator(evt =>
+            {
+                string hit = HitTest(evt.localMousePosition);
+                ContextMenuRequested?.Invoke(hit != null ? _items[hit] : null, evt.menu);
+            }));
+
+            _ticker = schedule.Execute(Tick).Every(16);
+            _ticker.Pause();
+        }
+
+        public event Action<MapItem> ItemClicked;
+        public event Action<MapItem> ItemDoubleClicked;
+
+        /// <summary>Right click: the item under the mouse (null on the background) and the menu to fill.</summary>
+        public event Action<MapItem, DropdownMenu> ContextMenuRequested;
+
+        public MapModel Model => _model;
+
+        /// <summary>
+        /// Shows a model. The layout must contain one body per item. With <paramref name="keepCamera"/>,
+        /// the zoom and pan are kept (e.g. when a cluster is expanded); otherwise the view is framed.
+        /// </summary>
+        public void SetModel(MapModel value, ForceLayout layout, bool keepCamera = false)
+        {
+            _model = value;
+            _simulation = value != null ? layout : null;
+            _items.Clear();
+            _neighbors.Clear();
+            _labelLayer.Clear();
+            _labels.Clear();
+            _hoveredId = _draggedId = null;
+
+            if (_model != null)
+            {
+                foreach (MapItem item in _model.Items)
+                {
+                    _items[item.Id] = item;
+                    _neighbors[item.Id] = new HashSet<string>(StringComparer.Ordinal);
+                    Label label = new(item.Label) { pickingMode = PickingMode.Ignore };
+                    label.AddToClassList("cst-graph-label");
+                    label.EnableInClassList("cst-graph-label--cluster", item.IsCluster);
+                    label.EnableInClassList("cst-graph-label--center", item.IsCenter);
+                    label.style.color = item.Color;
+                    _labelLayer.Add(label);
+                    _labels[item.Id] = label;
+                }
+                foreach (MapLink link in _model.Links)
+                {
+                    if (_neighbors.ContainsKey(link.From) && _neighbors.ContainsKey(link.To))
+                    {
+                        _neighbors[link.From].Add(link.To);
+                        _neighbors[link.To].Add(link.From);
+                    }
+                }
+
+                _simulation?.Settle(300, maxMilliseconds: PreSettleMilliseconds); // the rest is animated
+                if (!keepCamera)
+                {
+                    _frameWhenSized = contentRect.width < 1f || float.IsNaN(contentRect.width);
+                    Frame();
+                }
+            }
+
+            BuildLegend();
+            UpdateInfo();
+            _calmFrames = 0;
+            _ticker.Resume();
+            Redraw();
+        }
+
+        /// <summary>Current positions and pins, to save the layout or keep items in place when the model changes.</summary>
+        public Dictionary<string, SavedPosition> GetLayout() =>
+            _simulation?.Snapshot() ?? new Dictionary<string, SavedPosition>(StringComparer.Ordinal);
+
+        /// <summary>Highlights the items that match <paramref name="text"/> (clusters: that contain a match).</summary>
+        public void SetSearch(string text)
+        {
+            _search = text?.Trim() ?? string.Empty;
+            Redraw();
+        }
+
+        /// <summary>Fits every item in the view.</summary>
+        public void Frame()
+        {
+            if (_simulation == null || _simulation.Bodies.Count == 0)
+                return;
+
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            foreach (ForceLayout.Body body in _simulation.Bodies)
+            {
+                float extent = _items[body.Id].IsCluster ? _items[body.Id].Radius : 0f;
+                minX = Math.Min(minX, body.X - extent);
+                minY = Math.Min(minY, body.Y - extent);
+                maxX = Math.Max(maxX, body.X + extent);
+                maxY = Math.Max(maxY, body.Y + extent);
+            }
+
+            float width = Math.Max(maxX - minX, 1f) + 140f;
+            float height = Math.Max(maxY - minY, 1f) + 100f;
+            Vector2 size = contentRect.size;
+            if (float.IsNaN(size.x) || size.x < 1f || size.y < 1f)
+                size = new Vector2(800f, 500f);
+            _zoom = Mathf.Clamp(Mathf.Min(size.x / width, size.y / height), MinZoom, 1.5f);
+            _pan = -new Vector2((minX + maxX) * 0.5f, (minY + maxY) * 0.5f) * _zoom;
+            Redraw();
+        }
+
+        // ---------- Coordinates ----------
+
+        private Vector2 Origin => contentRect.size * 0.5f + _pan;
+
+        private Vector2 ToScreen(ForceLayout.Body body) => Origin + new Vector2(body.X, body.Y) * _zoom;
+
+        private Vector2 ToWorld(Vector2 screen) => (screen - Origin) / _zoom;
+
+        private float GetScreenRadius(MapItem item) =>
+            item.IsCluster
+                ? Math.Max(item.Radius * _zoom, 5f)
+                : item.Radius * Mathf.Clamp(Mathf.Sqrt(_zoom), 0.6f, 1.6f);
+
+        private string HitTest(Vector2 screen)
+        {
+            if (_simulation == null)
+                return null;
+
+            // Stars are drawn over clusters, so they win.
+            string bestStar = null, bestCluster = null;
+            float bestStarDistance = float.MaxValue, bestClusterDistance = float.MaxValue;
+            foreach (ForceLayout.Body body in _simulation.Bodies)
+            {
+                MapItem item = _items[body.Id];
+                float distance = Vector2.Distance(screen, ToScreen(body));
+                float reach = GetScreenRadius(item) + (item.IsCluster ? 0f : 5f);
+                if (distance > reach)
+                    continue;
+                if (item.IsCluster && distance < bestClusterDistance)
+                {
+                    bestCluster = body.Id;
+                    bestClusterDistance = distance;
+                }
+                else if (!item.IsCluster && distance < bestStarDistance)
+                {
+                    bestStar = body.Id;
+                    bestStarDistance = distance;
+                }
+            }
+            return bestStar ?? bestCluster;
+        }
+
+        // ---------- Input ----------
+
+        private void OnPointerDown(PointerDownEvent evt)
+        {
+            Focus();
+            if (evt.button != 0)
+                return;
+
+            Vector2 position = evt.localPosition;
+            string hit = HitTest(position);
+            if (hit != null && evt.clickCount == 2)
+            {
+                ItemDoubleClicked?.Invoke(_items[hit]);
+                evt.StopPropagation();
+                return;
+            }
+
+            _lastPointer = position;
+            if (hit != null)
+            {
+                _draggedId = hit;
+                _dragMoved = false;
+            }
+            else
+            {
+                _panning = true;
+            }
+            this.CapturePointer(evt.pointerId);
+            evt.StopPropagation();
+        }
+
+        private void OnPointerMove(PointerMoveEvent evt)
+        {
+            Vector2 position = evt.localPosition;
+            if (_draggedId != null)
+            {
+                ForceLayout.Body body = _simulation.Get(_draggedId);
+                if (body == null || (!_dragMoved && Vector2.Distance(position, _lastPointer) < 3f))
+                    return;
+                _dragMoved = true;
+                body.Pinned = true;
+                Vector2 world = ToWorld(position);
+                body.X = world.x;
+                body.Y = world.y;
+                // Neighbors follow gently while dragging; everything cools down after the release.
+                _simulation.AlphaTarget = DragAlpha;
+                _simulation.Reheat(DragAlpha);
+                WakeUp();
+                Redraw();
+            }
+            else if (_panning)
+            {
+                _pan += position - _lastPointer;
+                _lastPointer = position;
+                Redraw();
+            }
+            else
+            {
+                SetHovered(HitTest(position));
+            }
+        }
+
+        private void OnPointerUp(PointerUpEvent evt)
+        {
+            if (_draggedId != null && !_dragMoved && _items.TryGetValue(_draggedId, out MapItem clicked))
+                ItemClicked?.Invoke(clicked);
+            if (_simulation != null)
+                _simulation.AlphaTarget = 0f;
+            _draggedId = null;
+            _panning = false;
+            if (this.HasPointerCapture(evt.pointerId))
+                this.ReleasePointer(evt.pointerId);
+        }
+
+        private void OnWheel(WheelEvent evt)
+        {
+            Vector2 mouse = evt.localMousePosition;
+            Vector2 world = ToWorld(mouse);
+            float factor = evt.delta.y > 0 ? 1f / 1.12f : 1.12f;
+            _zoom = Mathf.Clamp(_zoom * factor, MinZoom, MaxZoom);
+            _pan = mouse - contentRect.size * 0.5f - world * _zoom;
+            Redraw();
+            evt.StopPropagation();
+        }
+
+        private void OnKeyDown(KeyDownEvent evt)
+        {
+            if (evt.keyCode == KeyCode.F)
+            {
+                Frame();
+                evt.StopPropagation();
+            }
+        }
+
+        private void SetHovered(string id)
+        {
+            if (id == _hoveredId)
+                return;
+            _hoveredId = id;
+            UpdateInfo();
+            Redraw();
+        }
+
+        // ---------- Simulation ----------
+
+        private void WakeUp()
+        {
+            _calmFrames = 0;
+            _ticker.Resume();
+        }
+
+        private void Tick()
+        {
+            if (_simulation == null)
+            {
+                _ticker.Pause();
+                return;
+            }
+
+            float movement = _simulation.Step();
+            _calmFrames = movement < 0.05f ? _calmFrames + 1 : 0;
+            if (_draggedId == null && (_simulation.IsStill || _calmFrames > CalmFramesBeforePause))
+                _ticker.Pause();
+            Redraw();
+        }
+
+        private void Redraw()
+        {
+            MarkDirtyRepaint();
+            UpdateLabels();
+        }
+
+        // ---------- Drawing ----------
+
+        private bool IsHighlighted(string id) =>
+            _hoveredId == null || id == _hoveredId || (_neighbors.TryGetValue(_hoveredId, out var set) && set.Contains(id))
+            || IsInHoveredGroup(id);
+
+        /// <summary>Same group (assembly) as the hovered item, which is not itself.</summary>
+        private bool IsInHoveredGroup(string id)
+        {
+            if (_hoveredId == null || id == _hoveredId || !_items.TryGetValue(_hoveredId, out MapItem hovered) || hovered.Group == null)
+                return false;
+            return _items.TryGetValue(id, out MapItem item) && item.Group == hovered.Group;
+        }
+
+        private bool MatchesSearch(MapItem item) => _search.Length > 0 && _model.Matches(item, _search);
+
+        private static void Circle(Painter2D painter, Vector2 center, float radius)
+        {
+            painter.BeginPath();
+            painter.Arc(center, radius, Angle.Degrees(0f), Angle.Degrees(360f));
+        }
+
+        private void Draw(MeshGenerationContext context)
+        {
+            Painter2D painter = context.painter2D;
+            Vector2 size = contentRect.size;
+            if (size.x < 1f || size.y < 1f)
+                return;
+
+            DrawBackgroundStars(painter, size);
+            if (_simulation == null)
+                return;
+
+            foreach (ForceLayout.Body body in _simulation.Bodies)
+            {
+                if (_items[body.Id].IsCluster)
+                    DrawNebula(painter, body, _items[body.Id]);
+            }
+
+            foreach (MapLink link in _model.Links)
+                DrawLink(painter, link);
+
+            foreach (ForceLayout.Body body in _simulation.Bodies.OrderBy(b => IsHighlighted(b.Id)))
+            {
+                if (!_items[body.Id].IsCluster)
+                    DrawStar(painter, body, _items[body.Id]);
+            }
+        }
+
+        private void DrawBackgroundStars(Painter2D painter, Vector2 size)
+        {
+            for (int i = 0; i < BackgroundStars; i++)
+            {
+                uint hash = ForceLayout.StableHash("bg" + i);
+                float x = Mathf.Repeat((hash & 0xFFFF) / 65535f * size.x + _pan.x * 0.15f, size.x);
+                float y = Mathf.Repeat((hash >> 16) / 65535f * size.y + _pan.y * 0.15f, size.y);
+                painter.fillColor = new Color(1f, 1f, 1f, 0.08f + (hash % 5) * 0.04f);
+                Circle(painter, new Vector2(x, y), 0.4f + (hash % 7) * 0.15f);
+                painter.Fill();
+            }
+        }
+
+        private void DrawLink(Painter2D painter, MapLink link)
+        {
+            ForceLayout.Body from = _simulation.Get(link.From);
+            ForceLayout.Body to = _simulation.Get(link.To);
+            if (from == null || to == null)
+                return;
+
+            Vector2 a = ToScreen(from);
+            Vector2 b = ToScreen(to);
+            Vector2 delta = b - a;
+            float length = delta.magnitude;
+            float startOffset = GetScreenRadius(_items[link.From]);
+            float endOffset = GetScreenRadius(_items[link.To]) + 2f;
+            if (length <= startOffset + endOffset + 2f)
+                return;
+
+            bool touchesHover = _hoveredId != null && (link.From == _hoveredId || link.To == _hoveredId);
+            Color color = link.Declared ? ConstellationPalette.Assembly : ConstellationPalette.GetEdgeColor(link.Kinds);
+            color.a = _hoveredId == null ? 0.3f : touchesHover ? 0.9f : 0.05f;
+            float width = link.Declared
+                ? (touchesHover ? 1.6f : 1f)
+                : Mathf.Clamp(1f + Mathf.Log(link.Count, 2f) * 0.7f, 1f, 6f) * (touchesHover ? 1.4f : 1f);
+
+            Vector2 direction = delta / length;
+            Vector2 start = a + direction * startOffset;
+            Vector2 tip = b - direction * endOffset;
+
+            painter.strokeColor = color;
+            painter.lineWidth = width;
+            painter.BeginPath();
+            if (link.Declared)
+            {
+                // Dashed: declared, not observed.
+                float span = Vector2.Distance(start, tip);
+                for (float d = 0f; d < span; d += 10f)
+                {
+                    painter.MoveTo(start + direction * d);
+                    painter.LineTo(start + direction * Mathf.Min(d + 5f, span));
+                }
+            }
+            else
+            {
+                painter.MoveTo(start);
+                painter.LineTo(tip);
+            }
+            painter.Stroke();
+
+            float arrow = 3.5f + width;
+            Vector2 normal = new(-direction.y, direction.x);
+            painter.fillColor = color;
+            painter.BeginPath();
+            painter.MoveTo(tip);
+            painter.LineTo(tip - direction * arrow * 1.6f + normal * arrow * 0.7f);
+            painter.LineTo(tip - direction * arrow * 1.6f - normal * arrow * 0.7f);
+            painter.ClosePath();
+            painter.Fill();
+        }
+
+        private void DrawStar(Painter2D painter, ForceLayout.Body body, MapItem item)
+        {
+            Vector2 position = ToScreen(body);
+            float radius = GetScreenRadius(item);
+            bool hovered = item.Id == _hoveredId;
+            float dim = IsHighlighted(item.Id) ? 1f : 0.18f;
+            Color color = item.Faded ? Color.Lerp(item.Color, ConstellationPalette.Background, 0.45f) : item.Color;
+
+            Color glow = color;
+            glow.a = (hovered ? 0.35f : 0.13f) * dim;
+            painter.fillColor = glow;
+            Circle(painter, position, radius * (hovered ? 3.2f : 2.6f));
+            painter.Fill();
+
+            Color core = color;
+            core.a = dim;
+            painter.fillColor = core;
+            Circle(painter, position, radius);
+            painter.Fill();
+
+            painter.fillColor = new Color(1f, 1f, 1f, 0.85f * dim);
+            Circle(painter, position, radius * 0.35f);
+            painter.Fill();
+
+            bool searchHit = MatchesSearch(item);
+            bool unusedHit = _model.HighlightUnused && item.UnusedFraction > 0f;
+            bool groupHit = IsInHoveredGroup(item.Id) || (hovered && item.Group != null);
+            if (item.IsCenter || searchHit || unusedHit || groupHit || body.Pinned)
+            {
+                Color ring = searchHit ? ConstellationPalette.Highlight
+                    : groupHit ? ConstellationPalette.Assembly
+                    : unusedHit ? ConstellationPalette.Unused
+                    : color;
+                ring.a = (body.Pinned && !item.IsCenter && !searchHit && !unusedHit && !groupHit ? 0.35f : 0.9f) * Mathf.Max(dim, 0.5f);
+                painter.strokeColor = ring;
+                painter.lineWidth = 1.2f;
+                Circle(painter, position, radius + 4f);
+                painter.Stroke();
+            }
+        }
+
+        private void DrawNebula(Painter2D painter, ForceLayout.Body body, MapItem item)
+        {
+            Vector2 position = ToScreen(body);
+            float radius = GetScreenRadius(item);
+            bool hovered = item.Id == _hoveredId;
+            float dim = IsHighlighted(item.Id) ? 1f : 0.25f;
+            Color color = item.Color;
+
+            // Soft layered glow.
+            for (int layer = 0; layer < 4; layer++)
+            {
+                Color haze = color;
+                haze.a = (0.035f + layer * 0.025f) * dim * (hovered ? 1.6f : 1f);
+                painter.fillColor = haze;
+                Circle(painter, position, radius * (1.5f - layer * 0.18f));
+                painter.Fill();
+            }
+
+            // Composition ring: one arc per kind.
+            float ringWidth = Mathf.Clamp(radius * 0.08f, 1.5f, 5f);
+            float start = -90f;
+            foreach ((Color segmentColor, float fraction) in item.Composition)
+            {
+                float sweep = fraction * 360f;
+                Color arc = segmentColor;
+                arc.a = 0.85f * dim;
+                painter.strokeColor = arc;
+                painter.lineWidth = ringWidth;
+                painter.BeginPath();
+                painter.Arc(position, radius, Angle.Degrees(start), Angle.Degrees(start + Math.Max(sweep - 1.5f, 0.5f)));
+                painter.Stroke();
+                start += sweep;
+            }
+
+            if (_model.HighlightUnused && item.UnusedFraction > 0f)
+            {
+                Color unused = ConstellationPalette.Unused;
+                unused.a = 0.9f * dim;
+                painter.strokeColor = unused;
+                painter.lineWidth = ringWidth;
+                painter.BeginPath();
+                painter.Arc(position, radius - ringWidth * 2f, Angle.Degrees(-90f), Angle.Degrees(-90f + item.UnusedFraction * 360f));
+                painter.Stroke();
+            }
+
+            bool groupHit = IsInHoveredGroup(item.Id) || (hovered && item.Group != null);
+            if (MatchesSearch(item) || groupHit || body.Pinned)
+            {
+                Color ring = MatchesSearch(item) ? ConstellationPalette.Highlight
+                    : groupHit ? ConstellationPalette.Assembly
+                    : color;
+                ring.a = MatchesSearch(item) || groupHit ? 0.9f : 0.35f;
+                painter.strokeColor = ring;
+                painter.lineWidth = 1.2f;
+                Circle(painter, position, radius + ringWidth + 4f);
+                painter.Stroke();
+            }
+        }
+
+        // ---------- Overlays ----------
+
+        private void UpdateLabels()
+        {
+            if (_simulation == null)
+                return;
+
+            bool showAllStars = _zoom >= 1.25f || _items.Count <= 25;
+            foreach (ForceLayout.Body body in _simulation.Bodies)
+            {
+                MapItem item = _items[body.Id];
+                Label label = _labels[body.Id];
+                bool highlighted = IsHighlighted(body.Id);
+                bool visible = item.IsCluster
+                    ? GetScreenRadius(item) >= 10f || _hoveredId == item.Id
+                    : showAllStars || item.IsCenter || MatchesSearch(item) || (_hoveredId != null && highlighted);
+                if (_hoveredId != null && !highlighted)
+                    visible = false;
+
+                label.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+                if (!visible)
+                    continue;
+
+                Vector2 position = ToScreen(body);
+                float radius = GetScreenRadius(item);
+                if (item.IsCluster)
+                {
+                    // Centered under the nebula; the width is estimated, Unity lays the text out later.
+                    label.style.left = position.x - item.Label.Length * 3.2f;
+                    label.style.top = position.y + radius + 4f;
+                }
+                else
+                {
+                    label.style.left = position.x + radius + 4f;
+                    label.style.top = position.y - 8f;
+                }
+            }
+        }
+
+        private void UpdateInfo()
+        {
+            if (_model == null)
+            {
+                _infoLabel.text = string.Empty;
+                return;
+            }
+            _infoLabel.text = _hoveredId != null && _items.TryGetValue(_hoveredId, out MapItem item) && item.Info != null
+                ? item.Info
+                : _model.Summary;
+        }
+
+        private void BuildLegend()
+        {
+            _legend.Clear();
+            if (_model == null)
+                return;
+
+            foreach (NodeKind kind in _model.LegendKinds)
+            {
+                VisualElement entry = new();
+                entry.AddToClassList("cst-graph-legend-item");
+                VisualElement dot = new();
+                dot.AddToClassList("cst-graph-legend-dot");
+                dot.style.backgroundColor = ConstellationPalette.GetNodeColor(kind);
+                entry.Add(dot);
+                entry.Add(new Label(kind.ToString()));
+                _legend.Add(entry);
+            }
+        }
+    }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "com.ixamb.unity-constellation",
+  "version": "1.6.0",
+  "displayName": "Unity-Constellation",
+  "unity": "2022.3",
+  "dependencies": {},
+  "description": "Read-only editor tool that maps the links between assets, prefabs, scenes and scripts."
+}

@@ -1,0 +1,1170 @@
+using System.Collections.Generic;
+using System.Linq;
+using Constellation.Editor.Core;
+using Constellation.Editor.Export;
+using Constellation.Editor.Index;
+using UnityEditor;
+using UnityEditor.UIElements;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Constellation.Editor.UI
+{
+    /// <summary>
+    /// "Focus" view: for one asset, shows what it depends on and what references it, as lazily
+    /// expandable trees. Read-only: it only pings and selects assets, never modifies them.
+    /// </summary>
+    public sealed class ConstellationWindow : EditorWindow
+    {
+        private const string StyleSheetPath = "Packages/com.ixamb.unity-constellation/Editor/UI/ConstellationWindow.uss";
+        private const int MaxChildrenShown = 500;
+
+        private enum View
+        {
+            Links,
+            Unused,
+            Constellation,
+            Map,
+        }
+
+        /// <summary>How the project map groups assets.</summary>
+        private enum MapGrouping
+        {
+            Folders,
+            Assemblies,
+        }
+
+        /// <summary>"Expand one level" stops before the map shows more items than this.</summary>
+        private const int MaxExpandedItems = 600;
+
+        [SerializeField] private string targetGuid;
+        [SerializeField] private bool followSelection;
+        [SerializeField] private bool includePackages;
+
+        /// <summary>Scan strictly Assets/: nothing outside it is read or shown (on by default).</summary>
+        [SerializeField] private bool assetsOnly = true;
+        [SerializeField] private bool showDetails = true;
+        [SerializeField] private View view;
+        [SerializeField] private int graphDepth = 2;
+        [SerializeField] private NeighborhoodDirection graphDirection;
+        [SerializeField] private LinkGroup visibleLinks = LinkGroup.All;
+        [SerializeField] private int hiddenKinds;
+        [SerializeField] private string graphSearch = string.Empty;
+        [SerializeField] private List<string> expandedItems = new() { ProjectMap.FolderPrefix + "Assets" };
+        [SerializeField] private bool highlightUnused;
+        [SerializeField] private MapGrouping mapGrouping;
+        [SerializeField] private List<string> assemblyExpandedItems = new();
+        [SerializeField] private bool showAssemblyReferences = true;
+
+        private ToolbarMenu _viewMenu;
+        private Toolbar _graphToolbar;
+        private ToolbarMenu _depthMenu;
+        private ToolbarMenu _directionMenu;
+        private StarMapView _graphView;
+        private VisualElement _constellationControls;
+        private VisualElement _mapControls;
+
+        // The project map is rebuilt only when the index or the type filter changes.
+        private ProjectMap _projectMap;
+        private int _projectMapRevision = -1;
+        private int _projectMapHiddenKinds;
+        private MapGrouping _projectMapGrouping;
+
+        // Script → assembly, rebuilt when the index changes.
+        private ScriptAssemblies _scriptAssemblies;
+        private int _scriptAssembliesRevision = -1;
+        private ToolbarMenu _groupingMenu;
+
+        private ToolbarToggle _assemblyReferencesToggle;
+
+        // Layout currently shown in the star map, saved before it is replaced.
+        private string _shownLayoutKey;
+        private bool _resetLayoutRequested;
+        private ObjectField _targetField;
+        private ToolbarButton _scanButton;
+        private ToolbarButton _updateButton;
+        private HelpBox _staleBox;
+        private HelpBox _binaryBox;
+        private ScrollView _content;
+        private Label _statusLabel;
+
+        private ScanScope CurrentScope => assetsOnly ? ScanScope.AssetsOnly
+            : includePackages ? ScanScope.AssetsAndPackages
+            : ScanScope.Assets;
+
+        [MenuItem("Window/Constellation/Links")]
+        private static void OpenFromMenu() => Open();
+
+        [MenuItem("Window/Constellation/Unused Assets")]
+        private static void OpenUnused()
+        {
+            ConstellationWindow window = Open();
+            if (ConstellationIndex.Graph == null)
+                ConstellationIndex.Rebuild(window.CurrentScope);
+            window.SetView(View.Unused);
+        }
+
+        [MenuItem("Window/Constellation/Project Map")]
+        private static void OpenMap()
+        {
+            ConstellationWindow window = Open();
+            if (ConstellationIndex.Graph == null)
+                ConstellationIndex.Rebuild(window.CurrentScope);
+            window.SetView(View.Map);
+        }
+
+        [MenuItem("Assets/Constellation/Show Links", false, 2000)]
+        private static void ShowLinksForSelection()
+        {
+            string path = AssetDatabase.GetAssetPath(Selection.activeObject);
+            Open().FocusOn(AssetDatabase.AssetPathToGUID(path), scanIfNeeded: true, View.Links);
+        }
+
+        [MenuItem("Assets/Constellation/Show Constellation", false, 2001)]
+        private static void ShowConstellationForSelection()
+        {
+            string path = AssetDatabase.GetAssetPath(Selection.activeObject);
+            Open().FocusOn(AssetDatabase.AssetPathToGUID(path), scanIfNeeded: true, View.Constellation);
+        }
+
+        [MenuItem("Assets/Constellation/Show Links", true)]
+        [MenuItem("Assets/Constellation/Show Constellation", true)]
+        private static bool ValidateShowLinksForSelection()
+        {
+            string path = AssetDatabase.GetAssetPath(Selection.activeObject);
+            return !string.IsNullOrEmpty(path) && !AssetDatabase.IsValidFolder(path);
+        }
+
+        public static ConstellationWindow Open()
+        {
+            ConstellationWindow window = GetWindow<ConstellationWindow>();
+            window.titleContent = new GUIContent("Constellation", EditorGUIUtility.IconContent("d_UnityEditor.HierarchyWindow").image);
+            window.minSize = new Vector2(320, 200);
+            window.Show();
+            return window;
+        }
+
+        /// <summary>Shows the asset with the given GUID, in <paramref name="showView"/> or in the current view.</summary>
+        private void FocusOn(string guid, bool scanIfNeeded, View? showView = null)
+        {
+            targetGuid = guid;
+            if (showView.HasValue)
+                view = showView.Value;
+            else if (view == View.Unused || view == View.Map)
+                view = View.Links;
+            if (scanIfNeeded && ConstellationIndex.Graph == null)
+                ConstellationIndex.Rebuild(CurrentScope); // raises Changed, which refreshes
+            Refresh();
+        }
+
+        private void SetView(View newView)
+        {
+            view = newView;
+            Refresh();
+        }
+
+        private void OnEnable() => ConstellationIndex.Changed += Refresh;
+
+        private void OnDisable()
+        {
+            ConstellationIndex.Changed -= Refresh;
+            SaveShownLayout();
+            ConstellationLayouts.Flush();
+        }
+
+        /// <summary>Remembers the positions of the map on screen, to show it the same way next time.</summary>
+        private void SaveShownLayout()
+        {
+            if (_shownLayoutKey != null && _graphView?.Model != null)
+                ConstellationLayouts.Set(_shownLayoutKey, _graphView.GetLayout());
+        }
+
+        /// <summary>Forgets the saved positions of the map on screen and lays it out again.</summary>
+        private void ResetLayout()
+        {
+            if (_shownLayoutKey == null)
+                return;
+            ConstellationLayouts.Remove(_shownLayoutKey);
+            _shownLayoutKey = null;
+            _resetLayoutRequested = true;
+            Refresh();
+        }
+
+        private void OnSelectionChange()
+        {
+            if (!followSelection)
+                return;
+            string path = AssetDatabase.GetAssetPath(Selection.activeObject);
+            if (string.IsNullOrEmpty(path) || AssetDatabase.IsValidFolder(path))
+                return;
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            if (guid != targetGuid)
+                FocusOn(guid, scanIfNeeded: false);
+        }
+
+        private void CreateGUI()
+        {
+            StyleSheet styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(StyleSheetPath);
+            if (styleSheet != null)
+                rootVisualElement.styleSheets.Add(styleSheet);
+            rootVisualElement.AddToClassList("cst-root");
+
+            Toolbar toolbar = new();
+            _viewMenu = new ToolbarMenu();
+            _viewMenu.menu.AppendAction("Links", _ => SetView(View.Links),
+                _ => view == View.Links ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _viewMenu.menu.AppendAction("Constellation", _ => SetView(View.Constellation),
+                _ => view == View.Constellation ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _viewMenu.menu.AppendAction("Project map", _ => SetView(View.Map),
+                _ => view == View.Map ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _viewMenu.menu.AppendAction("Unused assets", _ => SetView(View.Unused),
+                _ => view == View.Unused ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            toolbar.Add(_viewMenu);
+
+            _targetField = new ObjectField { objectType = typeof(Object), allowSceneObjects = false };
+            _targetField.AddToClassList("cst-toolbar-target");
+            _targetField.RegisterValueChangedCallback(evt =>
+            {
+                string path = AssetDatabase.GetAssetPath(evt.newValue);
+                FocusOn(string.IsNullOrEmpty(path) ? null : AssetDatabase.AssetPathToGUID(path), scanIfNeeded: false);
+            });
+            toolbar.Add(_targetField);
+
+            Toggle followToggle = new() { text = "Follow selection", value = followSelection };
+            followToggle.AddToClassList("cst-toolbar-checkbox");
+            followToggle.RegisterValueChangedCallback(evt =>
+            {
+                followSelection = evt.newValue;
+                if (followSelection)
+                    OnSelectionChange();
+            });
+            toolbar.Add(followToggle);
+
+            // Scan settings are real checkboxes (not toolbar push buttons): they change what is read, not the view.
+            Toggle assetsOnlyToggle = new()
+            {
+                text = "Assets only",
+                tooltip = "Read and show only what is inside Assets/: no package assets, no ProjectSettings, no build settings.",
+                value = assetsOnly,
+            };
+            assetsOnlyToggle.AddToClassList("cst-toolbar-checkbox");
+            Toggle packagesToggle = new()
+            {
+                text = "Include Packages",
+                tooltip = "Also scan the packages under Packages/ (unavailable with Assets only).",
+                value = includePackages,
+            };
+            packagesToggle.AddToClassList("cst-toolbar-checkbox");
+            packagesToggle.SetEnabled(!assetsOnly);
+
+            // Changing the scope rescans right away (if the project was already scanned). If the user cancels
+            // the scan, the checkboxes go back to the scope of the index actually shown.
+            void OnScopeChanged()
+            {
+                packagesToggle.SetEnabled(!assetsOnly);
+                if (ConstellationIndex.Graph != null && ConstellationIndex.Scope != CurrentScope
+                    && !ConstellationIndex.Rebuild(CurrentScope))
+                {
+                    assetsOnly = ConstellationIndex.Scope == ScanScope.AssetsOnly;
+                    includePackages = ConstellationIndex.Scope == ScanScope.AssetsAndPackages || (assetsOnly && includePackages);
+                    assetsOnlyToggle.SetValueWithoutNotify(assetsOnly);
+                    packagesToggle.SetValueWithoutNotify(includePackages);
+                    packagesToggle.SetEnabled(!assetsOnly);
+                }
+                Refresh();
+            }
+            assetsOnlyToggle.RegisterValueChangedCallback(evt =>
+            {
+                assetsOnly = evt.newValue;
+                OnScopeChanged();
+            });
+            packagesToggle.RegisterValueChangedCallback(evt =>
+            {
+                includePackages = evt.newValue;
+                OnScopeChanged();
+            });
+            toolbar.Add(assetsOnlyToggle);
+            toolbar.Add(packagesToggle);
+
+            Toggle detailsToggle = new() { text = "Details", value = showDetails };
+            detailsToggle.AddToClassList("cst-toolbar-checkbox");
+            detailsToggle.RegisterValueChangedCallback(evt =>
+            {
+                showDetails = evt.newValue;
+                Refresh();
+            });
+            toolbar.Add(detailsToggle);
+
+            toolbar.Add(CreateExportMenu());
+
+            _updateButton = new ToolbarButton(() => ConstellationIndex.ApplyPendingChanges());
+            toolbar.Add(_updateButton);
+            _scanButton = new ToolbarButton(() => ConstellationIndex.Rebuild(CurrentScope));
+            toolbar.Add(_scanButton);
+            toolbar.Add(CreateIndexMenu());
+            rootVisualElement.Add(toolbar);
+
+            _staleBox = new HelpBox(string.Empty, HelpBoxMessageType.Warning);
+            rootVisualElement.Add(_staleBox);
+
+            _binaryBox = new HelpBox(string.Empty, HelpBoxMessageType.Info);
+            rootVisualElement.Add(_binaryBox);
+
+            _graphToolbar = CreateGraphToolbar();
+            rootVisualElement.Add(_graphToolbar);
+
+            _graphView = new StarMapView();
+            _graphView.ItemClicked += OnMapItemClicked;
+            _graphView.ItemDoubleClicked += OnMapItemDoubleClicked;
+            _graphView.ContextMenuRequested += FillMapContextMenu;
+            _graphView.SetSearch(graphSearch);
+            rootVisualElement.Add(_graphView);
+
+            _content = new ScrollView(ScrollViewMode.Vertical);
+            _content.AddToClassList("cst-content");
+            rootVisualElement.Add(_content);
+
+            _statusLabel = new Label();
+            _statusLabel.AddToClassList("cst-status");
+            rootVisualElement.Add(_statusLabel);
+
+            Refresh();
+        }
+
+        private void Refresh()
+        {
+            if (_content == null)
+                return; // UI not built yet
+
+            DependencyGraph graph = ConstellationIndex.Graph;
+            _scanButton.text = graph == null ? "Scan" : "Rescan";
+            UpdateStatus(graph);
+            _viewMenu.text = view == View.Links ? "Links" : view == View.Constellation ? "Constellation"
+                : view == View.Map ? "Project map" : "Unused assets";
+            _targetField.style.display = view == View.Links || view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
+            _graphToolbar.style.display = view == View.Constellation || view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
+            _constellationControls.style.display = view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
+            _mapControls.style.display = view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
+            _groupingMenu.text = mapGrouping == MapGrouping.Assemblies ? "By assembly" : "By folder";
+            _assemblyReferencesToggle.style.display = mapGrouping == MapGrouping.Assemblies ? DisplayStyle.Flex : DisplayStyle.None;
+            _depthMenu.text = $"Depth {graphDepth}";
+            _directionMenu.text = graphDirection == NeighborhoodDirection.Both ? "Both ways"
+                : graphDirection == NeighborhoodDirection.Dependencies ? "Dependencies" : "Referenced by";
+            ShowGraph(false);
+            if (view != View.Map && view != View.Constellation)
+            {
+                SaveShownLayout();
+                _shownLayoutKey = null;
+            }
+
+            Node target = null;
+            graph?.TryGetNode(targetGuid, out target);
+            string targetPath = string.IsNullOrEmpty(targetGuid) ? null : AssetDatabase.GUIDToAssetPath(targetGuid);
+            _targetField.SetValueWithoutNotify(string.IsNullOrEmpty(targetPath) ? null : AssetDatabase.LoadMainAssetAtPath(targetPath));
+
+            _content.Clear();
+            if (graph == null)
+            {
+                AddMessage("The project has not been scanned yet. Click Scan to build the index.");
+                return;
+            }
+            if (view == View.Unused)
+            {
+                BuildUnusedView();
+                return;
+            }
+            if (view == View.Map)
+            {
+                ShowProjectMap(graph);
+                return;
+            }
+            if (string.IsNullOrEmpty(targetGuid))
+            {
+                AddMessage("Pick an asset in the field above, enable Follow selection, or right-click an asset > Constellation > Show Links.");
+                return;
+            }
+            if (target == null)
+            {
+                AddMessage("This asset is not in the index: it is outside the scanned scope or was created after the last scan.");
+                return;
+            }
+
+            if (view == View.Constellation)
+            {
+                string key = ConstellationLayouts.GetCenterKey(target.Id);
+                bool sameCenter = key == _shownLayoutKey && !_resetLayoutRequested;
+                SaveShownLayout();
+                var saved = _resetLayoutRequested ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
+                (MapModel model, ForceLayout layout) = MapModelBuilder.FromNeighborhood(BuildNeighborhood(graph, target), saved,
+                    GetScriptAssemblies().GetAssembly);
+                _graphView.SetModel(model, layout, keepCamera: sameCenter);
+                _shownLayoutKey = key;
+                _resetLayoutRequested = false;
+                ShowGraph(true);
+                return;
+            }
+
+            _content.Add(CreateHeader(target));
+            if (!target.InScope)
+                AddMessage("This asset is outside the scanned scope: its own dependencies were not collected.");
+            _content.Add(CreateSection("Dependencies", target, LinkDirection.Dependencies));
+            _content.Add(CreateSection("Referenced by", target, LinkDirection.Dependents));
+        }
+
+        /// <summary>The constellation around <paramref name="target"/> with the current depth, direction and filters.</summary>
+        private Neighborhood BuildNeighborhood(DependencyGraph graph, Node target) =>
+            Neighborhood.Extract(graph, target.Id, graphDepth, graphDirection,
+                edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0,
+                node => (hiddenKinds & (1 << (int)node.Kind)) == 0);
+
+        private GraphSlice GetCurrentSlice()
+        {
+            DependencyGraph graph = ConstellationIndex.Graph;
+            if (graph == null || !graph.TryGetNode(targetGuid, out Node target))
+                return null;
+            string direction = graphDirection == NeighborhoodDirection.Both ? "both ways" : graphDirection.ToString().ToLowerInvariant();
+            return GraphSlice.FromNeighborhood(BuildNeighborhood(graph, target), $"{target.Path}, depth {graphDepth}, {direction}");
+        }
+
+        private ToolbarMenu CreateExportMenu()
+        {
+            ToolbarMenu menu = new() { text = "Export" };
+            DropdownMenuAction.Status WhenTarget(DropdownMenuAction _) =>
+                ConstellationIndex.Graph != null && ConstellationIndex.Graph.TryGetNode(targetGuid, out Node _)
+                    ? DropdownMenuAction.Status.Normal
+                    : DropdownMenuAction.Status.Disabled;
+            DropdownMenuAction.Status WhenIndexed(DropdownMenuAction _) =>
+                ConstellationIndex.Graph != null ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled;
+
+            void AddCurrent(string label, ExportFormat format) => menu.menu.AppendAction($"Current constellation/{label}", _ =>
+            {
+                GraphSlice slice = GetCurrentSlice();
+                if (slice != null)
+                    ConstellationExport.SaveWithDialog(slice, format, System.IO.Path.GetFileNameWithoutExtension(slice.Center.Path) + "-constellation");
+            }, WhenTarget);
+
+            void AddProject(string label, ExportFormat format) => menu.menu.AppendAction($"Whole project/{label}", _ =>
+                ConstellationExport.SaveWithDialog(GraphSlice.FromGraph(ConstellationIndex.Graph), format, "project-constellation"), WhenIndexed);
+
+            AddCurrent("JSON…", ExportFormat.Json);
+            AddCurrent("Graphviz (.dot)…", ExportFormat.Dot);
+            AddCurrent("Mermaid (.mmd)…", ExportFormat.Mermaid);
+            menu.menu.AppendAction("Current constellation/Copy Mermaid to clipboard", _ =>
+            {
+                GraphSlice slice = GetCurrentSlice();
+                if (slice != null)
+                    ConstellationExport.CopyToClipboard(slice, ExportFormat.Mermaid);
+            }, WhenTarget);
+
+            AddProject("JSON…", ExportFormat.Json);
+            AddProject("Graphviz (.dot)…", ExportFormat.Dot);
+            AddProject("Mermaid (.mmd)…", ExportFormat.Mermaid);
+
+            menu.menu.AppendAction("Unused assets (.csv)…", _ => ConstellationExport.SaveUnusedCsvWithDialog(), WhenIndexed);
+            return menu;
+        }
+
+        private ToolbarMenu CreateIndexMenu()
+        {
+            ToolbarMenu menu = new() { text = "Index" };
+            menu.menu.AppendAction("Update automatically", _ => ConstellationIndex.AutoUpdate = !ConstellationIndex.AutoUpdate,
+                _ => ConstellationIndex.AutoUpdate ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            menu.menu.AppendAction("Apply changes now", _ => ConstellationIndex.ApplyPendingChanges(),
+                _ => ConstellationIndex.PendingChangeCount > 0 && ConstellationIndex.RescanReason == null
+                    ? DropdownMenuAction.Status.Normal
+                    : DropdownMenuAction.Status.Disabled);
+            menu.menu.AppendAction("Full rescan", _ => ConstellationIndex.Rebuild(CurrentScope));
+            menu.menu.AppendSeparator();
+            menu.menu.AppendAction("Reset layout of this map", _ => ResetLayout(),
+                _ => _shownLayoutKey != null ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+            menu.menu.AppendAction("Forget all saved layouts", _ =>
+            {
+                ConstellationLayouts.Clear();
+                ResetLayout();
+            });
+            menu.menu.AppendAction("Delete cache (Library/Constellation)", _ =>
+            {
+                if (EditorUtility.DisplayDialog("Constellation", "Delete the cached index and saved layouts? "
+                        + "The project will need a new scan. Project files are not affected.", "Delete", "Cancel"))
+                {
+                    ConstellationLayouts.Clear();
+                    _shownLayoutKey = null;
+                    ConstellationIndex.DeleteCache();
+                }
+            });
+            return menu;
+        }
+
+        private void ShowGraph(bool show)
+        {
+            _graphView.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            _content.style.display = show ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+
+        private Toolbar CreateGraphToolbar()
+        {
+            Toolbar toolbar = new();
+            toolbar.AddToClassList("cst-graph-toolbar");
+
+            _constellationControls = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+            toolbar.Add(_constellationControls);
+            _depthMenu = new ToolbarMenu();
+            for (int depth = 1; depth <= 5; depth++)
+            {
+                int value = depth;
+                _depthMenu.menu.AppendAction($"Depth {value}", _ => { graphDepth = value; Refresh(); },
+                    _ => graphDepth == value ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            }
+            _constellationControls.Add(_depthMenu);
+
+            _directionMenu = new ToolbarMenu();
+            void AddDirection(string label, NeighborhoodDirection value) =>
+                _directionMenu.menu.AppendAction(label, _ => { graphDirection = value; Refresh(); },
+                    _ => graphDirection == value ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            AddDirection("Both ways", NeighborhoodDirection.Both);
+            AddDirection("Dependencies only", NeighborhoodDirection.Dependencies);
+            AddDirection("Referenced by only", NeighborhoodDirection.Dependents);
+            _constellationControls.Add(_directionMenu);
+
+            _mapControls = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+            toolbar.Add(_mapControls);
+            _groupingMenu = new ToolbarMenu();
+            _groupingMenu.menu.AppendAction("Group by folders", _ => SetMapGrouping(MapGrouping.Folders),
+                _ => mapGrouping == MapGrouping.Folders ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _groupingMenu.menu.AppendAction("Group by assemblies (scripts)", _ => SetMapGrouping(MapGrouping.Assemblies),
+                _ => mapGrouping == MapGrouping.Assemblies ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _mapControls.Add(_groupingMenu);
+            _assemblyReferencesToggle = new ToolbarToggle
+            {
+                text = "Unused references",
+                tooltip = "Show assembly references (asmdef) that no script link uses, as dashed lines.",
+                value = showAssemblyReferences,
+            };
+            _assemblyReferencesToggle.RegisterValueChangedCallback(evt =>
+            {
+                showAssemblyReferences = evt.newValue;
+                Refresh();
+            });
+            _mapControls.Add(_assemblyReferencesToggle);
+            ToolbarToggle unusedToggle = new() { text = "Highlight unused", value = highlightUnused };
+            unusedToggle.RegisterValueChangedCallback(evt =>
+            {
+                highlightUnused = evt.newValue;
+                Refresh();
+            });
+            _mapControls.Add(unusedToggle);
+            _mapControls.Add(new ToolbarButton(ExpandOneLevel) { text = "Expand one level" });
+            _mapControls.Add(new ToolbarButton(() => SetExpanded(new List<string>())) { text = "Collapse all" });
+
+            ToolbarMenu linksMenu = new() { text = "Links" };
+            foreach (LinkGroup group in new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft })
+            {
+                linksMenu.menu.AppendAction(ConstellationPalette.GetLabel(group), _ => { visibleLinks ^= group; Refresh(); },
+                    _ => (visibleLinks & group) != 0 ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            }
+            toolbar.Add(linksMenu);
+
+            ToolbarMenu kindsMenu = new() { text = "Types" };
+            int allKinds = 0;
+            foreach (NodeKind kind in System.Enum.GetValues(typeof(NodeKind)))
+                allKinds |= 1 << (int)kind;
+            kindsMenu.menu.AppendAction("Select all", _ => { hiddenKinds = 0; Refresh(); },
+                _ => (hiddenKinds & allKinds) == 0 ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
+            kindsMenu.menu.AppendAction("Deselect all", _ => { hiddenKinds = allKinds; Refresh(); },
+                _ => (hiddenKinds & allKinds) == allKinds ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
+            kindsMenu.menu.AppendSeparator();
+            foreach (NodeKind kind in System.Enum.GetValues(typeof(NodeKind)))
+            {
+                int bit = 1 << (int)kind;
+                kindsMenu.menu.AppendAction(kind.ToString(), _ => { hiddenKinds ^= bit; Refresh(); },
+                    _ => (hiddenKinds & bit) == 0 ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            }
+            toolbar.Add(kindsMenu);
+
+            ToolbarSearchField searchField = new() { value = graphSearch };
+            searchField.AddToClassList("cst-graph-search");
+            searchField.RegisterValueChangedCallback(evt =>
+            {
+                graphSearch = evt.newValue;
+                _graphView.SetSearch(graphSearch);
+            });
+            toolbar.Add(searchField);
+
+            toolbar.Add(new ToolbarButton(() => _graphView.Frame()) { text = "Frame" });
+            return toolbar;
+        }
+
+        // ---------- Project map ----------
+
+        /// <summary>Expanded clusters of the current grouping (each grouping keeps its own).</summary>
+        private List<string> ExpandedItems
+        {
+            get => mapGrouping == MapGrouping.Assemblies ? assemblyExpandedItems : expandedItems;
+            set
+            {
+                if (mapGrouping == MapGrouping.Assemblies)
+                    assemblyExpandedItems = value;
+                else
+                    expandedItems = value;
+            }
+        }
+
+        private string MapLayoutKey => mapGrouping == MapGrouping.Assemblies
+            ? ConstellationLayouts.ProjectMapKey + ":assemblies"
+            : ConstellationLayouts.ProjectMapKey;
+
+        private ScriptAssemblies GetScriptAssemblies()
+        {
+            if (_scriptAssemblies == null || _scriptAssembliesRevision != ConstellationIndex.Revision)
+            {
+                _scriptAssemblies = ScriptAssemblies.Build();
+                _scriptAssembliesRevision = ConstellationIndex.Revision;
+            }
+            return _scriptAssemblies;
+        }
+
+        private ProjectMap GetProjectMap(DependencyGraph graph)
+        {
+            if (_projectMap == null || _projectMapRevision != ConstellationIndex.Revision || _projectMapHiddenKinds != hiddenKinds
+                || _projectMapGrouping != mapGrouping)
+            {
+                var unusedIds = ConstellationIndex.GetUnusedAssets().Select(u => u.Node.Id).ToList();
+                int hidden = hiddenKinds;
+                if (mapGrouping == MapGrouping.Assemblies)
+                {
+                    // Scripts only, grouped by the assembly that compiles them.
+                    ScriptAssemblies assemblies = GetScriptAssemblies();
+                    _projectMap = new ProjectMap(graph,
+                        node => node.InScope && assemblies.GetAssembly(node) != null,
+                        unusedIds,
+                        assemblies.GetGroupPath);
+                }
+                else
+                {
+                    _projectMap = new ProjectMap(graph,
+                        node => (node.InScope || node.Kind == NodeKind.Missing) && (hidden & (1 << (int)node.Kind)) == 0,
+                        unusedIds);
+                }
+                _projectMapRevision = ConstellationIndex.Revision;
+                _projectMapHiddenKinds = hidden;
+                _projectMapGrouping = mapGrouping;
+            }
+            return _projectMap;
+        }
+
+        private void SetMapGrouping(MapGrouping grouping)
+        {
+            if (grouping == mapGrouping)
+                return;
+            SaveShownLayout();
+            _shownLayoutKey = null;
+            mapGrouping = grouping;
+            Refresh();
+        }
+
+        private void ShowProjectMap(DependencyGraph graph)
+        {
+            ProjectMap map = GetProjectMap(graph);
+            // Same map already shown (expand, collapse, filter, update): keep the camera and the positions.
+            // Otherwise start from the saved layout, if any.
+            string layoutKey = MapLayoutKey;
+            bool sameMap = _shownLayoutKey == layoutKey && !_resetLayoutRequested;
+            SaveShownLayout();
+            var previous = _resetLayoutRequested ? null
+                : sameMap ? _graphView.GetLayout()
+                : ConstellationLayouts.Get(layoutKey);
+            ScriptAssemblies assemblies = GetScriptAssemblies();
+            bool byAssembly = mapGrouping == MapGrouping.Assemblies;
+            (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string>(ExpandedItems),
+                edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0, previous, highlightUnused,
+                assemblies.GetAssembly, byAssembly, byAssembly && showAssemblyReferences ? assemblies.References : null);
+            _graphView.SetModel(model, layout, keepCamera: sameMap && previous.Count > 0);
+            _shownLayoutKey = layoutKey;
+            _resetLayoutRequested = false;
+            ShowGraph(true);
+        }
+
+        private void SetExpanded(List<string> expanded)
+        {
+            ExpandedItems = expanded;
+            Refresh();
+        }
+
+        private void Expand(string itemId)
+        {
+            if (!ExpandedItems.Contains(itemId))
+                SetExpanded(new List<string>(ExpandedItems) { itemId });
+        }
+
+        /// <summary>Collapses a folder and everything opened inside it.</summary>
+        private void Collapse(ProjectMap.Folder folder)
+        {
+            string path = folder.Path;
+            bool IsInside(string id)
+            {
+                string itemPath = id.StartsWith(ProjectMap.FolderPrefix, System.StringComparison.Ordinal)
+                    ? id.Substring(ProjectMap.FolderPrefix.Length)
+                    : id.StartsWith(ProjectMap.KindGroupPrefix, System.StringComparison.Ordinal)
+                        ? id.Substring(ProjectMap.KindGroupPrefix.Length, id.LastIndexOf('#') - ProjectMap.KindGroupPrefix.Length)
+                        : null;
+                return itemPath != null && (itemPath == path || itemPath.StartsWith(path + "/", System.StringComparison.Ordinal));
+            }
+            SetExpanded(ExpandedItems.Where(id => !IsInside(id)).ToList());
+        }
+
+        /// <summary>Opens every visible folder cluster, smallest first, while the map stays readable.</summary>
+        private void ExpandOneLevel()
+        {
+            DependencyGraph graph = ConstellationIndex.Graph;
+            if (graph == null)
+                return;
+            ProjectMap map = GetProjectMap(graph);
+            var expanded = new HashSet<string>(ExpandedItems);
+            var candidates = map.GetVisibleItems(expanded)
+                .Where(i => i.Type == ProjectMap.ItemType.Folder)
+                .OrderBy(i => i.Count)
+                .ToList();
+            bool capped = false;
+            foreach (ProjectMap.Item item in candidates)
+            {
+                expanded.Add(item.Id);
+                if (map.GetVisibleItems(expanded).Count > MaxExpandedItems)
+                {
+                    expanded.Remove(item.Id);
+                    capped = true;
+                    break;
+                }
+            }
+            if (capped)
+                Debug.Log($"[Constellation] Expand one level stopped at {MaxExpandedItems} items; double-click a cluster to open it.");
+            SetExpanded(expanded.ToList());
+        }
+
+        private void OnMapItemClicked(MapItem item)
+        {
+            if (item.Node != null)
+                Ping(item.Node);
+            else if (item.Tag is ProjectMap.Item mapItem)
+                PingFolder(mapItem.Folder);
+        }
+
+        private void OnMapItemDoubleClicked(MapItem item)
+        {
+            if (view == View.Constellation)
+            {
+                if (item.Node != null)
+                    FocusOn(item.Node.Id, scanIfNeeded: false);
+                return;
+            }
+            if (item.Node != null)
+                FocusOn(item.Node.Id, scanIfNeeded: false, View.Constellation);
+            else
+                Expand(item.Id);
+        }
+
+        private void FillMapContextMenu(MapItem item, DropdownMenu menu)
+        {
+            if (view == View.Constellation)
+            {
+                if (item?.Node == null)
+                {
+                    menu.AppendAction("Frame", _ => _graphView.Frame());
+                    menu.AppendAction("Reset layout", _ => ResetLayout());
+                    return;
+                }
+                menu.AppendAction("Center here", _ => FocusOn(item.Node.Id, scanIfNeeded: false));
+                menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
+                menu.AppendAction("Ping", _ => Ping(item.Node));
+                return;
+            }
+
+            if (item == null)
+            {
+                menu.AppendAction("Expand one level", _ => ExpandOneLevel());
+                menu.AppendAction("Collapse all", _ => SetExpanded(new List<string>()));
+                menu.AppendAction("Frame", _ => _graphView.Frame());
+                menu.AppendAction("Reset layout", _ => ResetLayout());
+                return;
+            }
+
+            ProjectMap.Item mapItem = item.Tag as ProjectMap.Item;
+            if (item.Node != null)
+            {
+                menu.AppendAction("Show constellation", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Constellation));
+                menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
+                menu.AppendAction("Ping", _ => Ping(item.Node));
+            }
+            else
+            {
+                menu.AppendAction("Expand", _ => Expand(item.Id));
+                if (mapItem != null)
+                {
+                    bool isAssembly = mapGrouping == MapGrouping.Assemblies && mapItem.Folder.Parent?.Parent == null;
+                    menu.AppendAction(isAssembly ? "Ping assembly definition" : "Ping folder", _ => PingFolder(mapItem.Folder));
+                }
+            }
+
+            ProjectMap.Folder parent = mapItem?.Parent;
+            if (parent != null && parent.Parent != null)
+                menu.AppendAction($"Collapse {parent.Name}", _ => Collapse(parent));
+        }
+
+        private void PingFolder(ProjectMap.Folder folder)
+        {
+            if (folder == null)
+                return;
+            string path = folder.Path;
+            if (mapGrouping == MapGrouping.Assemblies)
+            {
+                // "Game.Runtime/Player" → the asmdef, or the folder relative to it.
+                int slash = path.IndexOf('/');
+                string assembly = slash < 0 ? path : path.Substring(0, slash);
+                string definition = ScriptAssemblies.GetDefinitionPath(assembly);
+                string root = definition != null ? definition.Substring(0, definition.LastIndexOf('/')) : "Assets";
+                string rest = slash < 0 ? null : path.Substring(slash + 1);
+                path = rest == null ? definition ?? root
+                    : rest.StartsWith("Assets/", System.StringComparison.Ordinal) || rest.StartsWith("Packages/", System.StringComparison.Ordinal) ? rest
+                    : root + "/" + rest;
+            }
+            Object asset = AssetDatabase.LoadMainAssetAtPath(path);
+            if (asset != null)
+                EditorGUIUtility.PingObject(asset);
+        }
+
+        private void BuildUnusedView()
+        {
+            var unused = ConstellationIndex.GetUnusedAssets();
+            string roots = ScanScopes.ReadsProjectSettings(ConstellationIndex.Scope)
+                ? "project settings and scenes in build"
+                : "every scene (Assets only: the build and project settings are not read, so assets used only by them, "
+                  + "such as render pipeline or input assets, can appear here)";
+            AddMessage($"{unused.Count} assets are not reachable from the project roots: {roots}, "
+                + "Resources, Addressables, Editor/Tests folders, plugins and assembly definitions. "
+                + "Assets only used from code (GetComponent, AddComponent, constants…) can appear here: check before deleting.");
+
+            foreach (var group in unused.GroupBy(u => u.Node.Kind))
+            {
+                Foldout section = new() { text = $"{group.Key} ({group.Count()})", value = true };
+                section.AddToClassList("cst-section");
+                foreach (UnusedAsset item in group.Take(MaxChildrenShown))
+                {
+                    VisualElement row = CreateRow(item.Node, null, LinkDirection.Dependents, new Ancestry(null, null));
+                    if (item.IsOrphan)
+                        row.Q(className: "cst-row").Add(CreateTag("orphan", "cst-tag--orphan"));
+                    section.Add(row);
+                }
+                if (group.Count() > MaxChildrenShown)
+                {
+                    Label more = new($"… {group.Count() - MaxChildrenShown} more");
+                    more.AddToClassList("cst-more");
+                    section.Add(more);
+                }
+                _content.Add(section);
+            }
+        }
+
+        private void UpdateStatus(DependencyGraph graph)
+        {
+            int pending = ConstellationIndex.PendingChangeCount;
+            _updateButton.text = $"Update ({pending})";
+            _updateButton.style.display = graph != null && pending > 0 && ConstellationIndex.RescanReason == null
+                ? DisplayStyle.Flex
+                : DisplayStyle.None;
+
+            if (graph == null)
+            {
+                _statusLabel.text = "No index";
+                _staleBox.style.display = DisplayStyle.None;
+                _binaryBox.style.display = DisplayStyle.None;
+                return;
+            }
+
+            string scope = ScanScopes.GetLabel(ConstellationIndex.Scope);
+            string origin = ConstellationIndex.LoadedFromCache
+                ? $"cached scan of {ConstellationIndex.LastScanTime:g} (loaded in {ConstellationIndex.LoadDuration.TotalMilliseconds:0} ms)"
+                : $"scanned at {ConstellationIndex.LastScanTime:HH:mm:ss} in {ConstellationIndex.LastScanDuration.TotalSeconds:0.0} s";
+            string update = ConstellationIndex.LastUpdateCount > 0
+                ? $" · updated {ConstellationIndex.LastUpdateTime:HH:mm:ss} ({ConstellationIndex.LastUpdateCount} assets, "
+                  + $"{ConstellationIndex.LastUpdateDuration.TotalMilliseconds:0} ms)"
+                : string.Empty;
+            _statusLabel.text = $"{graph.NodeCount} assets · {graph.EdgeCount} links · {scope} · {origin}{update}";
+
+            string warning = null;
+            if (ConstellationIndex.Scope != CurrentScope)
+                warning = "The scan scope changed. Rescan to apply it.";
+            else if (ConstellationIndex.RescanReason != null)
+                warning = ConstellationIndex.RescanReason + " Rescan to update the links.";
+            else if (pending > 0 && !ConstellationIndex.AutoUpdate)
+                warning = $"{pending} assets changed since the last update. Click Update to apply them (automatic updates are off).";
+            else if (ConstellationIndex.CodeLinksPending)
+                warning = "Scripts changed: code links (inheritance, fields, requires, editors) will be updated after compilation.";
+            _staleBox.text = warning ?? string.Empty;
+            _staleBox.style.display = warning == null ? DisplayStyle.None : DisplayStyle.Flex;
+
+            int binary = ConstellationIndex.BinaryFilesSkipped;
+            _binaryBox.text = $"{binary} binary-serialized assets were skipped: their links have no GameObject/field details. "
+                + "Use Project Settings > Editor > Asset Serialization > Force Text to get them.";
+            _binaryBox.style.display = binary > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        private void AddMessage(string message)
+        {
+            Label label = new(message);
+            label.AddToClassList("cst-message");
+            _content.Add(label);
+        }
+
+        private VisualElement CreateHeader(Node node)
+        {
+            VisualElement header = new();
+            header.AddToClassList("cst-header");
+
+            Image icon = new() { image = AssetDatabase.GetCachedIcon(node.Path) };
+            icon.AddToClassList("cst-header-icon");
+            header.Add(icon);
+
+            VisualElement texts = new();
+            texts.AddToClassList("cst-header-texts");
+            Label name = new(node.Name);
+            name.AddToClassList("cst-header-name");
+            texts.Add(name);
+            string type = node.ClassName ?? node.TypeName;
+            Label details = new($"{node.Kind}{(type != null ? $" ({type})" : string.Empty)} · {node.Path}");
+            details.AddToClassList("cst-dim");
+            texts.Add(details);
+            header.Add(texts);
+
+            header.RegisterCallback<ClickEvent>(_ => Ping(node));
+            return header;
+        }
+
+        private VisualElement CreateSection(string title, Node root, LinkDirection direction)
+        {
+            Foldout section = new() { text = $"{title} ({ConstellationIndex.Graph.GetEdges(root.Id, direction).Count})", value = true };
+            section.AddToClassList("cst-section");
+            Ancestry chain = new(root.Id, null);
+            if (!AddChildren(section.contentContainer, root.Id, direction, chain))
+            {
+                Label none = new("None");
+                none.AddToClassList("cst-dim");
+                none.AddToClassList("cst-more");
+                section.Add(none);
+            }
+            return section;
+        }
+
+        /// <summary>Adds one row per neighbor of <paramref name="id"/>. Returns false if there is none.</summary>
+        private bool AddChildren(VisualElement container, string id, LinkDirection direction, Ancestry chain)
+        {
+            var neighbors = GetNeighbors(id, direction);
+            foreach ((Node node, Edge edge) in neighbors.Take(MaxChildrenShown))
+                container.Add(CreateRow(node, edge, direction, chain));
+
+            if (neighbors.Count > MaxChildrenShown)
+            {
+                Label more = new($"… {neighbors.Count - MaxChildrenShown} more");
+                more.AddToClassList("cst-more");
+                container.Add(more);
+            }
+            return neighbors.Count > 0;
+        }
+
+        /// <param name="edge">The edge linking this row to its parent row (in either direction).</param>
+        private VisualElement CreateRow(Node node, Edge edge, LinkDirection direction, Ancestry chain)
+        {
+            VisualElement entry = new();
+            VisualElement row = new();
+            row.AddToClassList("cst-row");
+            row.tooltip = node.ClassName != null ? $"{node.Path}\n{node.ClassName}" : node.Path;
+            entry.Add(row);
+
+            bool isCycle = chain.Contains(node.Id);
+            int childCount = isCycle ? 0 : ConstellationIndex.Graph.GetEdges(node.Id, direction).Count;
+            bool expandable = childCount > 0;
+
+            Label arrow = new(expandable ? "▸" : string.Empty);
+            arrow.AddToClassList("cst-arrow");
+            row.Add(arrow);
+
+            Image icon = new() { image = AssetDatabase.GetCachedIcon(node.Path) };
+            icon.AddToClassList("cst-icon");
+            row.Add(icon);
+
+            Label name = new(node.Name);
+            name.AddToClassList("cst-name");
+            row.Add(name);
+
+            Label kind = new(node.Kind.ToString());
+            kind.AddToClassList("cst-kind");
+            row.Add(kind);
+
+            if (node.Kind == NodeKind.Missing)
+                row.Add(CreateTag(node.Id.StartsWith("unresolved:", System.StringComparison.Ordinal) ? "unresolved" : "missing", "cst-tag--missing"));
+            if (edge != null)
+            {
+                foreach ((string text, string style) in GetEdgeTags(edge, direction))
+                    row.Add(CreateTag(text, style));
+            }
+            if (expandable)
+                row.Add(CreateTag(childCount.ToString(), null));
+            if (isCycle)
+                row.Add(CreateTag("cycle", "cst-tag--cycle"));
+            if (!node.InScope && node.Kind != NodeKind.Missing)
+                row.Add(CreateTag("out of scope", null));
+
+            if (showDetails && edge != null && edge.Details.Count > 0)
+                entry.Add(CreateDetails(edge));
+
+            if (expandable)
+            {
+                VisualElement children = new();
+                children.AddToClassList("cst-children");
+                children.style.display = DisplayStyle.None;
+                entry.Add(children);
+
+                bool populated = false;
+                arrow.RegisterCallback<ClickEvent>(evt =>
+                {
+                    evt.StopPropagation();
+                    if (!populated)
+                    {
+                        AddChildren(children, node.Id, direction, new Ancestry(node.Id, chain));
+                        populated = true;
+                    }
+                    bool open = children.style.display == DisplayStyle.None;
+                    children.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
+                    arrow.text = open ? "▾" : "▸";
+                });
+            }
+
+            row.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (evt.clickCount == 2)
+                    FocusOn(node.Id, scanIfNeeded: false);
+                else
+                    Ping(node);
+            });
+
+            row.AddManipulator(new ContextualMenuManipulator(evt =>
+            {
+                evt.menu.AppendAction("Show links of this asset", _ => FocusOn(node.Id, scanIfNeeded: false, View.Links));
+                evt.menu.AppendAction("Show in constellation", _ => FocusOn(node.Id, scanIfNeeded: false, View.Constellation));
+                evt.menu.AppendAction("Select in Project", _ =>
+                {
+                    Object asset = AssetDatabase.LoadMainAssetAtPath(node.Path);
+                    if (asset != null)
+                        Selection.activeObject = asset;
+                });
+                evt.menu.AppendAction("Copy path", _ => EditorGUIUtility.systemCopyBuffer = node.Path);
+                evt.menu.AppendAction("Copy GUID", _ => EditorGUIUtility.systemCopyBuffer = node.Id);
+                if (edge != null && edge.Details.Count > 0)
+                {
+                    evt.menu.AppendAction("Copy link details", _ =>
+                        EditorGUIUtility.systemCopyBuffer = string.Join("\n", edge.Details.Select(d => d.ToString())));
+                }
+            }));
+
+            return entry;
+        }
+
+        /// <summary>Short labels for the kinds of a link, worded from the point of view of the row.</summary>
+        private static IEnumerable<(string text, string style)> GetEdgeTags(Edge edge, LinkDirection direction)
+        {
+            bool forward = direction == LinkDirection.Dependencies;
+            if (edge.Has(EdgeKind.PrefabVariant))
+                yield return (forward ? "variant of" : "variant", "cst-tag--prefab");
+            if (edge.Has(EdgeKind.PrefabInstance))
+                yield return ("instance", "cst-tag--prefab");
+            if (edge.Details.Any(d => d.IsOverride))
+                yield return ("override", null);
+            if (edge.Has(EdgeKind.Inherits))
+                yield return (forward ? "base class" : "subclass", "cst-tag--code");
+            if (edge.Has(EdgeKind.FieldType))
+                yield return ("field type", "cst-tag--code");
+            if (edge.Has(EdgeKind.RequiresComponent))
+                yield return (forward ? "required" : "requires it", "cst-tag--code");
+            if (edge.Has(EdgeKind.EditorFor))
+                yield return (forward ? "inspected" : "editor", "cst-tag--code");
+            if (edge.Has(EdgeKind.SoftReference))
+                yield return ("soft", "cst-tag--soft");
+        }
+
+        /// <summary>Lists where, inside the source asset, the link comes from.</summary>
+        private static VisualElement CreateDetails(Edge edge)
+        {
+            VisualElement container = new();
+            container.AddToClassList("cst-details");
+            foreach (LinkDetail detail in edge.Details)
+            {
+                Label line = new("↳ " + detail);
+                line.AddToClassList("cst-detail");
+                if (detail.IsOverride)
+                    line.AddToClassList("cst-detail--override");
+                container.Add(line);
+            }
+            if (edge.DroppedDetails > 0)
+            {
+                Label more = new($"… {edge.DroppedDetails} more");
+                more.AddToClassList("cst-detail");
+                container.Add(more);
+            }
+            return container;
+        }
+
+        private static Label CreateTag(string text, string extraClass)
+        {
+            Label tag = new(text);
+            tag.AddToClassList("cst-tag");
+            if (extraClass != null)
+                tag.AddToClassList(extraClass);
+            return tag;
+        }
+
+        private static List<(Node node, Edge edge)> GetNeighbors(string id, LinkDirection direction)
+        {
+            DependencyGraph graph = ConstellationIndex.Graph;
+            var result = new List<(Node, Edge)>();
+            foreach (Edge edge in graph.GetEdges(id, direction))
+            {
+                if (graph.TryGetNode(edge.OtherEnd(direction), out Node node))
+                    result.Add((node, edge));
+            }
+            result.Sort((a, b) =>
+            {
+                int byKind = a.Item1.Kind.CompareTo(b.Item1.Kind);
+                return byKind != 0 ? byKind : string.CompareOrdinal(a.Item1.Path, b.Item1.Path);
+            });
+            return result;
+        }
+
+        private static void Ping(Node node)
+        {
+            Object asset = AssetDatabase.LoadMainAssetAtPath(node.Path);
+            if (asset != null)
+                EditorGUIUtility.PingObject(asset);
+        }
+
+        /// <summary>Path from the tree root to the current row, used to detect cycles.</summary>
+        private sealed class Ancestry
+        {
+            private readonly string _id;
+            private readonly Ancestry _parent;
+
+            public Ancestry(string id, Ancestry parent)
+            {
+                _id = id;
+                _parent = parent;
+            }
+
+            public bool Contains(string candidate)
+            {
+                for (Ancestry current = this; current != null; current = current._parent)
+                {
+                    if (current._id == candidate)
+                        return true;
+                }
+                return false;
+            }
+        }
+    }
+}

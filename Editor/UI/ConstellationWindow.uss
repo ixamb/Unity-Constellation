@@ -1,0 +1,252 @@
+.cst-root {
+    flex-grow: 1;
+}
+
+.cst-toolbar-target {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 120px;
+    margin-top: 1px;
+    margin-bottom: 1px;
+}
+
+.cst-content {
+    flex-grow: 1;
+}
+
+.cst-status {
+    padding: 2px 6px;
+    opacity: 0.7;
+    border-top-width: 1px;
+    border-top-color: rgba(0, 0, 0, 0.3);
+}
+
+.cst-message {
+    padding: 8px 10px;
+    opacity: 0.75;
+    white-space: normal;
+}
+
+.cst-header {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 8px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(0, 0, 0, 0.25);
+}
+
+.cst-header-icon {
+    width: 32px;
+    height: 32px;
+    margin-right: 8px;
+    flex-shrink: 0;
+}
+
+.cst-header-texts {
+    flex-shrink: 1;
+}
+
+.cst-header-name {
+    -unity-font-style: bold;
+    font-size: 14px;
+}
+
+.cst-dim {
+    opacity: 0.6;
+}
+
+.cst-section {
+    margin: 4px 2px 0 2px;
+}
+
+.cst-row {
+    flex-direction: row;
+    align-items: center;
+    height: 18px;
+}
+
+.cst-row:hover {
+    background-color: rgba(128, 128, 128, 0.15);
+}
+
+.cst-arrow {
+    width: 14px;
+    -unity-text-align: middle-center;
+    padding: 0;
+    margin: 0;
+    flex-shrink: 0;
+}
+
+.cst-icon {
+    width: 16px;
+    height: 16px;
+    margin-right: 4px;
+    flex-shrink: 0;
+}
+
+.cst-name {
+    flex-shrink: 1;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.cst-kind {
+    margin-left: 6px;
+    opacity: 0.55;
+    font-size: 10px;
+    flex-shrink: 0;
+}
+
+.cst-tag {
+    margin-left: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    font-size: 9px;
+    background-color: rgba(128, 128, 128, 0.25);
+    flex-shrink: 0;
+}
+
+.cst-tag--cycle {
+    background-color: rgba(230, 150, 40, 0.4);
+}
+
+.cst-children {
+    padding-left: 14px;
+}
+
+.cst-more {
+    padding-left: 18px;
+    opacity: 0.6;
+    -unity-font-style: italic;
+}
+
+.cst-tag--missing {
+    background-color: rgba(220, 60, 60, 0.5);
+}
+
+.cst-tag--prefab {
+    background-color: rgba(60, 140, 230, 0.4);
+}
+
+.cst-details {
+    padding-left: 34px;
+}
+
+.cst-detail {
+    font-size: 10px;
+    opacity: 0.6;
+    padding: 0;
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cst-detail--override {
+    -unity-font-style: italic;
+}
+
+.cst-tag--code {
+    background-color: rgba(150, 100, 220, 0.4);
+}
+
+.cst-tag--soft {
+    background-color: rgba(120, 180, 120, 0.4);
+}
+
+.cst-tag--orphan {
+    background-color: rgba(220, 60, 60, 0.35);
+}
+
+/* ---------- Constellation view ---------- */
+
+.cst-graph {
+    flex-grow: 1;
+}
+
+.cst-graph-labels {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.cst-graph-label {
+    position: absolute;
+    font-size: 10px;
+    padding: 0;
+    margin: 0;
+    white-space: nowrap;
+    opacity: 0.85;
+}
+
+.cst-graph-label--center {
+    font-size: 12px;
+    -unity-font-style: bold;
+    opacity: 1;
+}
+
+.cst-graph-info {
+    position: absolute;
+    left: 8px;
+    top: 6px;
+    font-size: 10px;
+    color: rgba(225, 230, 245, 0.85);
+    white-space: normal;
+    max-width: 70%;
+}
+
+.cst-graph-legend {
+    position: absolute;
+    left: 8px;
+    bottom: 6px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: 90%;
+}
+
+.cst-graph-legend-item {
+    flex-direction: row;
+    align-items: center;
+    margin-right: 10px;
+}
+
+.cst-graph-legend-item > Label {
+    font-size: 10px;
+    color: rgba(225, 230, 245, 0.75);
+    padding: 0;
+    margin: 0;
+}
+
+.cst-graph-legend-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 4px;
+    margin-right: 4px;
+}
+
+.cst-graph-search {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 80px;
+    width: auto;
+}
+
+/* Checkbox inside the toolbar: vertically centered, compact, with room around it. */
+.cst-toolbar-checkbox {
+    align-self: center;
+    margin: 0 6px;
+}
+
+.cst-toolbar-checkbox > .unity-toggle__input {
+    flex-direction: row;
+    align-items: center;
+}
+
+.cst-toolbar-checkbox .unity-toggle__text {
+    margin-left: 3px;
+}
