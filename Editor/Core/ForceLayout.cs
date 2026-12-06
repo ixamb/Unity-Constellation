@@ -891,6 +891,191 @@ namespace Constellation.Editor.Core
             }
         }
 
+        /// <summary>Space kept between the outlines of two zones side by side, or a zone and a body next to it.</summary>
+        public const float ZoneGap = 8f;
+
+        /// <summary>Longest move of a body per step when zones are pulled out of each other.</summary>
+        public const float MaxZoneShift = 4f;
+
+        private float[] _shiftX = Array.Empty<float>();
+        private float[] _shiftY = Array.Empty<float>();
+
+        /// <summary>
+        /// Final say on overlaps, once the groups are untangled (forces alone leave some when zones are nested deep:
+        /// they cool down before the outer zones have made room). At each level of the tree, the zones and the bodies
+        /// side by side are moved straight out of each other's box as drawn (members, labels and subzones with their
+        /// padding), along the shorter way out, a share of the overlap per step. Zones are convex outlines inside
+        /// these boxes, so boxes apart means outlines apart. A unit holding a pinned body stays; the other moves.
+        /// </summary>
+        /// <returns>The total distance the bodies were moved.</returns>
+        private float ResolveZoneOverlaps(float alpha)
+        {
+            // Off while groups are still mixed, and while the user holds a body (the forces follow the hand).
+            if (_groups.Count == 0 || AlphaTarget > 0f)
+                return 0f;
+            float weight = Math.Min(1f, Math.Max(0f, 1f - alpha * 2f)) * 0.5f;
+            if (weight <= 0f)
+                return 0f;
+
+            int count = _bodies.Count;
+            if (_shiftX.Length < count)
+            {
+                _shiftX = new float[count];
+                _shiftY = new float[count];
+            }
+            Array.Clear(_shiftX, 0, count);
+            Array.Clear(_shiftY, 0, count);
+            _boundsStamp++;
+
+            var units = new List<int>(); // >= 0: a group; < 0: ~body
+            ResolveLevel(-1, units, weight);
+            for (int g = 0; g < _groups.Count; g++)
+            {
+                if (_groups[g].Children.Count > 0)
+                    ResolveLevel(g, units, weight);
+            }
+
+            float moved = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                if (_bodies[i].Pinned || (_shiftX[i] == 0f && _shiftY[i] == 0f))
+                    continue;
+                // A few units per step at most: zones glide apart instead of jumping.
+                float length = (float)Math.Sqrt(_shiftX[i] * _shiftX[i] + _shiftY[i] * _shiftY[i]);
+                if (length > MaxZoneShift)
+                {
+                    _shiftX[i] *= MaxZoneShift / length;
+                    _shiftY[i] *= MaxZoneShift / length;
+                }
+                _bodies[i].X += _shiftX[i];
+                _bodies[i].Y += _shiftY[i];
+                moved += Math.Min(length, MaxZoneShift);
+            }
+            if (moved == 0f)
+                return 0f;
+            // Labels move with their group (by the mean shift of its members).
+            foreach (GroupState group in _groups)
+            {
+                if (!group.HasLabel || !group.LabelPlaced)
+                    continue;
+                float sx = 0f, sy = 0f;
+                foreach (int member in group.Members)
+                {
+                    if (_bodies[member].Pinned)
+                        continue;
+                    sx += _shiftX[member];
+                    sy += _shiftY[member];
+                }
+                group.LabelX += sx / group.Members.Length;
+                group.LabelY += sy / group.Members.Length;
+            }
+            return moved;
+        }
+
+        /// <summary>Separates the units side by side in <paramref name="parent"/> (-1: the top level).</summary>
+        private void ResolveLevel(int parent, List<int> units, float weight)
+        {
+            units.Clear();
+            List<int> zones = parent >= 0 ? _groups[parent].Children : _rootGroups;
+            if (zones.Count == 0)
+                return;
+            units.AddRange(zones);
+            if (parent >= 0)
+            {
+                foreach (int member in _groups[parent].Members)
+                {
+                    if (_innermostGroup[member] == parent)
+                        units.Add(~member);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < _bodies.Count; i++)
+                {
+                    if (_innermostGroup[i] < 0)
+                        units.Add(~i);
+                }
+            }
+
+            for (int a = 0; a < units.Count; a++)
+            {
+                if (units[a] < 0)
+                    continue; // bodies among themselves: the usual repulsion
+                for (int b = 0; b < units.Count; b++)
+                {
+                    if (b == a || (units[b] >= 0 && b < a))
+                        continue;
+                    (float aMinX, float aMinY, float aMaxX, float aMaxY) = GetUnitBox(units[a]);
+                    (float bMinX, float bMinY, float bMaxX, float bMaxY) = GetUnitBox(units[b]);
+                    float overlapX = Math.Min(aMaxX, bMaxX) - Math.Max(aMinX, bMinX) + ZoneGap;
+                    float overlapY = Math.Min(aMaxY, bMaxY) - Math.Max(aMinY, bMinY) + ZoneGap;
+                    if (overlapX <= 0f || overlapY <= 0f)
+                        continue;
+
+                    // The shorter way out, away from the other unit.
+                    float dx = 0f, dy = 0f;
+                    if (overlapX < overlapY)
+                        dx = (aMinX + aMaxX < bMinX + bMaxX ? -1f : 1f) * overlapX;
+                    else
+                        dy = (aMinY + aMaxY < bMinY + bMaxY ? -1f : 1f) * overlapY;
+
+                    // A unit holding a pinned body cannot move (shifting its other members would not shrink its box:
+                    // they would march away forever); the other one moves all the way. Otherwise the smaller unit
+                    // moves more, and the two moves balance so that the map as a whole stays put.
+                    bool aFixed = HasPinned(units[a]), bFixed = HasPinned(units[b]);
+                    if (aFixed && bFixed)
+                        continue;
+                    int aSize = GetUnitSize(units[a]), bSize = GetUnitSize(units[b]);
+                    float aShare = aFixed ? 0f : bFixed ? 1f : (float)bSize / (aSize + bSize);
+                    float bShare = 1f - aShare;
+                    Shift(units[a], dx * aShare * weight, dy * aShare * weight);
+                    Shift(units[b], -dx * bShare * weight, -dy * bShare * weight);
+                }
+            }
+        }
+
+        private (float minX, float minY, float maxX, float maxY) GetUnitBox(int unit)
+        {
+            if (unit >= 0)
+            {
+                GroupState group = GetBounds(unit);
+                return (group.MinX, group.MinY, group.MaxX, group.MaxY);
+            }
+            Body body = _bodies[~unit];
+            return (body.X - body.ExtentX, body.Y - body.ExtentY, body.X + body.ExtentX, body.Y + body.ExtentY);
+        }
+
+        private int GetUnitSize(int unit) => unit >= 0 ? _groups[unit].Members.Length : 1;
+
+        private bool HasPinned(int unit)
+        {
+            if (unit < 0)
+                return _bodies[~unit].Pinned;
+            foreach (int member in _groups[unit].Members)
+            {
+                if (_bodies[member].Pinned)
+                    return true;
+            }
+            return false;
+        }
+
+        private void Shift(int unit, float dx, float dy)
+        {
+            if (dx == 0f && dy == 0f)
+                return;
+            if (unit < 0)
+            {
+                _shiftX[~unit] += dx;
+                _shiftY[~unit] += dy;
+                return;
+            }
+            foreach (int member in _groups[unit].Members)
+            {
+                _shiftX[member] += dx;
+                _shiftY[member] += dy;
+            }
+        }
+
         /// <summary>Gravity actually applied (weaker for large graphs).</summary>
         public float EffectiveGravity => Gravity * _gravityScale;
 
@@ -1026,6 +1211,7 @@ namespace Constellation.Editor.Core
                 movement += speed;
                 free++;
             }
+            movement += ResolveZoneOverlaps(alpha); // counted: the view keeps running while zones glide apart
             return free == 0 ? 0f : movement / free;
         }
 

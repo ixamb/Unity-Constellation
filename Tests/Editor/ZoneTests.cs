@@ -248,6 +248,168 @@ namespace Constellation.Tests.Tests.Editor
             CollectionAssert.IsEmpty(overlaps);
         }
 
+        /// <summary>
+        /// A folder tree like a real project's: zones up to six levels deep, of uneven sizes, each with a label and
+        /// direct members next to its subzones, links across. Returns the overlapping pairs of outlines, drawn as the
+        /// view draws them at zoom 1 (members padded per nested level, labels inside their zone and its ancestors).
+        /// </summary>
+        internal static List<string> FindDeepOverlaps(int seed, int steps = 3000) => FindDeepOverlaps(seed, steps, null, out _);
+
+        /// <param name="reopen">Run after the first settling, before settling again (pins, restored alpha…).</param>
+        /// <param name="growth">How much wider the map got from the first settling to the end (1: same width).</param>
+        internal static List<string> FindDeepOverlaps(int seed, int steps, Action<ForceLayout, List<LayoutGroup>> reopen, out float growth)
+        {
+            var random = new Random(seed);
+            var groups = new List<LayoutGroup>();
+            var ids = new List<string>();
+            var depthOf = new Dictionary<string, int>();
+            var parentOf = new Dictionary<string, string>();
+
+            List<string> Build(string id, string parent, int depth)
+            {
+                var members = new List<string>();
+                int direct = depth == 0 ? 0 : random.Next(depth >= 4 ? 1 : 0, 5);
+                for (int i = 0; i < direct; i++)
+                    members.Add($"{id}/n{i}");
+                ids.AddRange(members);
+                int children = depth >= 5 ? 0 : random.Next(depth < 2 ? 2 : 0, depth < 2 ? 4 : 3);
+                for (int c = 0; c < children; c++)
+                    members.AddRange(Build($"{id}/{(char)('A' + c)}", id, depth + 1));
+                if (members.Count == 0)
+                {
+                    members.Add($"{id}/n0");
+                    ids.Add($"{id}/n0");
+                }
+                if (parent != null || depth > 0)
+                {
+                    groups.Add(new LayoutGroup(id, parent, members, 20f + id.Length * 5f, 16f));
+                    depthOf[id] = depth;
+                    parentOf[id] = parent;
+                }
+                return members;
+            }
+            for (int top = 0; top < 3; top++)
+                Build($"T{top}", null, 1);
+
+            var links = new List<(string, string)>();
+            for (int i = 0; i < ids.Count; i++)
+                links.Add((ids[i], ids[random.Next(ids.Count)]));
+            ForceLayout layout = new ForceLayout(ids, links, size: _ => 4f + (float)random.NextDouble() * 6f);
+            layout.SetGroups(groups);
+            layout.ArrangeByGroups();
+            layout.Settle(steps);
+            float Span()
+            {
+                (float minX, float minY, float maxX, float maxY) = layout.GetBounds();
+                return Math.Max(maxX - minX, maxY - minY);
+            }
+            float before = Span();
+            if (reopen != null)
+            {
+                reopen(layout, groups);
+                for (int i = 0; i < steps && !layout.IsStill; i++)
+                    layout.Step();
+            }
+            growth = Span() / Math.Max(before, 1f);
+
+            var nestedLevels = groups.ToDictionary(g => g.Id, g => 0);
+            foreach (LayoutGroup group in groups)
+            {
+                int levels = 0;
+                for (string p = group.ParentId; p != null; p = parentOf[p])
+                    nestedLevels[p] = Math.Max(nestedLevels[p], ++levels);
+            }
+            bool IsAncestor(string ancestor, string of)
+            {
+                for (string current = of; current != null; current = parentOf[current])
+                {
+                    if (current == ancestor)
+                        return true;
+                }
+                return false;
+            }
+
+            var outlines = new Dictionary<string, List<(float x, float y)>>();
+            foreach (LayoutGroup group in groups)
+            {
+                float padding = ForceLayout.ZonePadding + nestedLevels[group.Id] * ForceLayout.ZonePaddingPerLevel;
+                var circles = group.Members.Select(layout.Get).Select(b => (b.X, b.Y, b.Size + padding)).ToList();
+                foreach (LayoutGroup owner in groups.Where(o => IsAncestor(group.Id, o.Id)))
+                {
+                    if (!layout.TryGetGroupLabel(owner.Id, out float x, out float y, out float hw, out float hh))
+                        continue;
+                    float labelPadding = 4f + (depthOf[owner.Id] - depthOf[group.Id]) * ForceLayout.ZonePaddingPerLevel;
+                    circles.Add((x - hw, y - hh, labelPadding));
+                    circles.Add((x + hw, y - hh, labelPadding));
+                    circles.Add((x - hw, y + hh, labelPadding));
+                    circles.Add((x + hw, y + hh, labelPadding));
+                }
+                outlines[group.Id] = ZoneOutline.Around(circles);
+            }
+
+            var overlaps = new List<string>();
+            foreach (LayoutGroup first in groups)
+            {
+                foreach (LayoutGroup second in groups)
+                {
+                    if (string.CompareOrdinal(first.Id, second.Id) < 0 && !IsAncestor(first.Id, second.Id) && !IsAncestor(second.Id, first.Id)
+                        && Overlap(outlines[first.Id], outlines[second.Id]))
+                        overlaps.Add($"{first.Id} × {second.Id}");
+                }
+            }
+            return overlaps;
+        }
+
+        [Test]
+        public void Groups_DeepTrees_OutlinesDoNotOverlap()
+        {
+            var failures = new List<string>();
+            for (int seed = 1; seed <= 8; seed++)
+            {
+                List<string> overlaps = FindDeepOverlaps(seed);
+                if (overlaps.Count > 0)
+                    failures.Add($"seed {seed}: {overlaps.Count} ({string.Join(", ", overlaps.Take(4))})");
+            }
+            CollectionAssert.IsEmpty(failures);
+        }
+
+        /// <summary>
+        /// As when a saved layout is shown again: bodies pinned where the user dragged them (next to a sibling zone),
+        /// the simulation starting nearly cold. The map must not spread out (members marching away from a pinned
+        /// one); with one pin, zones must not overlap either (with several, two zones may each hold one: then the
+        /// user placed them so).
+        /// </summary>
+        [TestCase(1)]
+        [TestCase(4)]
+        public void Groups_DeepTrees_WithPinnedBodies_StayPut_WhenReopened(int pins)
+        {
+            var failures = new List<string>();
+            for (int seed = 1; seed <= 8; seed++)
+            {
+                List<string> overlaps = FindDeepOverlaps(seed, 3000, (layout, groups) =>
+                {
+                    // A body dragged near a sibling zone and left pinned there, as a user does.
+                    var random = new Random(seed);
+                    foreach (LayoutGroup group in groups.Where(g => g.Id.Count(c => c == '/') >= 2).Take(pins))
+                    {
+                        LayoutGroup sibling = groups.FirstOrDefault(g => g.ParentId == group.ParentId && g.Id != group.Id);
+                        ForceLayout.Body body = layout.Get(group.Members[random.Next(group.Members.Count)]);
+                        if (sibling != null)
+                        {
+                            (float x, float y) target = Centroid(layout, sibling.Members);
+                            body.X = (body.X + target.x) * 0.5f;
+                            body.Y = (body.Y + target.y) * 0.5f;
+                        }
+                        body.Pinned = true;
+                    }
+                    layout.SetAlpha(0.1f);
+                }, out float growth);
+                if ((pins == 1 && overlaps.Count > 0) || growth > 1.25f)
+                    failures.Add($"seed {seed}: growth {growth:0.00}, {overlaps.Count} overlaps ({string.Join(", ", overlaps.Take(3))})");
+            }
+            CollectionAssert.IsEmpty(failures);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void Groups_DoNotDriftWhileANodeIsHeld(bool pinned)
