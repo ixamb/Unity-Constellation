@@ -127,9 +127,6 @@
     background-color: rgba(220, 60, 60, 0.5);
 }
 
-.cst-tag--prefab {
-    background-color: rgba(60, 140, 230, 0.4);
-}
 
 .cst-details {
     padding-left: 34px;
@@ -149,12 +146,24 @@
     -unity-font-style: italic;
 }
 
-.cst-tag--code {
-    background-color: rgba(150, 100, 220, 0.4);
+
+
+/* Link tags: colored from code with the color of their link kind (as in the constellation). */
+.cst-tag--link {
+    border-width: 1px;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 4px 0 3px;
 }
 
-.cst-tag--soft {
-    background-color: rgba(120, 180, 120, 0.4);
+.cst-tag__text {
+    font-size: 9px;
+    padding: 0;
+    margin: 0 0 0 3px;
+}
+
+.cst-link-icon {
+    margin: 0;
 }
 
 .cst-tag--orphan {
@@ -190,29 +199,29 @@
     opacity: 1;
 }
 
+/* Zone names: a box of the layout, colored like the zone; position, size and font size are set from code. */
 .cst-graph-zone-label {
     position: absolute;
-    font-size: 11px;
     -unity-font-style: bold;
-    letter-spacing: 1px;
+    -unity-text-align: middle-center;
     padding: 0;
     margin: 0;
+    border-radius: 3px;
     white-space: nowrap;
-    opacity: 0.7;
-}
-
-.cst-graph-zone-label--hovered {
-    opacity: 1;
+    overflow: hidden;
 }
 
 .cst-graph-info {
     position: absolute;
-    left: 8px;
+    left: 6px;
     top: 6px;
     font-size: 10px;
     color: rgba(225, 230, 245, 0.85);
     white-space: normal;
     max-width: 70%;
+    padding: 3px 6px;
+    border-radius: 3px;
+    background-color: rgba(9, 12, 24, 0.7);
 }
 
 .cst-graph-legend {

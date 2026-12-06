@@ -32,6 +32,9 @@ namespace Constellation.Editor.UI
         private readonly Dictionary<string, HashSet<string>> _neighbors = new(StringComparer.Ordinal);
         private readonly IVisualElementScheduledItem _ticker;
         private readonly Dictionary<string, Label> _zoneLabels = new(StringComparer.Ordinal);
+
+        /// <summary>For each zone: the zones whose labels it surrounds (itself and nested ones), with the nesting gap.</summary>
+        private readonly Dictionary<string, List<(MapZone zone, int levels)>> _labelsInside = new(StringComparer.Ordinal);
         private readonly Dictionary<string, List<(float x, float y)>> _zoneOutlines = new(StringComparer.Ordinal);
         private string _hoveredZoneId;
         private MapLink _hoveredLink;
@@ -126,6 +129,7 @@ namespace Constellation.Editor.UI
             _labelLayer.Clear();
             _labels.Clear();
             _zoneLabels.Clear();
+            _labelsInside.Clear();
             _zoneOutlines.Clear();
             _hoveredId = _draggedId = _hoveredZoneId = null;
             _hoveredLink = null;
@@ -136,9 +140,23 @@ namespace Constellation.Editor.UI
                 {
                     Label zoneLabel = new(zone.Label) { pickingMode = PickingMode.Ignore };
                     zoneLabel.AddToClassList("cst-graph-zone-label");
-                    zoneLabel.style.color = zone.Color;
+                    zoneLabel.style.backgroundColor = new Color(zone.Color.r, zone.Color.g, zone.Color.b, 0.85f);
+                    zoneLabel.style.color = ConstellationPalette.Background;
                     _labelLayer.Add(zoneLabel);
                     _zoneLabels[zone.Id] = zoneLabel;
+                }
+                // Each outline surrounds the labels of its zone and of the zones nested in it.
+                var zonesById = _model.Zones.ToDictionary(z => z.Id, StringComparer.Ordinal);
+                foreach (MapZone zone in _model.Zones)
+                {
+                    int levels = 0;
+                    for (MapZone current = zone; current != null; levels++)
+                    {
+                        if (!_labelsInside.TryGetValue(current.Id, out var inside))
+                            _labelsInside[current.Id] = inside = new List<(MapZone, int)>();
+                        inside.Add((zone, levels));
+                        current = current.ParentId != null && zonesById.TryGetValue(current.ParentId, out MapZone parent) ? parent : null;
+                    }
                 }
                 foreach (MapItem item in _model.Items)
                 {
@@ -554,9 +572,54 @@ namespace Constellation.Editor.UI
                     Vector2 center = ToScreen(body);
                     circles.Add((center.x, center.y, GetScreenRadius(item) + padding));
                 }
+                if (_labelsInside.TryGetValue(zone.Id, out var labels))
+                {
+                    foreach ((MapZone owner, int levels) in labels)
+                    {
+                        // A hidden label (far zoom) only keeps its layout box.
+                        bool shown = _zoom >= MinZoneLabelZoom;
+                        if (!(shown ? TryGetZoneLabelRect(owner, out Rect rect) : TryGetZoneLabelBox(owner, out rect)))
+                            continue;
+                        // The label sits at the edge, just inside: a small padding (more for each nesting level).
+                        float labelPadding = Math.Max((4f + levels * ForceLayout.ZonePaddingPerLevel) * _zoom, 2f + levels * 4f);
+                        circles.Add((rect.xMin, rect.yMin, labelPadding));
+                        circles.Add((rect.xMax, rect.yMin, labelPadding));
+                        circles.Add((rect.xMin, rect.yMax, labelPadding));
+                        circles.Add((rect.xMax, rect.yMax, labelPadding));
+                    }
+                }
                 if (circles.Count > 0)
                     _zoneOutlines[zone.Id] = ZoneOutline.Around(circles, circles.Count > 200 ? 8 : 12);
             }
+        }
+
+        /// <summary>Below this zoom, zone labels are hidden (drawn at a fixed size, they would spill far out of their box).</summary>
+        private const float MinZoneLabelZoom = 0.4f;
+
+        /// <summary>Screen rectangle of the room a zone's label takes in the layout.</summary>
+        private bool TryGetZoneLabelBox(MapZone zone, out Rect rect)
+        {
+            rect = default;
+            if (_simulation == null || !_simulation.TryGetGroupLabel(zone.Id, out float x, out float y, out float halfWidth, out float halfHeight))
+                return false;
+            Vector2 center = Origin + new Vector2(x, y) * _zoom;
+            Vector2 half = new Vector2(halfWidth, halfHeight) * _zoom;
+            rect = new Rect(center - half, half * 2f);
+            return true;
+        }
+
+        /// <summary>
+        /// Screen rectangle of a zone's label: centered on its layout box, at a fixed pixel size (that of node labels).
+        /// </summary>
+        private bool TryGetZoneLabelRect(MapZone zone, out Rect rect)
+        {
+            rect = default;
+            if (_simulation == null || !_simulation.TryGetGroupLabel(zone.Id, out float x, out float y, out _, out _))
+                return false;
+            Vector2 center = Origin + new Vector2(x, y) * _zoom;
+            (float width, float height) = MapModelBuilder.GetZoneLabelSize(zone.Label);
+            rect = new Rect(center.x - width * 0.5f, center.y - height * 0.5f, width, height);
+            return true;
         }
 
         private bool IsZoneHighlighted(MapZone zone)
@@ -817,27 +880,18 @@ namespace Constellation.Editor.UI
             foreach (MapZone zone in _model.Zones)
             {
                 Label zoneLabel = _zoneLabels[zone.Id];
-                if (!_zoneOutlines.TryGetValue(zone.Id, out var outline) || outline.Count < 3)
-                {
-                    zoneLabel.style.display = DisplayStyle.None;
-                    continue;
-                }
-
-                // Name centered above the outline, like a tab.
-                float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue;
-                foreach ((float x, float y) in outline)
-                {
-                    minX = Math.Min(minX, x);
-                    maxX = Math.Max(maxX, x);
-                    minY = Math.Min(minY, y);
-                }
-                bool visible = maxX - minX >= 40f && IsZoneHighlighted(zone);
+                // The label is drawn at the place of its layout box, at the size of node labels; zoomed far out,
+                // it would cover much more than its box, so it is hidden.
+                bool visible = TryGetZoneLabelRect(zone, out Rect rect) && _zoom >= MinZoneLabelZoom;
                 zoneLabel.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
                 if (!visible)
                     continue;
-                zoneLabel.style.left = (minX + maxX) * 0.5f - zone.Label.Length * 3.6f;
-                zoneLabel.style.top = minY - 17f;
-                zoneLabel.EnableInClassList("cst-graph-zone-label--hovered", zone.Id == _hoveredZoneId);
+                zoneLabel.style.left = rect.xMin;
+                zoneLabel.style.top = rect.yMin;
+                zoneLabel.style.width = rect.width;
+                zoneLabel.style.height = rect.height;
+                zoneLabel.style.fontSize = MapModelBuilder.ZoneLabelFontSize;
+                zoneLabel.style.opacity = zone.Id == _hoveredZoneId ? 1f : IsZoneHighlighted(zone) ? 0.85f : 0.3f;
             }
 
             bool showAllStars = _zoom >= 1.25f || _items.Count <= 25;

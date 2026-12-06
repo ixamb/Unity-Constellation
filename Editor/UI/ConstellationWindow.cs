@@ -1167,8 +1167,8 @@ namespace Constellation.Editor.UI
                 row.Add(CreateTag(node.Id.StartsWith("unresolved:", System.StringComparison.Ordinal) ? "unresolved" : "missing", "cst-tag--missing"));
             if (edge != null)
             {
-                foreach ((string text, string style) in GetEdgeTags(edge, direction))
-                    row.Add(CreateTag(text, style));
+                foreach ((string text, EdgeKind linkKind) in GetEdgeTags(edge, direction))
+                    row.Add(linkKind == EdgeKind.None ? CreateTag(text, null) : CreateLinkTag(text, linkKind));
             }
             if (expandable)
                 row.Add(CreateTag(childCount.ToString(), null));
@@ -1233,31 +1233,56 @@ namespace Constellation.Editor.UI
         }
 
         /// <summary>Short labels for the kinds of a link, worded from the point of view of the row.</summary>
-        private static IEnumerable<(string text, string style)> GetEdgeTags(Edge edge, LinkDirection direction)
+        /// <summary>Tags of a link, each with its link kind (None: a neutral tag).</summary>
+        private static IEnumerable<(string text, EdgeKind kind)> GetEdgeTags(Edge edge, LinkDirection direction)
         {
             bool forward = direction == LinkDirection.Dependencies;
             if (edge.Has(EdgeKind.PrefabVariant))
-                yield return (forward ? "variant of" : "variant", "cst-tag--prefab");
+                yield return (forward ? "variant of" : "variant", EdgeKind.PrefabVariant);
             if (edge.Has(EdgeKind.PrefabInstance))
-                yield return ("instance", "cst-tag--prefab");
+                yield return ("instance", EdgeKind.PrefabInstance);
+            if (edge.Has(EdgeKind.UsesScript))
+                yield return (forward ? "script" : "on object", EdgeKind.UsesScript);
+            if (edge.Has(EdgeKind.References))
+                yield return ("reference", EdgeKind.References);
             if (edge.Details.Any(d => d.IsOverride))
-                yield return ("override", null);
+                yield return ("override", EdgeKind.None);
             if (edge.Has(EdgeKind.Inherits))
-                yield return (forward ? "base class" : "subclass", "cst-tag--code");
+                yield return (forward ? "base class" : "subclass", EdgeKind.Inherits);
             if (edge.Has(EdgeKind.FieldType))
-                yield return ("field type", "cst-tag--code");
+                yield return ("field type", EdgeKind.FieldType);
             if (edge.Has(EdgeKind.RequiresComponent))
-                yield return (forward ? "required" : "requires it", "cst-tag--code");
+                yield return (forward ? "required" : "requires it", EdgeKind.RequiresComponent);
             if (edge.Has(EdgeKind.EditorFor))
-                yield return (forward ? "inspected" : "editor", "cst-tag--code");
+                yield return (forward ? "inspected" : "editor", EdgeKind.EditorFor);
             if (edge.Has(EdgeKind.SoftReference))
-                yield return ("soft", "cst-tag--soft");
+                yield return ("soft", EdgeKind.SoftReference);
             if (edge.Has(EdgeKind.SingletonAccess))
-                yield return (forward ? "singleton" : "singleton used", "cst-tag--code");
+                yield return (forward ? "singleton" : "singleton used", EdgeKind.SingletonAccess);
             if (edge.Has(EdgeKind.StaticAccess))
-                yield return (forward ? "static access" : "static used", "cst-tag--code");
+                yield return (forward ? "static access" : "static used", EdgeKind.StaticAccess);
             if (edge.Has(EdgeKind.ComponentLookup))
-                yield return (forward ? "GetComponent" : "looked up", "cst-tag--code");
+                yield return (forward ? "GetComponent" : "looked up", EdgeKind.ComponentLookup);
+        }
+
+        /// <summary>A tag in the color of its link kind, as the link is drawn in the constellation.</summary>
+        private static VisualElement CreateLinkTag(string text, EdgeKind kind)
+        {
+            // Icon of the link kind, then its name; colored like the kind in the constellation.
+            VisualElement tag = new();
+            tag.AddToClassList("cst-tag");
+            tag.AddToClassList("cst-tag--link");
+            tag.Add(new LinkKindIcon(kind, 9f));
+            Label name = new(text);
+            name.AddToClassList("cst-tag__text");
+            tag.Add(name);
+            Color color = ConstellationPalette.GetKindColor(kind);
+            tag.style.backgroundColor = new Color(color.r, color.g, color.b, 0.22f);
+            tag.style.borderTopColor = tag.style.borderBottomColor = tag.style.borderLeftColor = tag.style.borderRightColor =
+                new Color(color.r, color.g, color.b, 0.7f);
+            name.style.color = Color.Lerp(color, Color.white, 0.35f);
+            tag.tooltip = ConstellationPalette.GetKindLabel(kind);
+            return tag;
         }
 
         /// <summary>Lists where, inside the source asset, the link comes from.</summary>

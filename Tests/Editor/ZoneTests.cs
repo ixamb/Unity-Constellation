@@ -295,6 +295,131 @@ namespace Constellation.Tests
             Assert.Less(Math.Abs(layout.Bodies.Average(b => b.Y)), 0.5f);
         }
 
+        /// <summary>Two top-level zones with a subzone each, every zone with a label; settled.</summary>
+        private static (ForceLayout layout, List<LayoutGroup> groups) BuildLabelledLayout() => BuildLabelledLayout(5, 6);
+
+        private static (ForceLayout layout, List<LayoutGroup> groups) BuildLabelledLayout(int seed, int nestedCount)
+        {
+            var ids = new List<string>();
+            var groups = new List<LayoutGroup>();
+            var random = new Random(seed);
+            foreach (string top in new[] { "UI", "Gameplay" })
+            {
+                var members = Enumerable.Range(0, 14).Select(i => $"{top}/n{i}").ToList();
+                var nested = members.Skip(seed % 5).Take(nestedCount).ToList();
+                groups.Add(new LayoutGroup(top, null, members, 60f, 18f));
+                groups.Add(new LayoutGroup(top + "/Sub", top, nested, 45f, 18f));
+                ids.AddRange(members);
+            }
+            var links = Enumerable.Range(0, ids.Count).Select(i => (ids[i], ids[random.Next(ids.Count)])).ToList();
+            var layout = new ForceLayout(ids, links, size: _ => 6f);
+            layout.SetGroups(groups);
+            layout.ArrangeByGroups();
+            layout.Settle(3000);
+            return (layout, groups);
+        }
+
+        [Test]
+        public void Labels_TakeRoom_AtTheTopOfTheirZone()
+        {
+            (ForceLayout layout, List<LayoutGroup> groups) = BuildLabelledLayout();
+            foreach (LayoutGroup group in groups)
+            {
+                Assert.IsTrue(layout.TryGetGroupLabel(group.Id, out float x, out float y, out float halfWidth, out float halfHeight));
+                var members = group.Members.Select(layout.Get).ToList();
+
+                // Nothing overlaps the label.
+                foreach (ForceLayout.Body body in layout.Bodies)
+                {
+                    float dx = Math.Max(Math.Abs(body.X - x) - halfWidth, 0f);
+                    float dy = Math.Max(Math.Abs(body.Y - y) - halfHeight, 0f);
+                    Assert.Greater(Math.Sqrt(dx * dx + dy * dy), body.Size, $"{body.Id} overlaps the label of {group.Id}");
+                }
+
+                // At the top edge of its zone, above its members, and horizontally over them.
+                Assert.Less(y, members.Min(b => b.Y), group.Id + ": label above the members");
+                float below = members.Min(b => b.Y - b.Size);
+                foreach (LayoutGroup child in groups.Where(g => g.ParentId == group.Id))
+                {
+                    layout.TryGetGroupLabel(child.Id, out _, out float childY, out _, out float childHalfHeight);
+                    below = Math.Min(below, childY - childHalfHeight);
+                }
+                Assert.Less(below - (y + halfHeight), 50f, group.Id + ": label close to what it labels");
+                Assert.That(x, Is.InRange(members.Min(b => b.X), members.Max(b => b.X)), group.Id + ": label over the zone");
+            }
+        }
+
+        [Test]
+        public void ParentLabels_StayOutOfTheirSubzones()
+        {
+            for (int seed = 1; seed <= 8; seed++)
+            {
+                foreach (int nestedCount in new[] { 3, 6, 9 })
+                    AssertParentLabelsOutOfSubzones(seed, nestedCount);
+            }
+        }
+
+        private static void AssertParentLabelsOutOfSubzones(int seed, int nestedCount)
+        {
+            (ForceLayout layout, List<LayoutGroup> groups) = BuildLabelledLayout(seed, nestedCount);
+            foreach (LayoutGroup child in groups.Where(g => g.ParentId != null))
+            {
+                // The subzone as drawn: its members with the outline padding, and its own label.
+                var members = child.Members.Select(layout.Get).ToList();
+                float pad = ForceLayout.ZonePadding;
+                float minX = members.Min(b => b.X - b.Size - pad), maxX = members.Max(b => b.X + b.Size + pad);
+                float minY = members.Min(b => b.Y - b.Size - pad), maxY = members.Max(b => b.Y + b.Size + pad);
+                layout.TryGetGroupLabel(child.Id, out float cx, out float cy, out float cw, out float ch);
+                minY = Math.Min(minY, cy - ch);
+
+                layout.TryGetGroupLabel(child.ParentId, out float x, out float y, out float w, out float h);
+                bool inside = x + w > minX && x - w < maxX && y + h > minY && y - h < maxY;
+                Assert.IsFalse(inside, $"seed {seed}, {nestedCount} nested: label of {child.ParentId} inside {child.Id}");
+            }
+        }
+
+        [Test]
+        public void Labels_OfNestedZonesDoNotOverlap()
+        {
+            (ForceLayout layout, List<LayoutGroup> groups) = BuildLabelledLayout();
+            var boxes = groups.Select(g =>
+            {
+                layout.TryGetGroupLabel(g.Id, out float x, out float y, out float w, out float h);
+                return (g.Id, x, y, w, h);
+            }).ToList();
+            foreach (var a in boxes)
+            {
+                foreach (var b in boxes.Where(b => string.CompareOrdinal(a.Id, b.Id) < 0))
+                {
+                    bool overlap = Math.Abs(a.x - b.x) < a.w + b.w && Math.Abs(a.y - b.y) < a.h + b.h;
+                    Assert.IsFalse(overlap, $"labels of {a.Id} and {b.Id} overlap");
+                }
+            }
+        }
+
+        [Test]
+        public void Labels_DoNotMakeTheMapDrift()
+        {
+            (ForceLayout layout, _) = BuildLabelledLayout();
+            while (!layout.IsStill)
+                layout.Step();
+            (float x, float y) before = (layout.Bodies.Average(b => b.X), layout.Bodies.Average(b => b.Y));
+            layout.AlphaTarget = 0.12f;
+            layout.Reheat(0.12f);
+            for (int i = 0; i < 900; i++)
+                layout.Step();
+            (float x, float y) after = (layout.Bodies.Average(b => b.X), layout.Bodies.Average(b => b.Y));
+            Assert.Less(Distance(before, after), 20f);
+        }
+
+        [Test]
+        public void Labels_AbsentWhenNotDeclared()
+        {
+            ForceLayout layout = BuildGroupedLayout(2, 4, out _);
+            Assert.IsFalse(layout.TryGetGroupLabel("g0", out _, out _, out _, out _));
+            Assert.IsFalse(layout.TryGetGroupLabel("nope", out _, out _, out _, out _));
+        }
+
         [Test]
         public void Groups_StillCoolDown()
         {

@@ -104,6 +104,7 @@ namespace Constellation.Editor.Core
 
         private sealed class GroupState
         {
+            public int Index;
             public int[] Members;
             public int Parent = -1;
             public float Radius;
@@ -116,7 +117,31 @@ namespace Constellation.Editor.Core
             public float CenterX;
             public float CenterY;
             public List<int> Children = new();
+
+            // Name label: a box taking room in the layout, kept at the top of the group.
+            public bool HasLabel;
+            public bool LabelPlaced;
+            public float LabelX;
+            public float LabelY;
+            public float LabelVelocityX;
+            public float LabelVelocityY;
+            public float LabelHalfWidth;
+            public float LabelHalfHeight;
+
+            // Bounding box of the zone as drawn (members, label and subzones, with their padding).
+            public float MinX;
+            public float MinY;
+            public float MaxX;
+            public float MaxY;
+            public int BoundsStamp;
         }
+
+        private int _boundsStamp;
+
+        /// <summary>Free space kept around a group's label (between the label and the bodies).</summary>
+        public const float LabelMargin = 8f;
+
+        private readonly Dictionary<string, int> _groupIndexById = new(StringComparer.Ordinal);
 
         private readonly List<GroupState> _groups = new();
         private readonly List<int> _rootGroups = new();
@@ -229,6 +254,7 @@ namespace Constellation.Editor.Core
         {
             _groups.Clear();
             _rootGroups.Clear();
+            _groupIndexById.Clear();
             _springFactors = null;
             _innermostGroup = new int[_bodies.Count];
             for (int i = 0; i < _innermostGroup.Length; i++)
@@ -259,8 +285,20 @@ namespace Constellation.Editor.Core
                     double radius = _bodies[member].Size + MinSpacing * 0.5 + 22.0;
                     area += radius * radius;
                 }
+                bool hasLabel = group.LabelWidth > 0f && group.LabelHeight > 0f;
+                if (hasLabel)
+                    area += (group.LabelWidth + LabelMargin * 2f) * (group.LabelHeight + LabelMargin * 2f) / Math.PI;
                 indexOfGroup[group.Id] = _groups.Count;
-                _groups.Add(new GroupState { Members = members, Radius = (float)(Math.Sqrt(area) * 1.15) });
+                _groupIndexById[group.Id] = _groups.Count;
+                _groups.Add(new GroupState
+                {
+                    Index = _groups.Count,
+                    Members = members,
+                    Radius = (float)(Math.Sqrt(area) * 1.15),
+                    HasLabel = hasLabel,
+                    LabelHalfWidth = group.LabelWidth * 0.5f,
+                    LabelHalfHeight = group.LabelHeight * 0.5f,
+                });
             }
 
             var depth = new int[_groups.Count];
@@ -316,6 +354,8 @@ namespace Constellation.Editor.Core
         /// </summary>
         public void ArrangeByGroups()
         {
+            foreach (GroupState group in _groups)
+                group.LabelPlaced = false; // placed again at the top of the group
             var units = new List<(int group, int body)>();
             for (int g = 0; g < _groups.Count; g++)
             {
@@ -391,7 +431,224 @@ namespace Constellation.Editor.Core
         /// <summary>Number of groups declared with <see cref="SetGroups"/>.</summary>
         public int GroupCount => _groups.Count;
 
-        private void ApplyGroupForces()
+        /// <summary>
+        /// Center and size of a group's name label in world units, if it has one (see <see cref="LayoutGroup.LabelWidth"/>).
+        /// </summary>
+        public bool TryGetGroupLabel(string groupId, out float x, out float y, out float halfWidth, out float halfHeight)
+        {
+            x = y = halfWidth = halfHeight = 0f;
+            if (groupId == null || !_groupIndexById.TryGetValue(groupId, out int index))
+                return false;
+            GroupState group = _groups[index];
+            if (!group.HasLabel)
+                return false;
+            if (!group.LabelPlaced)
+                PlaceLabel(group);
+            (x, y, halfWidth, halfHeight) = (group.LabelX, group.LabelY, group.LabelHalfWidth, group.LabelHalfHeight);
+            return true;
+        }
+
+        /// <summary>
+        /// Where a label rests: centered over the group, above its topmost direct member and above its subzones (a
+        /// parent's label never sits in a subzone), inside the group's outline.
+        /// </summary>
+        private (float x, float y) GetLabelTarget(GroupState group)
+        {
+            int index = group.Index;
+            float top = float.MaxValue, x = 0f;
+            foreach (int member in group.Members)
+            {
+                Body body = _bodies[member];
+                if (_innermostGroup.Length == 0 || _innermostGroup[member] == index)
+                    top = Math.Min(top, body.Y - body.Size);
+                x += body.X;
+            }
+            foreach (int child in group.Children)
+                top = Math.Min(top, GetBounds(child).MinY);
+            if (top == float.MaxValue)
+                top = group.CenterY;
+            return (x / group.Members.Length, top - LabelMargin - group.LabelHalfHeight);
+        }
+
+        /// <summary>Bounding box of a group as drawn, computed once per step (see <see cref="_boundsStamp"/>).</summary>
+        private GroupState GetBounds(int index)
+        {
+            GroupState group = _groups[index];
+            if (group.BoundsStamp == _boundsStamp)
+                return group;
+            group.BoundsStamp = _boundsStamp;
+            float padding = ZonePadding + group.NestedLevels * ZonePaddingPerLevel;
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            foreach (int member in group.Members)
+            {
+                Body body = _bodies[member];
+                float r = body.Size + padding;
+                minX = Math.Min(minX, body.X - r);
+                minY = Math.Min(minY, body.Y - r);
+                maxX = Math.Max(maxX, body.X + r);
+                maxY = Math.Max(maxY, body.Y + r);
+            }
+            if (group.HasLabel && group.LabelPlaced)
+            {
+                minX = Math.Min(minX, group.LabelX - group.LabelHalfWidth - 4f);
+                minY = Math.Min(minY, group.LabelY - group.LabelHalfHeight - 4f);
+                maxX = Math.Max(maxX, group.LabelX + group.LabelHalfWidth + 4f);
+                maxY = Math.Max(maxY, group.LabelY + group.LabelHalfHeight + 4f);
+            }
+            foreach (int child in group.Children)
+            {
+                GroupState bounds = GetBounds(child);
+                float extra = ZonePaddingPerLevel; // the parent outline goes around the child's, a level further
+                minX = Math.Min(minX, bounds.MinX - extra);
+                minY = Math.Min(minY, bounds.MinY - extra);
+                maxX = Math.Max(maxX, bounds.MaxX + extra);
+                maxY = Math.Max(maxY, bounds.MaxY + extra);
+            }
+            (group.MinX, group.MinY, group.MaxX, group.MaxY) = (minX, minY, maxX, maxY);
+            return group;
+        }
+
+        private void PlaceLabel(GroupState group)
+        {
+            (group.LabelX, group.LabelY) = GetLabelTarget(group);
+            group.LabelVelocityX = group.LabelVelocityY = 0f;
+            group.LabelPlaced = true;
+        }
+
+        /// <summary>
+        /// Labels behave like bodies shaped as boxes: bodies (and other labels) are pushed out of them, and they are
+        /// pulled to the top of their group. Every push has its counterpart, so the map as a whole does not move.
+        /// </summary>
+        private void ApplyLabelForces(float alpha)
+        {
+            _boundsStamp++;
+            foreach (GroupState group in _groups)
+            {
+                if (group.HasLabel && !group.LabelPlaced)
+                    PlaceLabel(group);
+            }
+
+            foreach (GroupState group in _groups)
+            {
+                if (!group.HasLabel)
+                    continue;
+
+                float forceX = 0f, forceY = 0f;
+
+                // Pulled to the top of the group; the group is pulled back as much (shared by its members).
+                (float targetX, float targetY) = GetLabelTarget(group);
+                float pullX = (targetX - group.LabelX) * 0.1f;
+                float pullY = (targetY - group.LabelY) * 0.1f;
+                forceX += pullX;
+                forceY += pullY;
+                float share = 1f / group.Members.Length;
+                foreach (int member in group.Members)
+                {
+                    _forceX[member] -= pullX * share;
+                    _forceY[member] -= pullY * share;
+                }
+
+                // Bodies stay out of the box (plus a margin).
+                for (int i = 0; i < _bodies.Count; i++)
+                {
+                    Body body = _bodies[i];
+                    float closestX = Math.Max(group.LabelX - group.LabelHalfWidth, Math.Min(body.X, group.LabelX + group.LabelHalfWidth));
+                    float closestY = Math.Max(group.LabelY - group.LabelHalfHeight, Math.Min(body.Y, group.LabelY + group.LabelHalfHeight));
+                    float dx = body.X - closestX;
+                    float dy = body.Y - closestY;
+                    float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+                    float overlap = body.Size + LabelMargin - distance;
+                    if (overlap <= 0f)
+                        continue;
+                    if (distance < 0.01f)
+                    {
+                        // Center inside the box: out through the nearest side, vertically (labels are flat).
+                        dx = 0f;
+                        dy = body.Y >= group.LabelY ? 1f : -1f;
+                        overlap = body.Size + LabelMargin + group.LabelHalfHeight - Math.Abs(body.Y - group.LabelY);
+                        distance = 1f;
+                    }
+                    float force = overlap * CollisionStrength;
+                    float fx = dx / distance * force;
+                    float fy = dy / distance * force;
+                    _forceX[i] += fx;
+                    _forceY[i] += fy;
+                    forceX -= fx;
+                    forceY -= fy;
+                }
+
+                // A parent's label stays out of its subzones (outline included); the subzone gets the reaction.
+                foreach (int child in group.Children)
+                {
+                    GroupState bounds = GetBounds(child);
+                    float overlapLeft = group.LabelX + group.LabelHalfWidth + LabelMargin - bounds.MinX;
+                    float overlapRight = bounds.MaxX - (group.LabelX - group.LabelHalfWidth - LabelMargin);
+                    float overlapTop = group.LabelY + group.LabelHalfHeight + LabelMargin - bounds.MinY;
+                    float overlapBottom = bounds.MaxY - (group.LabelY - group.LabelHalfHeight - LabelMargin);
+                    if (overlapLeft <= 0f || overlapRight <= 0f || overlapTop <= 0f || overlapBottom <= 0f)
+                        continue;
+                    // Out through the nearest side; upward is favored (the label belongs at the top).
+                    float fx = 0f, fy = 0f;
+                    float best = Math.Min(Math.Min(overlapLeft, overlapRight), Math.Min(overlapTop * 0.5f, overlapBottom));
+                    if (best == overlapTop * 0.5f)
+                        fy = -overlapTop;
+                    else if (best == overlapBottom)
+                        fy = overlapBottom;
+                    else if (best == overlapLeft)
+                        fx = -overlapLeft;
+                    else
+                        fx = overlapRight;
+                    fx *= CollisionStrength;
+                    fy *= CollisionStrength;
+                    forceX += fx;
+                    forceY += fy;
+                    GroupState childGroup = _groups[child];
+                    float childShare = 1f / childGroup.Members.Length;
+                    foreach (int member in childGroup.Members)
+                    {
+                        _forceX[member] -= fx * childShare;
+                        _forceY[member] -= fy * childShare;
+                    }
+                }
+
+                // Labels do not overlap each other (nested zones put labels close together).
+                foreach (GroupState other in _groups)
+                {
+                    if (other == group || !other.HasLabel || !other.LabelPlaced)
+                        continue;
+                    float overlapX = group.LabelHalfWidth + other.LabelHalfWidth + LabelMargin - Math.Abs(group.LabelX - other.LabelX);
+                    float overlapY = group.LabelHalfHeight + other.LabelHalfHeight + LabelMargin - Math.Abs(group.LabelY - other.LabelY);
+                    if (overlapX <= 0f || overlapY <= 0f)
+                        continue;
+                    // Half of the push: the other label gets its own half when its turn comes.
+                    if (overlapY <= overlapX)
+                        forceY += (group.LabelY >= other.LabelY ? 1f : -1f) * overlapY * CollisionStrength * 0.5f;
+                    else
+                        forceX += (group.LabelX >= other.LabelX ? 1f : -1f) * overlapX * CollisionStrength * 0.5f;
+                }
+
+                float vx = (group.LabelVelocityX + forceX * alpha) * Damping;
+                float vy = (group.LabelVelocityY + forceY * alpha) * Damping;
+                float speed = (float)Math.Sqrt(vx * vx + vy * vy);
+                if (speed > MaxSpeed)
+                {
+                    vx *= MaxSpeed / speed;
+                    vy *= MaxSpeed / speed;
+                }
+                group.LabelVelocityX = vx;
+                group.LabelVelocityY = vy;
+                group.LabelX += vx;
+                group.LabelY += vy;
+
+                // The label is part of the zone's extent: neighbor zones keep clear of it too.
+                float cornerX = Math.Abs(group.LabelX - group.CenterX) + group.LabelHalfWidth;
+                float cornerY = Math.Abs(group.LabelY - group.CenterY) + group.LabelHalfHeight;
+                float labelExtent = (float)Math.Sqrt(cornerX * cornerX + cornerY * cornerY) + 4f;
+                group.Extent = Math.Max(group.Extent, labelExtent);
+            }
+        }
+
+        private void ApplyGroupForces(float alpha)
         {
             if (_groups.Count == 0)
                 return;
@@ -417,6 +674,8 @@ namespace Constellation.Editor.Core
                 }
                 group.Extent = extent + ZonePadding + group.NestedLevels * ZonePaddingPerLevel;
             }
+
+            ApplyLabelForces(alpha);
 
             // Cohesion: every member is pulled toward the center of each group containing it, gently inside the
             // expected radius of the group and firmly beyond it. These pulls are internal to the group: their sum is
@@ -673,7 +932,7 @@ namespace Constellation.Editor.Core
                 _forceY[toIndex] -= fy;
             }
 
-            ApplyGroupForces();
+            ApplyGroupForces(alpha);
 
             float movement = 0f;
             int free = 0;
