@@ -16,9 +16,10 @@ namespace Constellation.Editor.UI
         /// <param name="saved">Saved positions and pins to restore, or null.</param>
         /// <param name="assemblyOf">Assembly of a script (null for other assets); hovering a script highlights its assembly.</param>
         public static (MapModel model, ForceLayout layout) FromNeighborhood(Neighborhood neighborhood,
-            IReadOnlyDictionary<string, SavedPosition> saved = null, Func<Node, string> assemblyOf = null)
+            IReadOnlyDictionary<string, SavedPosition> saved = null, Func<Node, string> assemblyOf = null,
+            NodeStyle nodeStyle = NodeStyle.Circles)
         {
-            MapModel model = new();
+            MapModel model = new() { NodeStyle = nodeStyle };
             var degree = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (Edge edge in neighborhood.Edges)
             {
@@ -61,7 +62,8 @@ namespace Constellation.Editor.UI
                 + (neighborhood.Truncated ? " (truncated)" : string.Empty)
                 + "\n" + Help + "recenter · F: frame";
             model.LegendKinds.AddRange(neighborhood.Nodes.Select(n => n.Kind).Distinct().OrderBy(k => k));
-            ForceLayout layout = new(neighborhood);
+            var itemsById = model.Items.ToDictionary(i => i.Id, StringComparer.Ordinal);
+            ForceLayout layout = new(neighborhood, box: id => GetNodeBox(model, itemsById[id]));
             int restored = layout.Restore(saved);
             layout.SetAlpha(GetStartAlpha(restored, layout.Bodies.Count - 1));
             return (model, layout);
@@ -82,7 +84,8 @@ namespace Constellation.Editor.UI
         public static (MapModel model, ForceLayout layout) FromProjectMap(ProjectMap map, ICollection<string> expanded,
             Func<Edge, bool> edgeFilter, IReadOnlyDictionary<string, SavedPosition> previousPositions, bool highlightUnused,
             Func<Node, string> assemblyOf = null, MapGrouping grouping = MapGrouping.Folders,
-            IEnumerable<(string from, string to)> declaredReferences = null, bool zones = false)
+            IEnumerable<(string from, string to)> declaredReferences = null, bool zones = false,
+            NodeStyle nodeStyle = NodeStyle.Circles)
         {
             var visible = map.GetVisibleItems(expanded);
             var links = map.AggregateLinks(visible, edgeFilter);
@@ -93,7 +96,7 @@ namespace Constellation.Editor.UI
                 degree[link.To] = degree.TryGetValue(link.To, out int b) ? b + 1 : 1;
             }
 
-            MapModel model = new() { HighlightUnused = highlightUnused };
+            MapModel model = new() { HighlightUnused = highlightUnused, NodeStyle = nodeStyle };
             foreach (ProjectMap.Item item in visible)
             {
                 if (item.Type == ProjectMap.ItemType.Star)
@@ -204,6 +207,7 @@ namespace Constellation.Editor.UI
                 model.Items.Select(i => i.Id).ToList(),
                 model.Links.Select(l => (l.From, l.To)),
                 size: id => itemsById[id].IsCluster ? itemsById[id].Radius : 6f,
+                box: id => GetNodeBox(model, itemsById[id]),
                 initialPosition: id => GetInitialPosition(map, (ProjectMap.Item)itemsById[id].Tag, previousPositions));
             int known = 0;
             if (previousPositions != null)
@@ -290,6 +294,29 @@ namespace Constellation.Editor.UI
                 if (zone.ParentId != null && byId.TryGetValue(zone.ParentId, out MapZone parent))
                     parent.NestedLevels = Math.Max(parent.NestedLevels, zone.NestedLevels + 1);
             }
+        }
+
+        /// <summary>Font size of the names written in node boxes, in pixels: that of node labels (.cst-graph-label, --center).</summary>
+        public const float NodeBoxFontSize = 10f;
+
+        public const float CenterNodeBoxFontSize = 12f;
+
+        /// <summary>
+        /// Size of the box of an asset drawn as a box (<see cref="NodeStyle.Boxes"/>), in world units: its name fits
+        /// at zoom 1. Clusters stay round (their size tells how many assets they hold).
+        /// </summary>
+        public static (float width, float height) GetNodeBoxSize(string label, bool isCenter)
+        {
+            float font = isCenter ? CenterNodeBoxFontSize : NodeBoxFontSize;
+            return ((label?.Length ?? 0) * font * (isCenter ? 0.62f : 0.58f) + 14f, font + 8f);
+        }
+
+        private static (float halfWidth, float halfHeight)? GetNodeBox(MapModel model, MapItem item)
+        {
+            if (model.NodeStyle != NodeStyle.Boxes || item.IsCluster)
+                return null;
+            (float width, float height) = GetNodeBoxSize(item.Label, item.IsCenter);
+            return (width * 0.5f, height * 0.5f);
         }
 
         /// <summary>Font size of zone labels, in pixels: the size of node labels (.cst-graph-label), whatever the zoom.</summary>

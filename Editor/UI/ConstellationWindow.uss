@@ -193,6 +193,13 @@
     opacity: 0.85;
 }
 
+/* Name written in a node box (node style "Boxes"): position, size and font size are set from code. */
+.cst-graph-label--boxed {
+    -unity-text-align: middle-center;
+    overflow: hidden;
+    opacity: 1;
+}
+
 .cst-graph-label--center {
     font-size: 12px;
     -unity-font-style: bold;
@@ -294,4 +301,38 @@
 
 .cst-toolbar-checkbox .unity-toggle__text {
     margin-left: 3px;
+}
+
+/* ---------- Settings ---------- */
+
+.cst-settings-button {
+    width: 24px;
+    flex-shrink: 0;
+    border-right-width: 0;
+    padding: 2px 4px;
+    justify-content: center;
+    align-items: center;
+}
+
+.cst-settings-button > Image {
+    width: 16px;
+    height: 16px;
+}
+
+.cst-settings {
+    padding: 8px 10px;
+}
+
+.cst-settings-header {
+    -unity-font-style: bold;
+    margin: 0 0 4px 3px;
+}
+
+.cst-settings-version {
+    -unity-text-align: middle-right;
+    font-size: 10px;
+    opacity: 0.6;
+    border-top-width: 1px;
+    border-top-color: rgba(128, 128, 128, 0.3);
+    padding-top: 4px;
 }

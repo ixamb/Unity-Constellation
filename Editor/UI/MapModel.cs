@@ -5,6 +5,16 @@ using UnityEngine;
 
 namespace Constellation.Editor.UI
 {
+    /// <summary>How the constellation and the project map draw assets (values are saved: keep them).</summary>
+    public enum NodeStyle
+    {
+        /// <summary>A star (a colored dot), its name next to it.</summary>
+        Circles = 0,
+
+        /// <summary>A box in the color of the asset kind, with the name written inside.</summary>
+        Boxes = 1,
+    }
+
     /// <summary>How the project map organizes assets.</summary>
     public enum MapGrouping
     {
@@ -122,6 +132,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>Whether to draw unused markers.</summary>
         public bool HighlightUnused;
+
+        /// <summary>How assets (not clusters) are drawn; with boxes, the layout gives each box its room.</summary>
+        public NodeStyle NodeStyle;
 
         /// <summary>Search predicate: does the item match (or contain a match for) the text.</summary>
         public Func<MapItem, string, bool> Matches = (item, text) =>

@@ -16,7 +16,7 @@ namespace Constellation.Editor.UI
     /// </summary>
     public sealed class ConstellationWindow : EditorWindow
     {
-        private const string StyleSheetPath = "Packages/com.ixamb.unity-constellation/Editor/UI/ConstellationWindow.uss";
+        internal const string StyleSheetPath = "Packages/com.ixamb.unity-constellation/Editor/UI/ConstellationWindow.uss";
         private const int MaxChildrenShown = 500;
 
         private enum View
@@ -52,6 +52,8 @@ namespace Constellation.Editor.UI
             public bool followSelection;
             public bool includePackages;
             public bool excludePlugins;
+            /// <summary>Former place of the node style (now in <see cref="ConstellationSettings"/>): read once, to carry it over.</summary>
+            public int nodeStyle;
         }
 
         private static string PreferencesKey => "Constellation.Preferences." + PlayerSettings.productGUID;
@@ -80,6 +82,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>Outline the open groups of the project map (folders, assemblies, namespaces) as zones.</summary>
         [SerializeField] private bool showZones = true;
+
+        /// <summary>The node style just changed: the shown map is shaken up so that nodes make room for their new shape.</summary>
+        private bool _restyleRequested;
 
         private ToolbarMenu _viewMenu;
         private Toolbar _graphToolbar;
@@ -196,12 +201,14 @@ namespace Constellation.Editor.UI
         {
             LoadPreferences();
             ConstellationIndex.Changed += Refresh;
+            ConstellationSettings.Changed += OnSettingsChanged;
         }
 
         private void OnDisable()
         {
             SavePreferences();
             ConstellationIndex.Changed -= Refresh;
+            ConstellationSettings.Changed -= OnSettingsChanged;
             SaveShownLayout();
             ConstellationLayouts.Flush();
         }
@@ -336,6 +343,8 @@ namespace Constellation.Editor.UI
             _scanButton = new ToolbarButton(() => ConstellationIndex.Rebuild(CurrentScope));
             toolbar.Add(_scanButton);
             toolbar.Add(CreateIndexMenu());
+            toolbar.Add(new VisualElement { style = { flexGrow = 1 } }); // pushes the gear to the right end
+            toolbar.Add(CreateSettingsButton());
             rootVisualElement.Add(toolbar);
 
             _staleBox = new HelpBox(string.Empty, HelpBoxMessageType.Warning);
@@ -395,6 +404,8 @@ namespace Constellation.Editor.UI
             followSelection = preferences.followSelection;
             includePackages = preferences.includePackages;
             excludePlugins = preferences.excludePlugins;
+            if (!ConstellationSettings.HasNodeStyle && preferences.nodeStyle != 0 && System.Enum.IsDefined(typeof(NodeStyle), preferences.nodeStyle))
+                ConstellationSettings.NodeStyle = (NodeStyle)preferences.nodeStyle; // chosen before the settings window existed
             _savedPreferences = json;
         }
 
@@ -491,7 +502,8 @@ namespace Constellation.Editor.UI
                 SaveShownLayout();
                 var saved = _resetLayoutRequested ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
                 (MapModel model, ForceLayout layout) = MapModelBuilder.FromNeighborhood(BuildNeighborhood(graph, target), saved,
-                    GetScriptAssemblies().GetAssembly);
+                    GetScriptAssemblies().GetAssembly, ConstellationSettings.NodeStyle);
+                ApplyRestyle(layout);
                 model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
                 _graphView.SetModel(model, layout, keepCamera: sameCenter);
                 _shownLayoutKey = key;
@@ -558,6 +570,27 @@ namespace Constellation.Editor.UI
 
             menu.menu.AppendAction("Unused assets (.csv)…", _ => ConstellationExport.SaveUnusedCsvWithDialog(), WhenIndexed);
             return menu;
+        }
+
+        /// <summary>Gear at the end of the toolbar: opens the settings window.</summary>
+        private static ToolbarButton CreateSettingsButton()
+        {
+            ToolbarButton button = new(ConstellationSettingsWindow.Open) { tooltip = "Settings" };
+            button.AddToClassList("cst-settings-button");
+            Texture gear = EditorGUIUtility.FindTexture(EditorGUIUtility.isProSkin ? "d_SettingsIcon" : "SettingsIcon")
+                           ?? EditorGUIUtility.FindTexture("_Popup");
+            if (gear != null)
+                button.Add(new Image { image = gear, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore });
+            else
+                button.text = "⚙";
+            return button;
+        }
+
+        /// <summary>A setting changed (settings window): the shown map is redrawn, nodes make room for their new shape.</summary>
+        private void OnSettingsChanged()
+        {
+            _restyleRequested = true;
+            Refresh();
         }
 
         private ToolbarMenu CreateIndexMenu()
@@ -803,7 +836,8 @@ namespace Constellation.Editor.UI
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string>(ExpandedItems),
                 edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0, previous, highlightUnused,
                 assemblies.GetAssembly, mapGrouping, byAssembly && showAssemblyReferences ? assemblies.References : null,
-                zones: showZones);
+                zones: showZones, nodeStyle: ConstellationSettings.NodeStyle);
+            ApplyRestyle(layout);
             model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
             bool arranged = _arrangeZonesRequested && layout.GroupCount > 0;
             if (arranged)
@@ -816,6 +850,15 @@ namespace Constellation.Editor.UI
             _shownLayoutKey = layoutKey;
             _resetLayoutRequested = false;
             ShowGraph(true);
+        }
+
+        /// <summary>After a change of node style, the layout warms up so that nodes make room for their new shape.</summary>
+        private void ApplyRestyle(ForceLayout layout)
+        {
+            if (!_restyleRequested)
+                return;
+            _restyleRequested = false;
+            layout.Reheat(0.5f);
         }
 
         private void SetExpanded(List<string> expanded)

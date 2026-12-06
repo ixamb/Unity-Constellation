@@ -28,6 +28,34 @@ namespace Constellation.Editor.Core
 
             /// <summary>Radius of the body in world units: springs and repulsion act from its edge.</summary>
             public float Size { get; set; }
+
+            /// <summary>Half width of a box-shaped body (a node drawn as a box with its name); 0 for a round body.</summary>
+            public float HalfWidth { get; set; }
+
+            /// <summary>Half height of a box-shaped body; 0 for a round body.</summary>
+            public float HalfHeight { get; set; }
+
+            public bool IsBox => HalfWidth > 0f && HalfHeight > 0f;
+
+            /// <summary>Horizontal half extent: half width of a box, radius of a round body.</summary>
+            public float ExtentX => IsBox ? HalfWidth : Size;
+
+            /// <summary>Vertical half extent: half height of a box, radius of a round body.</summary>
+            public float ExtentY => IsBox ? HalfHeight : Size;
+
+            /// <summary>Farthest point of the body from its center (a box's corner).</summary>
+            public float Reach => IsBox ? (float)Math.Sqrt(HalfWidth * HalfWidth + HalfHeight * HalfHeight) : Size;
+
+            /// <summary>Distance from the center to the edge of the body in the direction (ux, uy), a unit vector.</summary>
+            public float EdgeDistance(float ux, float uy)
+            {
+                if (!IsBox)
+                    return Size;
+                float ax = Math.Abs(ux), ay = Math.Abs(uy);
+                float alongX = ax > 1e-4f ? HalfWidth / ax : float.MaxValue;
+                float alongY = ay > 1e-4f ? HalfHeight / ay : float.MaxValue;
+                return Math.Min(alongX, alongY);
+            }
         }
 
         public float SpringLength = 90f;
@@ -162,13 +190,26 @@ namespace Constellation.Editor.Core
         /// <param name="size">Radius of each body (0 when null).</param>
         /// <param name="initialPosition">Starting position of a body, or null for the default spiral.</param>
         /// <param name="pinnedId">Body that never moves (e.g. the center of a neighborhood).</param>
+        /// <param name="box">
+        /// Half size of the bodies shaped as boxes (null for a round one): they take exactly their box, so that
+        /// nothing covers the name written in it.
+        /// </param>
         public ForceLayout(IReadOnlyList<string> ids, IEnumerable<(string from, string to)> links,
-            Func<string, float> size = null, Func<string, (float x, float y)?> initialPosition = null, string pinnedId = null)
+            Func<string, float> size = null, Func<string, (float x, float y)?> initialPosition = null, string pinnedId = null,
+            Func<string, (float halfWidth, float halfHeight)?> box = null)
         {
             var indexOf = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < ids.Count; i++)
             {
                 Body body = new(ids[i]) { Size = size?.Invoke(ids[i]) ?? 0f };
+                (float halfWidth, float halfHeight)? shape = box?.Invoke(ids[i]);
+                if (shape.HasValue && shape.Value.halfWidth > 0f && shape.Value.halfHeight > 0f)
+                {
+                    body.HalfWidth = shape.Value.halfWidth;
+                    body.HalfHeight = shape.Value.halfHeight;
+                    // Radius of the disc of the same area: the room the box takes, for the sizes of groups.
+                    body.Size = (float)Math.Sqrt(4.0 * body.HalfWidth * body.HalfHeight / Math.PI);
+                }
                 var start = initialPosition?.Invoke(ids[i]);
                 if (start.HasValue)
                 {
@@ -202,10 +243,10 @@ namespace Constellation.Editor.Core
                 pinned.Pinned = true;
         }
 
-        public ForceLayout(Neighborhood neighborhood)
+        public ForceLayout(Neighborhood neighborhood, Func<string, (float halfWidth, float halfHeight)?> box = null)
             : this(neighborhood.Nodes.Select(n => n.Id).ToList(),
                 neighborhood.Edges.Select(e => (e.SourceId, e.TargetId)),
-                pinnedId: neighborhood.Center.Id)
+                pinnedId: neighborhood.Center.Id, box: box)
         {
             PlaceInitially(neighborhood);
         }
@@ -460,7 +501,7 @@ namespace Constellation.Editor.Core
             {
                 Body body = _bodies[member];
                 if (_innermostGroup.Length == 0 || _innermostGroup[member] == index)
-                    top = Math.Min(top, body.Y - body.Size);
+                    top = Math.Min(top, body.Y - body.ExtentY);
                 x += body.X;
             }
             foreach (int child in group.Children)
@@ -482,11 +523,11 @@ namespace Constellation.Editor.Core
             foreach (int member in group.Members)
             {
                 Body body = _bodies[member];
-                float r = body.Size + padding;
-                minX = Math.Min(minX, body.X - r);
-                minY = Math.Min(minY, body.Y - r);
-                maxX = Math.Max(maxX, body.X + r);
-                maxY = Math.Max(maxY, body.Y + r);
+                float rx = body.ExtentX + padding, ry = body.ExtentY + padding;
+                minX = Math.Min(minX, body.X - rx);
+                minY = Math.Min(minY, body.Y - ry);
+                maxX = Math.Max(maxX, body.X + rx);
+                maxY = Math.Max(maxY, body.Y + ry);
             }
             if (group.HasLabel && group.LabelPlaced)
             {
@@ -552,6 +593,24 @@ namespace Constellation.Editor.Core
                 for (int i = 0; i < _bodies.Count; i++)
                 {
                     Body body = _bodies[i];
+                    if (body.IsBox)
+                    {
+                        // Box against box: out along the axis that overlaps least.
+                        float overlapX = body.HalfWidth + group.LabelHalfWidth + LabelMargin - Math.Abs(body.X - group.LabelX);
+                        float overlapY = body.HalfHeight + group.LabelHalfHeight + LabelMargin - Math.Abs(body.Y - group.LabelY);
+                        if (overlapX <= 0f || overlapY <= 0f)
+                            continue;
+                        float pushX = 0f, pushY = 0f;
+                        if (overlapY <= overlapX)
+                            pushY = (body.Y >= group.LabelY ? 1f : -1f) * overlapY * CollisionStrength;
+                        else
+                            pushX = (body.X >= group.LabelX ? 1f : -1f) * overlapX * CollisionStrength;
+                        _forceX[i] += pushX;
+                        _forceY[i] += pushY;
+                        forceX -= pushX;
+                        forceY -= pushY;
+                        continue;
+                    }
                     float closestX = Math.Max(group.LabelX - group.LabelHalfWidth, Math.Min(body.X, group.LabelX + group.LabelHalfWidth));
                     float closestY = Math.Max(group.LabelY - group.LabelHalfHeight, Math.Min(body.Y, group.LabelY + group.LabelHalfHeight));
                     float dx = body.X - closestX;
@@ -670,7 +729,7 @@ namespace Constellation.Editor.Core
                     Body body = _bodies[member];
                     float mx = body.X - group.CenterX;
                     float my = body.Y - group.CenterY;
-                    extent = Math.Max(extent, (float)Math.Sqrt(mx * mx + my * my) + body.Size);
+                    extent = Math.Max(extent, (float)Math.Sqrt(mx * mx + my * my) + body.Reach);
                 }
                 group.Extent = extent + ZonePadding + group.NestedLevels * ZonePaddingPerLevel;
             }
@@ -761,7 +820,7 @@ namespace Constellation.Editor.Core
             // A pinned body is kept out of the zone as drawn; a free one out of the room the zone should take (while
             // zones are still mixed, their drawn extent covers everything).
             float extent = body.Pinned ? zone.Extent : Math.Min(zone.Extent, zone.Radius + ZonePadding + zone.NestedLevels * ZonePaddingPerLevel);
-            float overlap = extent + body.Size + GroupGap * 0.5f - distance;
+            float overlap = extent + body.EdgeDistance(dx / distance, dy / distance) + GroupGap * 0.5f - distance;
             if (overlap <= 0f)
                 return;
             float force = overlap * GroupPush * 2f;
@@ -899,7 +958,11 @@ namespace Constellation.Editor.Core
                         distanceSquared = 1f;
                     }
                     float distance = (float)Math.Sqrt(distanceSquared);
-                    float rawGap = distance - a.Size - b.Size;
+                    // Free space between the two shapes; with a box, between their bounding boxes (a round body
+                    // counts as its square), so that names written in boxes are never covered.
+                    float rawGap = a.IsBox || b.IsBox
+                        ? Math.Max(Math.Abs(dx) - a.ExtentX - b.ExtentX, Math.Abs(dy) - a.ExtentY - b.ExtentY)
+                        : distance - a.Size - b.Size;
                     float gap = Math.Max(rawGap, 1f);
                     float force = Repulsion / Math.Max(gap * gap, 100f);
                     if (rawGap < MinSpacing)
@@ -922,7 +985,8 @@ namespace Constellation.Editor.Core
                 float dx = to.X - from.X;
                 float dy = to.Y - from.Y;
                 float distance = Math.Max((float)Math.Sqrt(dx * dx + dy * dy), 0.01f);
-                float force = (distance - _springLengths[k] - from.Size - to.Size) * SpringStrength
+                float ux = dx / distance, uy = dy / distance;
+                float force = (distance - _springLengths[k] - from.EdgeDistance(ux, uy) - to.EdgeDistance(ux, uy)) * SpringStrength
                     * (_springFactors?[k] ?? 1f);
                 float fx = dx / distance * force;
                 float fy = dy / distance * force;

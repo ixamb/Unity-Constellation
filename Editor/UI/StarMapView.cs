@@ -166,7 +166,8 @@ namespace Constellation.Editor.UI
                     label.AddToClassList("cst-graph-label");
                     label.EnableInClassList("cst-graph-label--cluster", item.IsCluster);
                     label.EnableInClassList("cst-graph-label--center", item.IsCenter);
-                    label.style.color = item.Color;
+                    label.EnableInClassList("cst-graph-label--boxed", IsBoxed(item));
+                    label.style.color = IsBoxed(item) ? Color.Lerp(item.Color, Color.white, 0.55f) : item.Color;
                     _labelLayer.Add(label);
                     _labels[item.Id] = label;
                 }
@@ -214,11 +215,12 @@ namespace Constellation.Editor.UI
             float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
             foreach (ForceLayout.Body body in _simulation.Bodies)
             {
-                float extent = _items[body.Id].IsCluster ? _items[body.Id].Radius : 0f;
-                minX = Math.Min(minX, body.X - extent);
-                minY = Math.Min(minY, body.Y - extent);
-                maxX = Math.Max(maxX, body.X + extent);
-                maxY = Math.Max(maxY, body.Y + extent);
+                float extentX = body.IsBox ? body.HalfWidth : _items[body.Id].IsCluster ? _items[body.Id].Radius : 0f;
+                float extentY = body.IsBox ? body.HalfHeight : _items[body.Id].IsCluster ? _items[body.Id].Radius : 0f;
+                minX = Math.Min(minX, body.X - extentX);
+                minY = Math.Min(minY, body.Y - extentY);
+                maxX = Math.Max(maxX, body.X + extentX);
+                maxY = Math.Max(maxY, body.Y + extentY);
             }
 
             float margin = _model.Zones.Count > 0 ? 60f : 0f; // room for the outlines and names of the zones
@@ -245,6 +247,31 @@ namespace Constellation.Editor.UI
                 ? Math.Max(item.Radius * _zoom, 5f)
                 : item.Radius * Mathf.Clamp(Mathf.Sqrt(_zoom), 0.6f, 1.6f);
 
+        /// <summary>The item is drawn as a box with its name (<see cref="NodeStyle.Boxes"/>; clusters stay round).</summary>
+        private bool IsBoxed(MapItem item) => _model != null && _model.NodeStyle == NodeStyle.Boxes && !item.IsCluster;
+
+        /// <summary>Below this zoom, boxes shrink with the map and their names are no longer written.</summary>
+        private const float MinBoxTextZoom = 0.5f;
+
+        /// <summary>
+        /// Screen scale of the boxes. Their names are written at the size of node labels, whatever the zoom, and the
+        /// layout box fits that text exactly at zoom 1: zoomed in, the box grows with the map around the same text;
+        /// zoomed out, it keeps the size of its text (down to <see cref="MinBoxTextZoom"/>, then shrinks, unnamed).
+        /// </summary>
+        private float BoxScale => _zoom >= 1f ? _zoom : _zoom >= MinBoxTextZoom ? 1f : _zoom / MinBoxTextZoom;
+
+        /// <summary>Screen rectangle of an item drawn as a box (see <see cref="BoxScale"/>).</summary>
+        private Rect GetScreenBox(ForceLayout.Body body)
+        {
+            Vector2 center = ToScreen(body);
+            Vector2 half = new Vector2(body.HalfWidth, body.HalfHeight) * BoxScale;
+            return new Rect(center - half, half * 2f);
+        }
+
+        /// <summary>Distance on screen from the center of an item to its edge, toward <paramref name="direction"/>.</summary>
+        private float GetScreenEdge(ForceLayout.Body body, MapItem item, Vector2 direction) =>
+            body.IsBox && IsBoxed(item) ? body.EdgeDistance(direction.x, direction.y) * BoxScale : GetScreenRadius(item);
+
         private string HitTest(Vector2 screen)
         {
             if (_simulation == null)
@@ -258,6 +285,16 @@ namespace Constellation.Editor.UI
                 MapItem item = _items[body.Id];
                 float distance = Vector2.Distance(screen, ToScreen(body));
                 float reach = GetScreenRadius(item) + (item.IsCluster ? 0f : 5f);
+                if (body.IsBox && IsBoxed(item))
+                {
+                    Rect box = GetScreenBox(body);
+                    box.xMin -= 3f;
+                    box.yMin -= 3f;
+                    box.xMax += 3f;
+                    box.yMax += 3f;
+                    distance = box.Contains(screen) ? 0f : float.MaxValue;
+                    reach = 0f;
+                }
                 if (distance > reach)
                     continue;
                 if (item.IsCluster && distance < bestClusterDistance)
@@ -310,11 +347,13 @@ namespace Constellation.Editor.UI
             Vector2 a = ToScreen(from);
             Vector2 b = ToScreen(to);
             float length = Vector2.Distance(a, b);
-            float startOffset = GetScreenRadius(_items[link.From]);
-            float endOffset = GetScreenRadius(_items[link.To]) + 2f;
-            if (length <= startOffset + endOffset + 2f)
+            if (length < 0.01f)
                 return false;
             Vector2 direction = (b - a) / length;
+            float startOffset = GetScreenEdge(from, _items[link.From], direction);
+            float endOffset = GetScreenEdge(to, _items[link.To], direction) + 2f;
+            if (length <= startOffset + endOffset + 2f)
+                return false;
             start = a + direction * startOffset;
             tip = b - direction * endOffset;
             return true;
@@ -541,8 +580,13 @@ namespace Constellation.Editor.UI
 
             foreach (ForceLayout.Body body in _simulation.Bodies.OrderBy(b => IsHighlighted(b.Id)))
             {
-                if (!_items[body.Id].IsCluster)
-                    DrawStar(painter, body, _items[body.Id]);
+                MapItem item = _items[body.Id];
+                if (item.IsCluster)
+                    continue;
+                if (body.IsBox && IsBoxed(item))
+                    DrawBox(painter, body, item);
+                else
+                    DrawStar(painter, body, item);
             }
         }
 
@@ -569,6 +613,15 @@ namespace Constellation.Editor.UI
                     ForceLayout.Body body = _simulation.Get(id);
                     if (body == null || !_items.TryGetValue(id, out MapItem item))
                         continue;
+                    if (body.IsBox && IsBoxed(item))
+                    {
+                        Rect box = GetScreenBox(body);
+                        circles.Add((box.xMin, box.yMin, padding));
+                        circles.Add((box.xMax, box.yMin, padding));
+                        circles.Add((box.xMin, box.yMax, padding));
+                        circles.Add((box.xMax, box.yMax, padding));
+                        continue;
+                    }
                     Vector2 center = ToScreen(body);
                     circles.Add((center.x, center.y, GetScreenRadius(item) + padding));
                 }
@@ -677,8 +730,10 @@ namespace Constellation.Editor.UI
             Vector2 b = ToScreen(to);
             Vector2 delta = b - a;
             float length = delta.magnitude;
-            float startOffset = GetScreenRadius(_items[link.From]);
-            float endOffset = GetScreenRadius(_items[link.To]) + 2f;
+            if (length < 0.01f)
+                return;
+            float startOffset = GetScreenEdge(from, _items[link.From], delta / length);
+            float endOffset = GetScreenEdge(to, _items[link.To], delta / length) + 2f;
             if (length <= startOffset + endOffset + 2f)
                 return;
 
@@ -811,6 +866,72 @@ namespace Constellation.Editor.UI
             }
         }
 
+        private static void RoundedRect(Painter2D painter, Rect rect, float radius)
+        {
+            float r = Mathf.Min(radius, rect.width * 0.5f, rect.height * 0.5f);
+            painter.BeginPath();
+            painter.MoveTo(new Vector2(rect.xMin + r, rect.yMin));
+            painter.LineTo(new Vector2(rect.xMax - r, rect.yMin));
+            painter.Arc(new Vector2(rect.xMax - r, rect.yMin + r), r, Angle.Degrees(-90f), Angle.Degrees(0f));
+            painter.LineTo(new Vector2(rect.xMax, rect.yMax - r));
+            painter.Arc(new Vector2(rect.xMax - r, rect.yMax - r), r, Angle.Degrees(0f), Angle.Degrees(90f));
+            painter.LineTo(new Vector2(rect.xMin + r, rect.yMax));
+            painter.Arc(new Vector2(rect.xMin + r, rect.yMax - r), r, Angle.Degrees(90f), Angle.Degrees(180f));
+            painter.LineTo(new Vector2(rect.xMin, rect.yMin + r));
+            painter.Arc(new Vector2(rect.xMin + r, rect.yMin + r), r, Angle.Degrees(180f), Angle.Degrees(270f));
+            painter.ClosePath();
+        }
+
+        private static Rect Inflate(Rect rect, float amount) =>
+            new(rect.xMin - amount, rect.yMin - amount, rect.width + amount * 2f, rect.height + amount * 2f);
+
+        /// <summary>An asset drawn as a box: tinted with the color of its kind, outlined in it; the name is a label on top.</summary>
+        private void DrawBox(Painter2D painter, ForceLayout.Body body, MapItem item)
+        {
+            Rect box = GetScreenBox(body);
+            bool hovered = item.Id == _hoveredId;
+            float dim = IsHighlighted(item.Id) ? 1f : 0.18f;
+            Color color = item.Faded ? Color.Lerp(item.Color, ConstellationPalette.Background, 0.45f) : item.Color;
+            float corner = Mathf.Clamp(4f * _zoom, 1.5f, 6f);
+
+            if (hovered)
+            {
+                Color glow = color;
+                glow.a = 0.3f;
+                painter.fillColor = glow;
+                RoundedRect(painter, Inflate(box, 4f), corner + 4f);
+                painter.Fill();
+            }
+
+            Color fill = Color.Lerp(ConstellationPalette.Background, color, hovered ? 0.4f : 0.28f);
+            fill.a = dim < 1f ? 0.5f : 0.95f;
+            painter.fillColor = fill;
+            RoundedRect(painter, box, corner);
+            painter.Fill();
+
+            Color border = color;
+            border.a = dim;
+            painter.strokeColor = border;
+            painter.lineWidth = item.IsCenter ? 2f : 1.2f;
+            painter.Stroke();
+
+            bool searchHit = MatchesSearch(item);
+            bool unusedHit = _model.HighlightUnused && item.UnusedFraction > 0f;
+            bool groupHit = IsInHoveredGroup(item.Id) || (hovered && item.Group != null);
+            if (searchHit || unusedHit || groupHit || body.Pinned)
+            {
+                Color ring = searchHit ? ConstellationPalette.Highlight
+                    : groupHit ? ConstellationPalette.Assembly
+                    : unusedHit ? ConstellationPalette.Unused
+                    : color;
+                ring.a = (body.Pinned && !searchHit && !unusedHit && !groupHit ? 0.35f : 0.9f) * Mathf.Max(dim, 0.5f);
+                painter.strokeColor = ring;
+                painter.lineWidth = 1.2f;
+                RoundedRect(painter, Inflate(box, 3f), corner + 3f);
+                painter.Stroke();
+            }
+        }
+
         private void DrawNebula(Painter2D painter, ForceLayout.Body body, MapItem item)
         {
             Vector2 position = ToScreen(body);
@@ -900,6 +1021,22 @@ namespace Constellation.Editor.UI
                 MapItem item = _items[body.Id];
                 Label label = _labels[body.Id];
                 bool highlighted = IsHighlighted(body.Id);
+                if (body.IsBox && IsBoxed(item))
+                {
+                    // The name is written in the box at the size of node labels; zoomed far out, only the box is drawn.
+                    float fontSize = item.IsCenter ? MapModelBuilder.CenterNodeBoxFontSize : MapModelBuilder.NodeBoxFontSize;
+                    bool readable = _zoom >= MinBoxTextZoom && (!IsFocused || highlighted);
+                    label.style.display = readable ? DisplayStyle.Flex : DisplayStyle.None;
+                    if (!readable)
+                        continue;
+                    Rect box = GetScreenBox(body);
+                    label.style.left = box.xMin;
+                    label.style.top = box.yMin;
+                    label.style.width = box.width;
+                    label.style.height = box.height;
+                    label.style.fontSize = fontSize;
+                    continue;
+                }
                 bool visible = item.IsCluster
                     ? GetScreenRadius(item) >= 10f || _hoveredId == item.Id
                     : showAllStars || item.IsCenter || MatchesSearch(item) || (IsFocused && highlighted);
