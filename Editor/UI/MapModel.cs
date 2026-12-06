@@ -97,6 +97,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>A declared dependency (assembly reference) rather than an observed one: drawn dashed.</summary>
         public bool Declared;
+
+        /// <summary>Multi-line text shown when the link is hovered (kinds, ends, where it comes from).</summary>
+        public string Info;
     }
 
     /// <summary>What a <see cref="StarMapView"/> displays, independent of where it comes from.</summary>

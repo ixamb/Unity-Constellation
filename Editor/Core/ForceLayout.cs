@@ -121,6 +121,8 @@ namespace Constellation.Editor.Core
         private readonly List<GroupState> _groups = new();
         private readonly List<int> _rootGroups = new();
         private int[] _innermostGroup = Array.Empty<int>();
+        private float[] _cohesionX = Array.Empty<float>();
+        private float[] _cohesionY = Array.Empty<float>();
         private float[] _springFactors;
         private readonly List<Body> _bodies = new();
         private readonly Dictionary<string, Body> _bodiesById = new(StringComparer.Ordinal);
@@ -326,6 +328,27 @@ namespace Constellation.Editor.Core
                     units.Add((-1, i));
             }
             Arrange(units, 0f, 0f);
+
+            // Centered on the origin, where gravity pulls: otherwise the whole map would slowly slide back to it.
+            float sumX = 0f, sumY = 0f;
+            int free = 0;
+            foreach (Body body in _bodies)
+            {
+                if (body.Pinned)
+                    continue;
+                sumX += body.X;
+                sumY += body.Y;
+                free++;
+            }
+            if (free == 0)
+                return;
+            foreach (Body body in _bodies)
+            {
+                if (body.Pinned)
+                    continue;
+                body.X -= sumX / free;
+                body.Y -= sumY / free;
+            }
         }
 
         /// <summary>Lays units (groups or bodies) out on a golden spiral, each taking the room it needs.</summary>
@@ -396,20 +419,35 @@ namespace Constellation.Editor.Core
             }
 
             // Cohesion: every member is pulled toward the center of each group containing it, gently inside the
-            // expected radius of the group and firmly beyond it.
+            // expected radius of the group and firmly beyond it. These pulls are internal to the group: their sum is
+            // removed so that they reshape the group without moving it (otherwise, being uneven, they would push the
+            // whole map in one direction forever).
             foreach (GroupState group in _groups)
             {
-                foreach (int member in group.Members)
+                float sumX = 0f, sumY = 0f;
+                int count = group.Members.Length;
+                if (_cohesionX.Length < count)
                 {
-                    Body body = _bodies[member];
+                    _cohesionX = new float[count];
+                    _cohesionY = new float[count];
+                }
+                for (int k = 0; k < count; k++)
+                {
+                    Body body = _bodies[group.Members[k]];
                     float dx = group.CenterX - body.X;
                     float dy = group.CenterY - body.Y;
                     float distance = (float)Math.Sqrt(dx * dx + dy * dy);
-                    if (distance < 0.01f)
-                        continue;
                     float force = distance * GroupStrength + Math.Max(distance - group.Radius, 0f) * GroupBoundaryStrength;
-                    _forceX[member] += dx / distance * force;
-                    _forceY[member] += dy / distance * force;
+                    _cohesionX[k] = distance < 0.01f ? 0f : dx / distance * force;
+                    _cohesionY[k] = distance < 0.01f ? 0f : dy / distance * force;
+                    sumX += _cohesionX[k];
+                    sumY += _cohesionY[k];
+                }
+                float meanX = sumX / count, meanY = sumY / count;
+                for (int k = 0; k < count; k++)
+                {
+                    _forceX[group.Members[k]] += _cohesionX[k] - meanX;
+                    _forceY[group.Members[k]] += _cohesionY[k] - meanY;
                 }
             }
 
@@ -472,13 +510,13 @@ namespace Constellation.Editor.Core
             float fy = dy / distance * force;
             _forceX[index] += fx;
             _forceY[index] += fy;
-            if (!body.Pinned)
-                return;
-            // A pinned body (placed by the user) cannot leave: the whole zone moves aside instead.
+            // A pinned body (placed by the user) cannot leave: the whole zone moves aside instead. A free body pushes
+            // the zone back as much as it is pushed (shared by the members), so that the map as a whole stays put.
+            float share = body.Pinned ? 1f : 1f / zone.Members.Length;
             foreach (int member in zone.Members)
             {
-                _forceX[member] -= fx;
-                _forceY[member] -= fy;
+                _forceX[member] -= fx * share;
+                _forceY[member] -= fy * share;
             }
         }
 
@@ -516,16 +554,20 @@ namespace Constellation.Editor.Core
                     float force = overlap * GroupPush;
                     float fx = dx / distance * force;
                     float fy = dy / distance * force;
-                    // Every member gets the same push: both groups move away as a whole, whatever their size.
+                    // Both groups move away as a whole; the smaller one moves more, and the two pushes cancel out so
+                    // that the map as a whole stays put (equal pushes on groups of different sizes would drift it).
+                    float total = first.Members.Length + second.Members.Length;
+                    float firstShare = second.Members.Length / total * 2f;
+                    float secondShare = first.Members.Length / total * 2f;
                     foreach (int member in first.Members)
                     {
-                        _forceX[member] += fx;
-                        _forceY[member] += fy;
+                        _forceX[member] += fx * firstShare;
+                        _forceY[member] += fy * firstShare;
                     }
                     foreach (int member in second.Members)
                     {
-                        _forceX[member] -= fx;
-                        _forceY[member] -= fy;
+                        _forceX[member] -= fx * secondShare;
+                        _forceY[member] -= fy * secondShare;
                     }
                 }
             }

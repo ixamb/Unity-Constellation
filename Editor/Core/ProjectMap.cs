@@ -92,7 +92,13 @@ namespace Constellation.Editor.Core
             public int Count { get; internal set; }
 
             public EdgeKind Kinds { get; internal set; }
+
+            /// <summary>A few of the asset links aggregated into this one (the first ones met), to describe it.</summary>
+            public List<Edge> Samples { get; } = new();
         }
+
+        /// <summary>Asset links kept per aggregated link in <see cref="Link.Samples"/>.</summary>
+        public const int MaxSamples = 5;
 
         private readonly Dictionary<string, Folder> _folders = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Folder> _folderOfNode = new(StringComparer.Ordinal);
@@ -300,6 +306,8 @@ namespace Constellation.Editor.Core
                     links[(from, to)] = link = new Link(from, to);
                 link.Count++;
                 link.Kinds |= edge.Kinds;
+                if (link.Samples.Count < MaxSamples)
+                    link.Samples.Add(edge);
             }
             return links.Values.ToList();
         }

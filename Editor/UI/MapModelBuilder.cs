@@ -44,8 +44,18 @@ namespace Constellation.Editor.UI
                     Info = DescribeNode(node, assemblyOf) + $"\nuses {outgoing} · used by {incoming} (in this view)",
                 });
             }
+            var nodesById = neighborhood.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
+            string NameOf(string id) => nodesById.TryGetValue(id, out Node node) ? node.Name : id;
             foreach (Edge edge in neighborhood.Edges)
-                model.Links.Add(new MapLink { From = edge.SourceId, To = edge.TargetId, Kinds = edge.Kinds });
+            {
+                model.Links.Add(new MapLink
+                {
+                    From = edge.SourceId,
+                    To = edge.TargetId,
+                    Kinds = edge.Kinds,
+                    Info = DescribeLink(NameOf(edge.SourceId), NameOf(edge.TargetId), edge.Kinds, 1, new[] { edge }, NameOf),
+                });
+            }
 
             model.Summary = $"{neighborhood.Center.Name} · {neighborhood.Nodes.Count} assets · {neighborhood.Edges.Count} links"
                 + (neighborhood.Truncated ? " (truncated)" : string.Empty)
@@ -126,8 +136,19 @@ namespace Constellation.Editor.UI
                     Info = DescribeCluster(item, isGroup, grouping),
                 });
             }
+            var labels = model.Items.ToDictionary(i => i.Id, i => i.Node != null ? i.Node.Name : i.Label, StringComparer.Ordinal);
             foreach (ProjectMap.Link link in links)
-                model.Links.Add(new MapLink { From = link.From, To = link.To, Kinds = link.Kinds, Count = link.Count });
+            {
+                model.Links.Add(new MapLink
+                {
+                    From = link.From,
+                    To = link.To,
+                    Kinds = link.Kinds,
+                    Count = link.Count,
+                    Info = DescribeLink(labels[link.From], labels[link.To], link.Kinds, link.Count, link.Samples,
+                        id => map.Graph.TryGetNode(id, out Node node) ? node.Name : id),
+                });
+            }
 
             int declared = 0;
             if (declaredReferences != null)
@@ -140,7 +161,13 @@ namespace Constellation.Editor.UI
                     string toId = ProjectMap.FolderPrefix + to;
                     if (fromId == toId || !visibleIds.Contains(fromId) || !visibleIds.Contains(toId) || observed.Contains((fromId, toId)))
                         continue;
-                    model.Links.Add(new MapLink { From = fromId, To = toId, Declared = true });
+                    model.Links.Add(new MapLink
+                    {
+                        From = fromId,
+                        To = toId,
+                        Declared = true,
+                        Info = $"{from} → {to}\nAssembly reference declared in the assembly definition, used by no script link (dashed)",
+                    });
                     declared++;
                 }
             }
@@ -357,6 +384,60 @@ namespace Constellation.Editor.UI
         }
 
         // ---------- Shared ----------
+
+        /// <summary>Details listed under a hovered link.</summary>
+        public const int MaxLinkDetails = 6;
+
+        /// <summary>
+        /// Text shown when a link is hovered: its two ends, its kinds and where it comes from. For a link aggregating
+        /// several asset links (between clusters), a few of them are listed.
+        /// </summary>
+        /// <param name="samples">The asset links represented (all of them, or the first ones met).</param>
+        /// <param name="nameOf">Name of a node from its id.</param>
+        public static string DescribeLink(string from, string to, EdgeKind kinds, int count, IReadOnlyList<Edge> samples,
+            Func<string, string> nameOf)
+        {
+            string kindNames = string.Join(", ", ConstellationPalette.Split(kinds).Select(ConstellationPalette.GetKindLabel));
+            var text = new System.Text.StringBuilder();
+            text.Append(from).Append(" → ").Append(to).Append('\n');
+            if (count > 1)
+                text.Append(count).Append(" asset links · ");
+            text.Append(kindNames);
+
+            var lines = new List<string>();
+            int total = 0;
+            if (count > 1)
+            {
+                // Between clusters: which assets are linked.
+                foreach (Edge edge in samples)
+                {
+                    string kind = string.Join(", ", ConstellationPalette.Split(edge.Kinds).Select(ConstellationPalette.GetKindLabel));
+                    LinkDetail first = edge.Details.Count > 0 ? edge.Details[0] : null;
+                    lines.Add($"{nameOf(edge.SourceId)} → {nameOf(edge.TargetId)} ({kind})" + (first != null ? $": {first}" : string.Empty));
+                }
+                total = count;
+            }
+            else if (samples.Count > 0)
+            {
+                // One asset link: where, inside the source, it comes from.
+                Edge edge = samples[0];
+                foreach (LinkDetail detail in edge.Details)
+                {
+                    if (lines.Count < MaxLinkDetails)
+                        lines.Add(kinds == detail.Kind || ConstellationPalette.Split(kinds).Count() == 1
+                            ? detail.ToString()
+                            : $"{ConstellationPalette.GetKindLabel(detail.Kind)}: {detail}");
+                }
+                total = edge.Details.Count + edge.DroppedDetails;
+            }
+
+            foreach (string line in lines.Take(MaxLinkDetails))
+                text.Append("\n• ").Append(line);
+            int more = total - Math.Min(lines.Count, MaxLinkDetails);
+            if (more > 0)
+                text.Append("\n… ").Append(more).Append(" more");
+            return text.ToString();
+        }
 
         /// <summary>
         /// Starting temperature: a layout whose positions are mostly known (restored, or expanding one cluster)

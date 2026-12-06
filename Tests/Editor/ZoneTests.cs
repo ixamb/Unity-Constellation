@@ -248,6 +248,53 @@ namespace Constellation.Tests
             CollectionAssert.IsEmpty(overlaps);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Groups_DoNotDriftWhileANodeIsHeld(bool pinned)
+        {
+            // Zones of very different sizes, nested, with links across: their forces must cancel out, or the whole
+            // map slides away while the user holds a node (the simulation then stays warm).
+            var random = new Random(3);
+            var ids = new List<string>();
+            var groups = new List<LayoutGroup>();
+            int[] sizes = { 40, 5, 18, 2, 60, 9 };
+            for (int g = 0; g < sizes.Length; g++)
+            {
+                var members = Enumerable.Range(0, sizes[g]).Select(i => $"g{g}/n{i}").ToList();
+                var nested = members.Take(members.Count / 3).ToList();
+                if (nested.Count > 0)
+                    groups.Add(new LayoutGroup($"g{g}/sub", $"g{g}", nested));
+                groups.Add(new LayoutGroup($"g{g}", null, members));
+                ids.AddRange(members);
+            }
+            var links = Enumerable.Range(0, ids.Count).Select(i => (ids[i], ids[random.Next(ids.Count)])).ToList();
+            var layout = new ForceLayout(ids, links, size: _ => 6f);
+            layout.SetGroups(groups);
+            layout.ArrangeByGroups();
+            while (!layout.IsStill)
+                layout.Step();
+
+            ForceLayout.Body held = layout.Get("g4/n7");
+            held.Pinned = pinned;
+            var others = layout.Bodies.Where(b => b != held).ToList();
+            (float x, float y) before = (others.Average(b => b.X), others.Average(b => b.Y));
+            layout.AlphaTarget = 0.12f; // as while dragging
+            layout.Reheat(0.12f);
+            for (int i = 0; i < 900; i++) // 15 s at 60 frames per second
+                layout.Step();
+            (float x, float y) after = (others.Average(b => b.X), others.Average(b => b.Y));
+
+            Assert.Less(Distance(before, after), 40f, "the rest of the map slid away");
+        }
+
+        [Test]
+        public void Arrange_IsCenteredOnTheOrigin()
+        {
+            ForceLayout layout = BuildGroupedLayout(7, 9, out _, arrange: true);
+            Assert.Less(Math.Abs(layout.Bodies.Average(b => b.X)), 0.5f);
+            Assert.Less(Math.Abs(layout.Bodies.Average(b => b.Y)), 0.5f);
+        }
+
         [Test]
         public void Groups_StillCoolDown()
         {

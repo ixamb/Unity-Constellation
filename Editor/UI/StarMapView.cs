@@ -34,6 +34,7 @@ namespace Constellation.Editor.UI
         private readonly Dictionary<string, Label> _zoneLabels = new(StringComparer.Ordinal);
         private readonly Dictionary<string, List<(float x, float y)>> _zoneOutlines = new(StringComparer.Ordinal);
         private string _hoveredZoneId;
+        private MapLink _hoveredLink;
 
         private MapModel _model;
         private ForceLayout _simulation;
@@ -72,7 +73,7 @@ namespace Constellation.Editor.UI
             RegisterCallback<PointerDownEvent>(OnPointerDown);
             RegisterCallback<PointerMoveEvent>(OnPointerMove);
             RegisterCallback<PointerUpEvent>(OnPointerUp);
-            RegisterCallback<PointerLeaveEvent>(_ => SetHovered(null, null));
+            RegisterCallback<PointerLeaveEvent>(_ => SetHovered(null, null, null));
             RegisterCallback<WheelEvent>(OnWheel);
             RegisterCallback<KeyDownEvent>(OnKeyDown);
             RegisterCallback<GeometryChangedEvent>(_ =>
@@ -127,6 +128,7 @@ namespace Constellation.Editor.UI
             _zoneLabels.Clear();
             _zoneOutlines.Clear();
             _hoveredId = _draggedId = _hoveredZoneId = null;
+            _hoveredLink = null;
 
             if (_model != null)
             {
@@ -254,6 +256,52 @@ namespace Constellation.Editor.UI
             return bestStar ?? bestCluster;
         }
 
+        /// <summary>The link under a point (within a few pixels of its line), or null.</summary>
+        private MapLink HitTestLink(Vector2 screen)
+        {
+            if (_model == null || _simulation == null)
+                return null;
+            MapLink best = null;
+            float bestDistance = float.MaxValue;
+            foreach (MapLink link in _model.Links)
+            {
+                if (!TryGetLinkSegment(link, out Vector2 start, out Vector2 tip))
+                    continue;
+                Vector2 segment = tip - start;
+                float t = Mathf.Clamp01(Vector2.Dot(screen - start, segment) / segment.sqrMagnitude);
+                float distance = Vector2.Distance(screen, start + segment * t);
+                float reach = 4f + Mathf.Clamp(1f + Mathf.Log(link.Count, 2f) * 0.7f, 1f, 6f)
+                              + ConstellationPalette.Split(link.Kinds & _model.VisibleKinds).Count() * 1.5f;
+                if (distance <= reach && distance < bestDistance)
+                {
+                    best = link;
+                    bestDistance = distance;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>Visible part of a link on screen: from the edge of its source to the edge of its target.</summary>
+        private bool TryGetLinkSegment(MapLink link, out Vector2 start, out Vector2 tip)
+        {
+            start = tip = default;
+            ForceLayout.Body from = _simulation.Get(link.From);
+            ForceLayout.Body to = _simulation.Get(link.To);
+            if (from == null || to == null)
+                return false;
+            Vector2 a = ToScreen(from);
+            Vector2 b = ToScreen(to);
+            float length = Vector2.Distance(a, b);
+            float startOffset = GetScreenRadius(_items[link.From]);
+            float endOffset = GetScreenRadius(_items[link.To]) + 2f;
+            if (length <= startOffset + endOffset + 2f)
+                return false;
+            Vector2 direction = (b - a) / length;
+            start = a + direction * startOffset;
+            tip = b - direction * endOffset;
+            return true;
+        }
+
         /// <summary>The innermost zone under a point, or null.</summary>
         private MapZone HitTestZone(Vector2 screen)
         {
@@ -341,7 +389,8 @@ namespace Constellation.Editor.UI
             else
             {
                 string hit = HitTest(position);
-                SetHovered(hit, hit == null ? HitTestZone(position)?.Id : null);
+                MapLink link = hit == null ? HitTestLink(position) : null;
+                SetHovered(hit, hit == null && link == null ? HitTestZone(position)?.Id : null, link);
             }
         }
 
@@ -377,12 +426,13 @@ namespace Constellation.Editor.UI
             }
         }
 
-        private void SetHovered(string id, string zoneId)
+        private void SetHovered(string id, string zoneId, MapLink link)
         {
-            if (id == _hoveredId && zoneId == _hoveredZoneId)
+            if (id == _hoveredId && zoneId == _hoveredZoneId && link == _hoveredLink)
                 return;
             _hoveredId = id;
             _hoveredZoneId = zoneId;
+            _hoveredLink = link;
             UpdateInfo();
             Redraw();
         }
@@ -419,7 +469,11 @@ namespace Constellation.Editor.UI
 
         // ---------- Drawing ----------
 
+        /// <summary>An item or a link is hovered: the rest of the map is dimmed.</summary>
+        private bool IsFocused => _hoveredId != null || _hoveredLink != null;
+
         private bool IsHighlighted(string id) =>
+            _hoveredLink != null ? id == _hoveredLink.From || id == _hoveredLink.To :
             _hoveredId == null || id == _hoveredId || (_neighbors.TryGetValue(_hoveredId, out var set) && set.Contains(id))
             || IsInHoveredGroup(id);
 
@@ -460,7 +514,12 @@ namespace Constellation.Editor.UI
             }
 
             foreach (MapLink link in _model.Links)
-                DrawLink(painter, link);
+            {
+                if (link != _hoveredLink)
+                    DrawLink(painter, link);
+            }
+            if (_hoveredLink != null)
+                DrawLink(painter, _hoveredLink); // on top of the others
 
             foreach (ForceLayout.Body body in _simulation.Bodies.OrderBy(b => IsHighlighted(b.Id)))
             {
@@ -504,6 +563,8 @@ namespace Constellation.Editor.UI
         {
             if (_hoveredZoneId != null)
                 return zone.Id == _hoveredZoneId;
+            if (_hoveredLink != null)
+                return zone.MemberIds.Contains(_hoveredLink.From) || zone.MemberIds.Contains(_hoveredLink.To);
             return _hoveredId == null || zone.MemberIds.Contains(_hoveredId);
         }
 
@@ -558,9 +619,11 @@ namespace Constellation.Editor.UI
             if (length <= startOffset + endOffset + 2f)
                 return;
 
-            bool touchesHover = _hoveredId != null && (link.From == _hoveredId || link.To == _hoveredId);
-            float lineAlpha = _hoveredId == null ? 0.45f : touchesHover ? 0.95f : 0.06f;
-            float arrowAlpha = _hoveredId == null ? 0.85f : touchesHover ? 1f : 0.08f;
+            bool touchesHover = _hoveredLink != null
+                ? link == _hoveredLink
+                : _hoveredId != null && (link.From == _hoveredId || link.To == _hoveredId);
+            float lineAlpha = !IsFocused ? 0.45f : touchesHover ? 0.95f : 0.06f;
+            float arrowAlpha = !IsFocused ? 0.85f : touchesHover ? 1f : 0.08f;
 
             // One strand per kind of link, side by side, each in the color of its kind.
             var strands = new List<Color>();
@@ -580,7 +643,7 @@ namespace Constellation.Editor.UI
                 ? 1f
                 : Mathf.Clamp(1f + Mathf.Log(link.Count, 2f) * 0.7f, 1f, 6f);
             if (touchesHover)
-                width *= 1.4f;
+                width *= link == _hoveredLink ? 1.8f : 1.4f;
             float strandWidth = strands.Count > 1 ? Mathf.Max(1.2f, width * 0.75f) : width;
             float spacing = strandWidth + 1.2f;
             float band = (strands.Count - 1) * spacing; // total width of the strands
@@ -785,8 +848,10 @@ namespace Constellation.Editor.UI
                 bool highlighted = IsHighlighted(body.Id);
                 bool visible = item.IsCluster
                     ? GetScreenRadius(item) >= 10f || _hoveredId == item.Id
-                    : showAllStars || item.IsCenter || MatchesSearch(item) || (_hoveredId != null && highlighted);
-                if (_hoveredId != null && !highlighted)
+                    : showAllStars || item.IsCenter || MatchesSearch(item) || (IsFocused && highlighted);
+                if (item.IsCluster && _hoveredLink != null && highlighted)
+                    visible = true;
+                if (IsFocused && !highlighted)
                     visible = false;
 
                 label.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
@@ -819,7 +884,7 @@ namespace Constellation.Editor.UI
             MapZone zone = _hoveredZoneId != null ? _model.Zones.FirstOrDefault(z => z.Id == _hoveredZoneId) : null;
             _infoLabel.text = _hoveredId != null && _items.TryGetValue(_hoveredId, out MapItem item) && item.Info != null
                 ? item.Info
-                : zone?.Info ?? _model.Summary;
+                : _hoveredLink?.Info ?? zone?.Info ?? _model.Summary;
         }
 
         private void BuildLegend()
