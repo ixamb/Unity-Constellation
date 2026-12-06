@@ -33,6 +33,7 @@ namespace Constellation.Editor.Index
         private static IndexSnapshot _snapshot;
         private static bool _loadAttempted;
         private static List<UnusedAsset> _unusedAssets;
+        private static BuildAnalysis _buildAnalysis;
         private static readonly HashSet<string> PendingChanged = new(StringComparer.Ordinal);
         private static readonly HashSet<string> PendingDeleted = new(StringComparer.Ordinal);
         private static bool _settingsChanged;
@@ -194,6 +195,61 @@ namespace Constellation.Editor.Index
             return _unusedAssets ??= UsageAnalysis.FindUnused(graph, node => UsageAnalysis.IsDefaultRoot(node, addressables));
         }
 
+        /// <summary>
+        /// Settings files whose references are part of a player build (render pipelines, always included shaders,
+        /// preloaded assets, icons…); the others only matter to the editor.
+        /// </summary>
+        private static readonly string[] BuildSettingsFiles =
+        {
+            "ProjectSettings/GraphicsSettings.asset", "ProjectSettings/QualitySettings.asset", "ProjectSettings/ProjectSettings.asset",
+            "ProjectSettings/AudioManager.asset", "ProjectSettings/DynamicsManager.asset", "ProjectSettings/Physics2DSettings.asset",
+        };
+
+        /// <summary>
+        /// What a player build would include (computed on demand, then cached until the index or the scene list
+        /// changes). Read-only: it reads the build settings and the AssetBundle names.
+        /// </summary>
+        public static BuildAnalysis GetBuildAnalysis(Func<Node, bool?> scriptIsRuntime)
+        {
+            DependencyGraph graph = Graph;
+            if (graph == null)
+                return null;
+            if (_buildAnalysis != null)
+                return _buildAnalysis;
+
+            var roots = new List<(string id, string reason)>();
+            foreach (EditorBuildSettingsScene scene in EditorBuildSettings.scenes)
+            {
+                if (scene.enabled)
+                    roots.Add((scene.guid.ToString(), "scene in build"));
+            }
+            foreach (string guid in AddressableGuids)
+                roots.Add((guid, "Addressables"));
+            foreach (string bundle in AssetDatabase.GetAllAssetBundleNames())
+            {
+                foreach (string path in AssetDatabase.GetAssetPathsFromAssetBundle(bundle))
+                    roots.Add((AssetDatabase.AssetPathToGUID(path), $"AssetBundle \"{bundle}\""));
+            }
+            foreach (Node node in graph.Nodes)
+            {
+                string path = "/" + node.Path;
+                if (node.Kind != NodeKind.Settings && path.Contains("/Resources/") && !path.Contains("/Editor/"))
+                    roots.Add((node.Id, "Resources folder"));
+                else if (node.Kind == NodeKind.Settings && Array.IndexOf(BuildSettingsFiles, node.Path) >= 0)
+                    roots.Add((node.Id, "project settings"));
+            }
+            return _buildAnalysis = new BuildAnalysis(graph, roots, scriptIsRuntime);
+        }
+
+        [InitializeOnLoadMethod]
+        private static void WatchBuildScenes() => EditorBuildSettings.sceneListChanged += () =>
+        {
+            if (_buildAnalysis == null)
+                return;
+            _buildAnalysis = null;
+            Changed?.Invoke();
+        };
+
         // ---------- Cache ----------
 
         private static void EnsureLoaded()
@@ -234,6 +290,7 @@ namespace Constellation.Editor.Index
 
             Revision++;
             _unusedAssets = null;
+            _buildAnalysis = null;
             LoadDuration = stopwatch.Elapsed;
 
             // Applied later: the caller is in the middle of reading the graph.
@@ -521,6 +578,7 @@ namespace Constellation.Editor.Index
         private static void OnGraphChanged()
         {
             _unusedAssets = null;
+            _buildAnalysis = null;
             Revision++;
             Changed?.Invoke();
         }

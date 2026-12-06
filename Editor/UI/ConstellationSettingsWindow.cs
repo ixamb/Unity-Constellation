@@ -5,13 +5,16 @@ using UnityEngine.UIElements;
 
 namespace Constellation.Editor.UI
 {
-    /// <summary>Settings of Constellation, opened from the gear of its window; the plugin version closes the list.</summary>
+    /// <summary>
+    /// Settings of Constellation, opened from the gear of its window: one section per category; the plugin version
+    /// always closes the list.
+    /// </summary>
     public sealed class ConstellationSettingsWindow : EditorWindow
     {
         public static void Open()
         {
             var window = GetWindow<ConstellationSettingsWindow>(utility: true, title: "Constellation Settings");
-            window.minSize = new Vector2(320f, 140f);
+            window.minSize = new Vector2(340f, 200f);
             window.Show();
         }
 
@@ -22,10 +25,11 @@ namespace Constellation.Editor.UI
                 rootVisualElement.styleSheets.Add(styleSheet);
             rootVisualElement.AddToClassList("cst-settings");
 
-            Label displayHeader = new("Display");
-            displayHeader.AddToClassList("cst-settings-header");
-            rootVisualElement.Add(displayHeader);
+            ScrollView sections = new(ScrollViewMode.Vertical) { style = { flexGrow = 1 } };
+            rootVisualElement.Add(sections);
 
+            // ---------- Constellation & project map ----------
+            VisualElement map = AddSection(sections, "Constellation & project map");
             EnumField nodeStyle = new("Node style", ConstellationSettings.NodeStyle)
             {
                 tooltip = "Circles: a star per asset, its name beside it.\n"
@@ -33,18 +37,40 @@ namespace Constellation.Editor.UI
                           + "Collapsed folders stay round (their size tells how many assets they hold).",
             };
             nodeStyle.RegisterValueChangedCallback(evt => ConstellationSettings.NodeStyle = (NodeStyle)evt.newValue);
-            rootVisualElement.Add(nodeStyle);
+            map.Add(nodeStyle);
 
-            // Kept in sync when the setting changes elsewhere (another project window, a script).
-            void OnChanged() => nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
+            // ---------- Links list ----------
+            VisualElement links = AddSection(sections, "Links list");
+            Toggle details = new("Show link details")
+            {
+                value = ConstellationSettings.ShowLinkDetails,
+                tooltip = "Under each link, show where the reference is inside the source asset: object, component "
+                          + "and field (\"Player/Body › Health (script)\", \"Player › Hud.target\"), overrides marked.",
+            };
+            details.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkDetails = evt.newValue);
+            links.Add(details);
+
+            // Kept in sync when a setting changes elsewhere (another window, a script).
+            void OnChanged()
+            {
+                nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
+                details.SetValueWithoutNotify(ConstellationSettings.ShowLinkDetails);
+            }
             ConstellationSettings.Changed += OnChanged;
             rootVisualElement.RegisterCallback<DetachFromPanelEvent>(_ => ConstellationSettings.Changed -= OnChanged);
 
-            rootVisualElement.Add(new VisualElement { style = { flexGrow = 1 } });
-
+            // ---------- About: always last ----------
             Label version = new($"Constellation {ConstellationSettings.PluginVersion}");
             version.AddToClassList("cst-settings-version");
             rootVisualElement.Add(version);
+        }
+
+        private static VisualElement AddSection(VisualElement parent, string title)
+        {
+            Foldout section = new() { text = title, value = true };
+            section.AddToClassList("cst-settings-section");
+            parent.Add(section);
+            return section;
         }
     }
 }

@@ -48,6 +48,8 @@ namespace Constellation.Editor.UI
             public int mapGrouping;
             public bool showAssemblyReferences = true;
             public bool showZones = true;
+            public bool showBuildStatus = true;
+            /// <summary>Former place of "show link details" (now in <see cref="ConstellationSettings"/>): read once, to carry it over.</summary>
             public bool showDetails = true;
             public bool followSelection;
             public bool includePackages;
@@ -66,7 +68,6 @@ namespace Constellation.Editor.UI
 
         /// <summary>Leave "Plugins" / "Plugin" folders out of the scan.</summary>
         [SerializeField] private bool excludePlugins;
-        [SerializeField] private bool showDetails = true;
         [SerializeField] private View view;
         [SerializeField] private int graphDepth = 2;
         [SerializeField] private NeighborhoodDirection graphDirection;
@@ -83,6 +84,9 @@ namespace Constellation.Editor.UI
         /// <summary>Outline the open groups of the project map (folders, assemblies, namespaces) as zones.</summary>
         [SerializeField] private bool showZones = true;
 
+        /// <summary>Constellation: mark the assets a player build does not include.</summary>
+        [SerializeField] private bool showBuildStatus = true;
+
         /// <summary>The node style just changed: the shown map is shaken up so that nodes make room for their new shape.</summary>
         private bool _restyleRequested;
 
@@ -93,6 +97,9 @@ namespace Constellation.Editor.UI
         private StarMapView _graphView;
         private VisualElement _constellationControls;
         private VisualElement _mapControls;
+
+        /// <summary>Project map buttons drawn over the map (top right).</summary>
+        private VisualElement _mapActions;
         private Toggle _zonesToggle;
 
         /// <summary>Zones were just turned on: the shown map is rearranged zone by zone.</summary>
@@ -115,6 +122,7 @@ namespace Constellation.Editor.UI
         private string _shownLayoutKey;
         private bool _resetLayoutRequested;
         private ObjectField _targetField;
+        private Toggle _followToggle;
         private ToolbarButton _scanButton;
         private ToolbarButton _updateButton;
         private HelpBox _staleBox;
@@ -202,6 +210,7 @@ namespace Constellation.Editor.UI
             LoadPreferences();
             ConstellationIndex.Changed += Refresh;
             ConstellationSettings.Changed += OnSettingsChanged;
+            _shownNodeStyle = ConstellationSettings.NodeStyle;
         }
 
         private void OnDisable()
@@ -271,7 +280,13 @@ namespace Constellation.Editor.UI
             });
             toolbar.Add(_targetField);
 
-            Toggle followToggle = new() { text = "Follow selection", value = followSelection };
+            Toggle followToggle = new()
+            {
+                text = "Follow selection",
+                value = followSelection,
+                tooltip = "Recenter on the asset selected in the Project window (folders are ignored).",
+            };
+            _followToggle = followToggle;
             followToggle.AddToClassList("cst-toolbar-checkbox");
             followToggle.RegisterValueChangedCallback(evt =>
             {
@@ -327,14 +342,6 @@ namespace Constellation.Editor.UI
             toolbar.Add(packagesToggle);
             toolbar.Add(pluginsToggle);
 
-            Toggle detailsToggle = new() { text = "Details", value = showDetails };
-            detailsToggle.AddToClassList("cst-toolbar-checkbox");
-            detailsToggle.RegisterValueChangedCallback(evt =>
-            {
-                showDetails = evt.newValue;
-                Refresh();
-            });
-            toolbar.Add(detailsToggle);
 
             toolbar.Add(CreateExportMenu());
 
@@ -364,6 +371,8 @@ namespace Constellation.Editor.UI
             _graphView.ZoneContextMenuRequested += FillZoneContextMenu;
             _graphView.SetSearch(graphSearch);
             rootVisualElement.Add(_graphView);
+            _graphView.Actions.Add(CreateMapActions());
+            _graphView.Actions.Add(CreateFrameButton());
 
             _content = new ScrollView(ScrollViewMode.Vertical);
             _content.AddToClassList("cst-content");
@@ -400,7 +409,9 @@ namespace Constellation.Editor.UI
             mapGrouping = (MapGrouping)preferences.mapGrouping;
             showAssemblyReferences = preferences.showAssemblyReferences;
             showZones = preferences.showZones;
-            showDetails = preferences.showDetails;
+            showBuildStatus = preferences.showBuildStatus;
+            if (!ConstellationSettings.HasShowLinkDetails && !preferences.showDetails)
+                ConstellationSettings.ShowLinkDetails = false; // chosen before the settings window existed
             followSelection = preferences.followSelection;
             includePackages = preferences.includePackages;
             excludePlugins = preferences.excludePlugins;
@@ -423,7 +434,8 @@ namespace Constellation.Editor.UI
                 mapGrouping = (int)mapGrouping,
                 showAssemblyReferences = showAssemblyReferences,
                 showZones = showZones,
-                showDetails = showDetails,
+                showBuildStatus = showBuildStatus,
+                showDetails = ConstellationSettings.ShowLinkDetails,
                 followSelection = followSelection,
                 includePackages = includePackages,
                 excludePlugins = excludePlugins,
@@ -446,9 +458,11 @@ namespace Constellation.Editor.UI
             _viewMenu.text = view == View.Links ? "Links" : view == View.Constellation ? "Constellation"
                 : view == View.Map ? "Project map" : "Unused assets";
             _targetField.style.display = view == View.Links || view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
+            _followToggle.style.display = _targetField.style.display; // only the views centered on an asset follow it
             _graphToolbar.style.display = view == View.Constellation || view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
             _constellationControls.style.display = view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
             _mapControls.style.display = view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
+            _mapActions.style.display = _mapControls.style.display;
             _groupingMenu.text = mapGrouping == MapGrouping.Assemblies ? "By assembly"
                 : mapGrouping == MapGrouping.Namespaces ? "By namespace" : "By folder";
             _zonesToggle.SetValueWithoutNotify(showZones);
@@ -501,8 +515,11 @@ namespace Constellation.Editor.UI
                 bool sameCenter = key == _shownLayoutKey && !_resetLayoutRequested;
                 SaveShownLayout();
                 var saved = _resetLayoutRequested ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
+                ScriptAssemblies assemblies = GetScriptAssemblies();
+                BuildAnalysis build = ConstellationIndex.GetBuildAnalysis(assemblies.IsRuntime);
                 (MapModel model, ForceLayout layout) = MapModelBuilder.FromNeighborhood(BuildNeighborhood(graph, target), saved,
-                    GetScriptAssemblies().GetAssembly, ConstellationSettings.NodeStyle);
+                    assemblies.GetAssembly, ConstellationSettings.NodeStyle, build != null ? build.GetStatus : null);
+                model.ShowBuildStatus = showBuildStatus;
                 ApplyRestyle(layout);
                 model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
                 _graphView.SetModel(model, layout, keepCamera: sameCenter);
@@ -586,10 +603,18 @@ namespace Constellation.Editor.UI
             return button;
         }
 
-        /// <summary>A setting changed (settings window): the shown map is redrawn, nodes make room for their new shape.</summary>
+        /// <summary>Node style the shown map was built with: a new style shakes the layout up.</summary>
+        /// (Not read in a field initializer: Unity forbids EditorPrefs in a ScriptableObject constructor.)
+        private NodeStyle? _shownNodeStyle;
+
+        /// <summary>A setting changed (settings window): the view is rebuilt; with a new node style, nodes make room for their shape.</summary>
         private void OnSettingsChanged()
         {
-            _restyleRequested = true;
+            if (_shownNodeStyle != null && ConstellationSettings.NodeStyle != _shownNodeStyle)
+            {
+                _shownNodeStyle = ConstellationSettings.NodeStyle;
+                _restyleRequested = true;
+            }
             Refresh();
         }
 
@@ -630,6 +655,87 @@ namespace Constellation.Editor.UI
             _content.style.display = show ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
+        /// <summary>Project map buttons, in the top right corner of the map.</summary>
+        private VisualElement CreateMapActions()
+        {
+            _mapActions = new VisualElement();
+            _mapActions.AddToClassList("cst-graph-actions-group");
+
+            _zonesToggle = new Toggle
+            {
+                text = "Zones",
+                value = showZones,
+                tooltip = "Outline each open folder, assembly or namespace and keep its content together.",
+            };
+            _zonesToggle.AddToClassList("cst-graph-action-toggle");
+            _zonesToggle.RegisterValueChangedCallback(evt => SetShowZones(evt.newValue));
+            _mapActions.Add(_zonesToggle);
+
+            Toggle unusedToggle = new()
+            {
+                text = "Highlight unused",
+                value = highlightUnused,
+                tooltip = "Mark the assets that no project root reaches (red ring; red arc on clusters for their share).",
+            };
+            unusedToggle.AddToClassList("cst-graph-action-toggle");
+            unusedToggle.RegisterValueChangedCallback(evt =>
+            {
+                highlightUnused = evt.newValue;
+                Refresh();
+            });
+            _mapActions.Add(unusedToggle);
+
+            Button expand = new(ExpandOneLevel) { text = "Expand one level", tooltip = "Open every visible cluster one level deeper." };
+            expand.AddToClassList("cst-graph-action");
+            _mapActions.Add(expand);
+            Button collapse = new(() => SetExpanded(new List<string>())) { text = "Collapse all", tooltip = "Close every open folder or group." };
+            collapse.AddToClassList("cst-graph-action");
+            _mapActions.Add(collapse);
+            return _mapActions;
+        }
+
+        /// <summary>Frame button (both views), next to the map buttons: corner brackets around a dot.</summary>
+        private VisualElement CreateFrameButton()
+        {
+            VisualElement group = new();
+            group.AddToClassList("cst-graph-actions-group");
+            Button frame = new(() => _graphView.Frame()) { tooltip = "Frame everything (F)" };
+            frame.AddToClassList("cst-graph-action");
+            frame.AddToClassList("cst-graph-action--icon");
+
+            VisualElement icon = new() { pickingMode = PickingMode.Ignore };
+            icon.AddToClassList("cst-graph-action-icon");
+            icon.generateVisualContent += context =>
+            {
+                Rect rect = icon.contentRect;
+                float size = Mathf.Min(rect.width, rect.height);
+                if (size <= 0f)
+                    return;
+                Vector2 origin = rect.center - new Vector2(size, size) * 0.5f;
+                Vector2 P(float x, float y) => origin + new Vector2(x, y) * size;
+                Painter2D painter = context.painter2D;
+                painter.strokeColor = new Color(0.88f, 0.9f, 0.96f, 0.95f);
+                painter.fillColor = painter.strokeColor;
+                painter.lineWidth = 1.3f;
+                painter.lineCap = LineCap.Round;
+                painter.lineJoin = LineJoin.Round;
+                foreach ((float x, float y, float dx, float dy) in new[] { (0.08f, 0.08f, 1f, 1f), (0.92f, 0.08f, -1f, 1f), (0.92f, 0.92f, -1f, -1f), (0.08f, 0.92f, 1f, -1f) })
+                {
+                    painter.BeginPath();
+                    painter.MoveTo(P(x, y + dy * 0.3f));
+                    painter.LineTo(P(x, y));
+                    painter.LineTo(P(x + dx * 0.3f, y));
+                    painter.Stroke();
+                }
+                painter.BeginPath();
+                painter.Arc(P(0.5f, 0.5f), size * 0.13f, Angle.Degrees(0f), Angle.Degrees(360f));
+                painter.Fill();
+            };
+            frame.Add(icon);
+            group.Add(frame);
+            return group;
+        }
+
         private Toolbar CreateGraphToolbar()
         {
             Toolbar toolbar = new();
@@ -655,6 +761,21 @@ namespace Constellation.Editor.UI
             AddDirection("Referenced by only", NeighborhoodDirection.Dependents);
             _constellationControls.Add(_directionMenu);
 
+            Toggle buildToggle = new("In build")
+            {
+                value = showBuildStatus,
+                tooltip = "Outline with dashes the assets that a player build does not include: not reached from the "
+                          + "scenes in build, Resources folders, Addressables, AssetBundles or project settings "
+                          + "(editor-only scripts too). Hover an asset to see why it is, or is not, in the build.",
+            };
+            buildToggle.AddToClassList("cst-toolbar-checkbox");
+            buildToggle.RegisterValueChangedCallback(evt =>
+            {
+                showBuildStatus = evt.newValue;
+                Refresh();
+            });
+            _constellationControls.Add(buildToggle);
+
             _mapControls = new VisualElement { style = { flexDirection = FlexDirection.Row } };
             toolbar.Add(_mapControls);
             _groupingMenu = new ToolbarMenu();
@@ -665,14 +786,6 @@ namespace Constellation.Editor.UI
             _groupingMenu.menu.AppendAction("Group by namespaces (scripts)", _ => SetMapGrouping(MapGrouping.Namespaces),
                 _ => mapGrouping == MapGrouping.Namespaces ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _mapControls.Add(_groupingMenu);
-            _zonesToggle = new Toggle("Zones")
-            {
-                value = showZones,
-                tooltip = "Outline each open folder, assembly or namespace and keep its content together.",
-            };
-            _zonesToggle.AddToClassList("cst-toolbar-checkbox");
-            _zonesToggle.RegisterValueChangedCallback(evt => SetShowZones(evt.newValue));
-            _mapControls.Add(_zonesToggle);
             _assemblyReferencesToggle = new ToolbarToggle
             {
                 text = "Unused references",
@@ -685,15 +798,7 @@ namespace Constellation.Editor.UI
                 Refresh();
             });
             _mapControls.Add(_assemblyReferencesToggle);
-            ToolbarToggle unusedToggle = new() { text = "Highlight unused", value = highlightUnused };
-            unusedToggle.RegisterValueChangedCallback(evt =>
-            {
-                highlightUnused = evt.newValue;
-                Refresh();
-            });
-            _mapControls.Add(unusedToggle);
-            _mapControls.Add(new ToolbarButton(ExpandOneLevel) { text = "Expand one level" });
-            _mapControls.Add(new ToolbarButton(() => SetExpanded(new List<string>())) { text = "Collapse all" });
+
 
             ToolbarMenu linksMenu = new() { text = "Links" };
             linksMenu.menu.AppendAction("Select all", _ => { visibleLinks = LinkGroup.All; Refresh(); },
@@ -735,7 +840,6 @@ namespace Constellation.Editor.UI
             });
             toolbar.Add(searchField);
 
-            toolbar.Add(new ToolbarButton(() => _graphView.Frame()) { text = "Frame" });
             return toolbar;
         }
 
@@ -951,7 +1055,6 @@ namespace Constellation.Editor.UI
                 }
                 menu.AppendAction("Center here", _ => FocusOn(item.Node.Id, scanIfNeeded: false));
                 menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
-                menu.AppendAction("Ping", _ => Ping(item.Node));
                 return;
             }
 
@@ -969,7 +1072,6 @@ namespace Constellation.Editor.UI
             {
                 menu.AppendAction("Show constellation", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Constellation));
                 menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
-                menu.AppendAction("Ping", _ => Ping(item.Node));
             }
             else
             {
@@ -1220,7 +1322,7 @@ namespace Constellation.Editor.UI
             if (!node.InScope && node.Kind != NodeKind.Missing)
                 row.Add(CreateTag("out of scope", null));
 
-            if (showDetails && edge != null && edge.Details.Count > 0)
+            if (ConstellationSettings.ShowLinkDetails && edge != null && edge.Details.Count > 0)
                 entry.Add(CreateDetails(edge));
 
             if (expandable)

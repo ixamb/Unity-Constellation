@@ -24,9 +24,14 @@ namespace Constellation.Editor.Index
         /// <summary>Declared references between project assemblies (from references to).</summary>
         public IReadOnlyList<(string from, string to)> References => _references;
 
+        /// <summary>Assemblies compiled into a player (the others are editor only).</summary>
+        private readonly HashSet<string> _playerAssemblies = new(StringComparer.Ordinal);
+
         public static ScriptAssemblies Build()
         {
             ScriptAssemblies result = new();
+            foreach (Assembly assembly in CompilationPipeline.GetAssemblies(AssembliesType.Player))
+                result._playerAssemblies.Add(assembly.name);
             foreach (Assembly assembly in CompilationPipeline.GetAssemblies(AssembliesType.Editor))
             {
                 foreach (string source in assembly.sourceFiles)
@@ -66,6 +71,15 @@ namespace Constellation.Editor.Index
                     folder = folder.Substring(root.Length + 1);
             }
             return assembly + "/" + folder;
+        }
+
+        /// <summary>True when the script is compiled into a player, false when editor only, null when not a known script.</summary>
+        public bool? IsRuntime(Node node)
+        {
+            string assembly = GetAssembly(node);
+            if (assembly == null || assembly == NoAssembly)
+                return null;
+            return _playerAssemblies.Contains(assembly);
         }
 
         /// <summary>The .asmdef file of an assembly, or null for the predefined assemblies.</summary>

@@ -89,6 +89,18 @@ namespace Constellation.Editor.UI
         /// <summary>Drawn paler (assets outside the scanned scope).</summary>
         public bool Faded;
 
+        /// <summary>Constellation: distance from the center (0 for the center); -1 on the project map.</summary>
+        public int Depth = -1;
+
+        /// <summary>Constellation: side the item was reached from (dependencies or dependents); null for the center.</summary>
+        public LinkDirection? Side;
+
+        /// <summary>Constellation: links of the asset the view does not show (recentering on it shows them).</summary>
+        public int HiddenLinks;
+
+        /// <summary>Whether the asset ends up in a player build (unknown when not computed).</summary>
+        public BuildStatus Build;
+
         /// <summary>Multi-line text shown when the item is hovered.</summary>
         public string Info;
 
@@ -133,8 +145,48 @@ namespace Constellation.Editor.UI
         /// <summary>Whether to draw unused markers.</summary>
         public bool HighlightUnused;
 
+        /// <summary>Mark the assets a player build does not include (dashed outline).</summary>
+        public bool ShowBuildStatus;
+
         /// <summary>How assets (not clusters) are drawn; with boxes, the layout gives each box its room.</summary>
         public NodeStyle NodeStyle;
+
+        /// <summary>
+        /// Constellation: adds every shortest chain of links from an item back to the center (why it is in the view).
+        /// Each step goes one ring closer to the center, on the same side (or reaches the center).
+        /// </summary>
+        public void CollectPathToCenter(string id, ISet<string> nodes, ISet<MapLink> links)
+        {
+            var itemsById = new Dictionary<string, MapItem>(StringComparer.Ordinal);
+            foreach (MapItem item in Items)
+                itemsById[item.Id] = item;
+            if (!itemsById.TryGetValue(id, out MapItem start) || start.Depth < 1)
+                return;
+
+            var frontier = new List<MapItem> { start };
+            nodes.Add(start.Id);
+            while (frontier.Count > 0)
+            {
+                var next = new List<MapItem>();
+                foreach (MapLink link in Links)
+                {
+                    foreach (MapItem item in frontier)
+                    {
+                        if (link.From != item.Id && link.To != item.Id)
+                            continue;
+                        string otherId = link.From == item.Id ? link.To : link.From;
+                        if (!itemsById.TryGetValue(otherId, out MapItem other) || other.Depth != item.Depth - 1)
+                            continue;
+                        if (other.Depth > 0 && other.Side != item.Side)
+                            continue;
+                        links.Add(link);
+                        if (nodes.Add(other.Id))
+                            next.Add(other);
+                    }
+                }
+                frontier = next;
+            }
+        }
 
         /// <summary>Search predicate: does the item match (or contain a match for) the text.</summary>
         public Func<MapItem, string, bool> Matches = (item, text) =>

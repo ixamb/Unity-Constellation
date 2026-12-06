@@ -19,6 +19,7 @@ namespace Constellation.Editor.Core
     {
         private readonly Dictionary<string, int> _depths = new(StringComparer.Ordinal);
         private readonly Dictionary<string, LinkDirection> _sides = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _hiddenLinks = new(StringComparer.Ordinal);
 
         private Neighborhood(Node center) => Center = center;
 
@@ -35,6 +36,13 @@ namespace Constellation.Editor.Core
 
         /// <summary>Distance from the center (0 for the center).</summary>
         public int GetDepth(string id) => _depths.TryGetValue(id, out int depth) ? depth : -1;
+
+        /// <summary>
+        /// Links of the node that the view does not show, in the directions explored from it (beyond the depth, or
+        /// left out when the view was truncated); links and nodes removed by the filters are not counted.
+        /// Recentering on the node shows them.
+        /// </summary>
+        public int GetHiddenLinks(string id) => _hiddenLinks.TryGetValue(id, out int count) ? count : 0;
 
         /// <summary>Side the node was reached from; null for the center.</summary>
         public LinkDirection? GetSide(string id) => _sides.TryGetValue(id, out LinkDirection side) ? side : (LinkDirection?)null;
@@ -75,6 +83,7 @@ namespace Constellation.Editor.Core
                         result.Edges.Add(edge);
                 }
             }
+            result.CountHiddenLinks(graph, direction, edgeFilter, nodeFilter);
             return result;
         }
 
@@ -97,6 +106,34 @@ namespace Constellation.Editor.Core
                 }
                 Add(other, depth + 1, direction);
                 queue.Enqueue(otherId);
+            }
+        }
+
+        private void CountHiddenLinks(DependencyGraph graph, NeighborhoodDirection direction, Func<Edge, bool> edgeFilter,
+            Func<Node, bool> nodeFilter)
+        {
+            foreach (Node node in Nodes)
+            {
+                LinkDirection? side = GetSide(node.Id);
+                int hidden = 0;
+                foreach (LinkDirection way in new[] { LinkDirection.Dependencies, LinkDirection.Dependents })
+                {
+                    bool explored = side.HasValue
+                        ? side.Value == way
+                        : direction == NeighborhoodDirection.Both || (way == LinkDirection.Dependencies) == (direction == NeighborhoodDirection.Dependencies);
+                    if (!explored)
+                        continue;
+                    foreach (Edge edge in graph.GetEdges(node.Id, way))
+                    {
+                        string otherId = edge.OtherEnd(way);
+                        if (Contains(otherId) || (edgeFilter != null && !edgeFilter(edge)) || !graph.TryGetNode(otherId, out Node other))
+                            continue;
+                        if (nodeFilter == null || nodeFilter(other))
+                            hidden++;
+                    }
+                }
+                if (hidden > 0)
+                    _hiddenLinks[node.Id] = hidden;
             }
         }
 

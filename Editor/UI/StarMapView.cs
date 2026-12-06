@@ -39,6 +39,13 @@ namespace Constellation.Editor.UI
         private string _hoveredZoneId;
         private MapLink _hoveredLink;
 
+        // Constellation: the paths from the hovered item back to the center.
+        private readonly HashSet<string> _pathNodes = new(StringComparer.Ordinal);
+        private readonly HashSet<MapLink> _pathLinks = new();
+
+        /// <summary>"+12" next to the items that have links the view does not show.</summary>
+        private readonly Dictionary<string, Label> _badges = new(StringComparer.Ordinal);
+
         private MapModel _model;
         private ForceLayout _simulation;
         private float _zoom = 1f;
@@ -72,6 +79,21 @@ namespace Constellation.Editor.UI
             _legend = new VisualElement { pickingMode = PickingMode.Ignore };
             _legend.AddToClassList("cst-graph-legend");
             Add(_legend);
+
+            // Buttons over the map, top right: clicks, hovers and the wheel stay theirs (no pan, zoom or menu).
+            Actions = new VisualElement();
+            Actions.AddToClassList("cst-graph-actions");
+            Actions.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation());
+            Actions.RegisterCallback<PointerUpEvent>(evt => evt.StopPropagation());
+            Actions.RegisterCallback<PointerMoveEvent>(evt =>
+            {
+                evt.StopPropagation();
+                if (_draggedId == null && !_panning)
+                    SetHovered(null, null, null);
+            });
+            Actions.RegisterCallback<WheelEvent>(evt => evt.StopPropagation());
+            Actions.RegisterCallback<ContextualMenuPopulateEvent>(evt => evt.StopPropagation());
+            Add(Actions);
 
             RegisterCallback<PointerDownEvent>(OnPointerDown);
             RegisterCallback<PointerMoveEvent>(OnPointerMove);
@@ -116,6 +138,9 @@ namespace Constellation.Editor.UI
 
         public MapModel Model => _model;
 
+        /// <summary>Container at the top right of the map, for the owner's buttons (drawn over the map, kept clickable).</summary>
+        public VisualElement Actions { get; }
+
         /// <summary>
         /// Shows a model. The layout must contain one body per item. With <paramref name="keepCamera"/>,
         /// the zoom and pan are kept (e.g. when a cluster is expanded); otherwise the view is framed.
@@ -131,6 +156,9 @@ namespace Constellation.Editor.UI
             _zoneLabels.Clear();
             _labelsInside.Clear();
             _zoneOutlines.Clear();
+            _pathNodes.Clear();
+            _pathLinks.Clear();
+            _badges.Clear();
             _hoveredId = _draggedId = _hoveredZoneId = null;
             _hoveredLink = null;
 
@@ -170,6 +198,13 @@ namespace Constellation.Editor.UI
                     label.style.color = IsBoxed(item) ? Color.Lerp(item.Color, Color.white, 0.55f) : item.Color;
                     _labelLayer.Add(label);
                     _labels[item.Id] = label;
+                    if (item.HiddenLinks > 0)
+                    {
+                        Label badge = new("+" + item.HiddenLinks) { pickingMode = PickingMode.Ignore };
+                        badge.AddToClassList("cst-graph-badge");
+                        _labelLayer.Add(badge);
+                        _badges[item.Id] = badge;
+                    }
                 }
                 foreach (MapLink link in _model.Links)
                 {
@@ -490,8 +525,23 @@ namespace Constellation.Editor.UI
             _hoveredId = id;
             _hoveredZoneId = zoneId;
             _hoveredLink = link;
+            UpdatePathToCenter();
             UpdateInfo();
             Redraw();
+        }
+
+        /// <summary>
+        /// Constellation: every shortest chain of links from the hovered item back to the center (why it is in the
+        /// view). Each step goes one ring closer to the center, on the same side (or reaches the center).
+        /// </summary>
+        private void UpdatePathToCenter()
+        {
+            _pathNodes.Clear();
+            _pathLinks.Clear();
+            if (_hoveredId == null || !_items.TryGetValue(_hoveredId, out MapItem start) || start.Depth < 1)
+                return;
+
+            _model.CollectPathToCenter(start.Id, _pathNodes, _pathLinks);
         }
 
         // ---------- Simulation ----------
@@ -532,7 +582,7 @@ namespace Constellation.Editor.UI
         private bool IsHighlighted(string id) =>
             _hoveredLink != null ? id == _hoveredLink.From || id == _hoveredLink.To :
             _hoveredId == null || id == _hoveredId || (_neighbors.TryGetValue(_hoveredId, out var set) && set.Contains(id))
-            || IsInHoveredGroup(id);
+            || _pathNodes.Contains(id) || IsInHoveredGroup(id);
 
         /// <summary>Same group (assembly) as the hovered item, which is not itself.</summary>
         private bool IsInHoveredGroup(string id)
@@ -737,9 +787,10 @@ namespace Constellation.Editor.UI
             if (length <= startOffset + endOffset + 2f)
                 return;
 
+            bool onPath = _hoveredLink == null && _pathLinks.Contains(link);
             bool touchesHover = _hoveredLink != null
                 ? link == _hoveredLink
-                : _hoveredId != null && (link.From == _hoveredId || link.To == _hoveredId);
+                : onPath || (_hoveredId != null && (link.From == _hoveredId || link.To == _hoveredId));
             float lineAlpha = !IsFocused ? 0.45f : touchesHover ? 0.95f : 0.06f;
             float arrowAlpha = !IsFocused ? 0.85f : touchesHover ? 1f : 0.08f;
 
@@ -776,6 +827,19 @@ namespace Constellation.Editor.UI
             float arrowHalfWidth = arrowLength * 0.45f + band * 0.5f;
             bool drawArrow = Vector2.Distance(start, tip) > arrowLength * 1.5f;
             Vector2 lineEnd = drawArrow ? tip - direction * (arrowLength * 0.65f) : tip; // stops under the head
+
+            if (onPath)
+            {
+                // Path back to the center: a soft gold trail under the strands.
+                Color trail = ConstellationPalette.Highlight;
+                trail.a = 0.35f;
+                painter.strokeColor = trail;
+                painter.lineWidth = band + strandWidth + 6f;
+                painter.BeginPath();
+                painter.MoveTo(start);
+                painter.LineTo(tip);
+                painter.Stroke();
+            }
 
             for (int i = 0; i < strands.Count; i++)
             {
@@ -864,6 +928,13 @@ namespace Constellation.Editor.UI
                 Circle(painter, position, radius + 4f);
                 painter.Stroke();
             }
+
+            if (IsMarkedNotInBuild(item))
+            {
+                Color dashes = NotInBuildColor;
+                dashes.a = 0.8f * Mathf.Max(dim, 0.3f);
+                DashedCircle(painter, position, radius + 7f, dashes, 1.2f);
+            }
         }
 
         private static void RoundedRect(Painter2D painter, Rect rect, float radius)
@@ -930,7 +1001,55 @@ namespace Constellation.Editor.UI
                 RoundedRect(painter, Inflate(box, 3f), corner + 3f);
                 painter.Stroke();
             }
+
+            if (IsMarkedNotInBuild(item))
+            {
+                Color dashes = NotInBuildColor;
+                dashes.a = 0.8f * Mathf.Max(dim, 0.3f);
+                DashedRect(painter, Inflate(box, 6f), dashes, 1.2f);
+            }
         }
+
+        /// <summary>Gray dashes around an asset that a player build does not include.</summary>
+        private static Color NotInBuildColor => new(0.75f, 0.78f, 0.85f, 1f);
+
+        private static void DashedCircle(Painter2D painter, Vector2 center, float radius, Color color, float lineWidth)
+        {
+            painter.strokeColor = color;
+            painter.lineWidth = lineWidth;
+            int dashes = Mathf.Clamp(Mathf.RoundToInt(radius * 2f * Mathf.PI / 6f), 6, 48);
+            float step = 360f / dashes;
+            for (int i = 0; i < dashes; i++)
+            {
+                painter.BeginPath();
+                painter.Arc(center, radius, Angle.Degrees(i * step), Angle.Degrees(i * step + step * 0.55f));
+                painter.Stroke();
+            }
+        }
+
+        private static void DashedRect(Painter2D painter, Rect rect, Color color, float lineWidth)
+        {
+            painter.strokeColor = color;
+            painter.lineWidth = lineWidth;
+            void Side(Vector2 from, Vector2 to)
+            {
+                float length = Vector2.Distance(from, to);
+                Vector2 direction = (to - from) / Mathf.Max(length, 0.01f);
+                for (float d = 0f; d < length; d += 6f)
+                {
+                    painter.BeginPath();
+                    painter.MoveTo(from + direction * d);
+                    painter.LineTo(from + direction * Mathf.Min(d + 3.3f, length));
+                    painter.Stroke();
+                }
+            }
+            Side(new Vector2(rect.xMin, rect.yMin), new Vector2(rect.xMax, rect.yMin));
+            Side(new Vector2(rect.xMax, rect.yMin), new Vector2(rect.xMax, rect.yMax));
+            Side(new Vector2(rect.xMax, rect.yMax), new Vector2(rect.xMin, rect.yMax));
+            Side(new Vector2(rect.xMin, rect.yMax), new Vector2(rect.xMin, rect.yMin));
+        }
+
+        private bool IsMarkedNotInBuild(MapItem item) => _model.ShowBuildStatus && item.Build.Known && !item.Build.Included;
 
         private void DrawNebula(Painter2D painter, ForceLayout.Body body, MapItem item)
         {
@@ -1021,6 +1140,8 @@ namespace Constellation.Editor.UI
                 MapItem item = _items[body.Id];
                 Label label = _labels[body.Id];
                 bool highlighted = IsHighlighted(body.Id);
+                if (_badges.TryGetValue(body.Id, out Label badge))
+                    PlaceBadge(badge, body, item, highlighted);
                 if (body.IsBox && IsBoxed(item))
                 {
                     // The name is written in the box at the size of node labels; zoomed far out, only the box is drawn.
@@ -1065,6 +1186,29 @@ namespace Constellation.Editor.UI
             }
         }
 
+        /// <summary>"+12" at the top right of an item: links the view does not show.</summary>
+        private void PlaceBadge(Label badge, ForceLayout.Body body, MapItem item, bool highlighted)
+        {
+            bool visible = (highlighted || !IsFocused) && (_zoom >= 0.6f || item.Id == _hoveredId || item.IsCenter);
+            badge.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!visible)
+                return;
+            Vector2 corner;
+            if (body.IsBox && IsBoxed(item))
+            {
+                Rect box = GetScreenBox(body);
+                corner = new Vector2(box.xMax - 6f, box.yMin - 9f);
+            }
+            else
+            {
+                float radius = GetScreenRadius(item);
+                corner = ToScreen(body) + new Vector2(radius * 0.5f, -radius - 11f);
+            }
+            badge.style.left = corner.x;
+            badge.style.top = corner.y;
+            badge.style.opacity = highlighted || !IsFocused ? 1f : 0.3f;
+        }
+
         private void UpdateInfo()
         {
             if (_model == null)
@@ -1096,6 +1240,28 @@ namespace Constellation.Editor.UI
                 dot.style.backgroundColor = ConstellationPalette.GetNodeColor(kind);
                 entry.Add(dot);
                 entry.Add(new Label(kind.ToString()));
+                kindsRow.Add(entry);
+            }
+            if (_model.ShowBuildStatus && _model.Items.Any(i => i.Build.Known && !i.Build.Included))
+            {
+                VisualElement entry = new();
+                entry.AddToClassList("cst-graph-legend-item");
+                VisualElement marker = new() { style = { width = 9, height = 9, marginRight = 4 } };
+                marker.generateVisualContent += context =>
+                    DashedCircle(context.painter2D, marker.contentRect.center, 3.5f, NotInBuildColor, 1f);
+                entry.Add(marker);
+                entry.Add(new Label("Not in build"));
+                kindsRow.Add(entry);
+            }
+            if (_model.Items.Any(i => i.HiddenLinks > 0))
+            {
+                VisualElement entry = new();
+                entry.AddToClassList("cst-graph-legend-item");
+                Label sample = new("+n");
+                sample.AddToClassList("cst-graph-badge");
+                sample.AddToClassList("cst-graph-badge--legend");
+                entry.Add(sample);
+                entry.Add(new Label("Links not shown"));
                 kindsRow.Add(entry);
             }
             if (kindsRow.childCount > 0)

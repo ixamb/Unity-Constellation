@@ -17,7 +17,7 @@ namespace Constellation.Editor.UI
         /// <param name="assemblyOf">Assembly of a script (null for other assets); hovering a script highlights its assembly.</param>
         public static (MapModel model, ForceLayout layout) FromNeighborhood(Neighborhood neighborhood,
             IReadOnlyDictionary<string, SavedPosition> saved = null, Func<Node, string> assemblyOf = null,
-            NodeStyle nodeStyle = NodeStyle.Circles)
+            NodeStyle nodeStyle = NodeStyle.Circles, Func<Node, BuildStatus> buildStatusOf = null)
         {
             MapModel model = new() { NodeStyle = nodeStyle };
             var degree = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -32,6 +32,13 @@ namespace Constellation.Editor.UI
                 bool isCenter = node == neighborhood.Center;
                 int outgoing = neighborhood.Edges.Count(e => e.SourceId == node.Id);
                 int incoming = neighborhood.Edges.Count(e => e.TargetId == node.Id);
+                int hidden = neighborhood.GetHiddenLinks(node.Id);
+                BuildStatus build = buildStatusOf?.Invoke(node) ?? BuildStatus.Unknown;
+                string info = DescribeNode(node, assemblyOf) + $"\nuses {outgoing} · used by {incoming} (in this view)";
+                if (hidden > 0)
+                    info += $"\n+{hidden} link{(hidden > 1 ? "s" : string.Empty)} not shown" + (isCenter ? string.Empty : " · double-click to recenter on it");
+                if (build.Known)
+                    info += (build.Included ? "\nIn build: " : "\nNot in build: ") + build.Reason;
                 model.Items.Add(new MapItem
                 {
                     Id = node.Id,
@@ -42,7 +49,11 @@ namespace Constellation.Editor.UI
                     IsCenter = isCenter,
                     Faded = IsFaded(node),
                     Group = assemblyOf?.Invoke(node),
-                    Info = DescribeNode(node, assemblyOf) + $"\nuses {outgoing} · used by {incoming} (in this view)",
+                    Info = info,
+                    Depth = neighborhood.GetDepth(node.Id),
+                    Side = neighborhood.GetSide(node.Id),
+                    HiddenLinks = hidden,
+                    Build = build,
                 });
             }
             var nodesById = neighborhood.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);

@@ -323,9 +323,16 @@
     padding: 8px 10px;
 }
 
-.cst-settings-header {
+.cst-settings-section {
+    margin-bottom: 6px;
+}
+
+.cst-settings-section > .unity-foldout__toggle {
     -unity-font-style: bold;
-    margin: 0 0 4px 3px;
+}
+
+.cst-settings-section > .unity-foldout__content {
+    margin-left: 12px;
 }
 
 .cst-settings-version {
@@ -335,4 +342,86 @@
     border-top-width: 1px;
     border-top-color: rgba(128, 128, 128, 0.3);
     padding-top: 4px;
+}
+
+/* "+12": links of an asset that the constellation does not show. */
+.cst-graph-badge {
+    position: absolute;
+    font-size: 8px;
+    -unity-font-style: bold;
+    padding: 0 3px;
+    margin: 0;
+    border-radius: 6px;
+    background-color: rgba(255, 230, 120, 0.9);
+    color: rgb(9, 12, 24);
+}
+
+.cst-graph-badge--legend {
+    position: relative;
+    margin-right: 4px;
+}
+
+.cst-graph-legend-item > .cst-graph-badge {
+    font-size: 8px;
+    color: rgb(9, 12, 24);
+}
+
+/* Buttons over the map, top right corner. */
+.cst-graph-actions {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    flex-direction: row;
+}
+
+.cst-graph-actions-group {
+    flex-direction: row;
+    margin-left: 4px; /* space between groups (the container is right-aligned) */
+    align-items: center;
+    padding: 2px 4px;
+    border-radius: 3px;
+    background-color: rgba(9, 12, 24, 0.7);
+}
+
+.cst-graph-action {
+    font-size: 10px;
+    margin: 0 0 0 4px;
+    padding: 1px 6px;
+    color: rgba(225, 230, 245, 0.9);
+    background-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.18);
+    border-radius: 3px;
+}
+
+.cst-graph-action:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.cst-graph-action-toggle {
+    margin: 0 2px;
+}
+
+.cst-graph-action-toggle > .unity-toggle__input {
+    flex-direction: row;
+    align-items: center;
+}
+
+.cst-graph-action-toggle .unity-toggle__text {
+    font-size: 10px;
+    color: rgba(225, 230, 245, 0.9);
+    margin-left: 3px;
+}
+
+
+.cst-graph-action--icon {
+    padding: 2px;
+    width: 20px;
+    height: 18px;
+    justify-content: center;
+    align-items: center;
+}
+
+.cst-graph-action--icon .cst-graph-action-icon {
+    width: 12px;
+    height: 12px;
 }
