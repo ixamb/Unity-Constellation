@@ -20,7 +20,7 @@ namespace Constellation.Editor.UI
         // ---------- Local mode ----------
 
         /// <param name="saved">Saved positions and pins to restore, or null.</param>
-        /// <param name="assemblyOf">Assembly of a script (null for other assets); hovering a script highlights its assembly.</param>
+        /// <param name="assemblyOf">Assembly of a script (null for other assets), shown in its details.</param>
         public static (MapModel model, ForceLayout layout) FromNeighborhood(Neighborhood neighborhood,
             IReadOnlyDictionary<string, SavedPosition> saved = null, Func<Node, string> assemblyOf = null,
             NodeStyle nodeStyle = NodeStyle.Circles, Func<Node, BuildStatus> buildStatusOf = null)
@@ -81,6 +81,7 @@ namespace Constellation.Editor.UI
                 + (neighborhood.Truncated ? " (truncated)" : string.Empty);
             model.Controls.AddRange(CommonControls);
             model.Controls.Add(("Double-click", "recenter on it"));
+            model.Controls.Add(("Hover", "highlight its direct links"));
             model.Controls.Add(("F", "frame"));
             model.LegendKinds.AddRange(neighborhood.Nodes.Select(n => n.Kind).Distinct().OrderBy(k => k));
             var itemsById = model.Items.ToDictionary(i => i.Id, StringComparer.Ordinal);
@@ -98,7 +99,7 @@ namespace Constellation.Editor.UI
         /// <param name="expanded">Expanded folder and kind-group ids.</param>
         /// <param name="edgeFilter">Links to aggregate (null: all).</param>
         /// <param name="previousPositions">Positions (and pins) from the previous or saved layout, to keep the map stable.</param>
-        /// <param name="assemblyOf">Assembly of a script (null for other assets); hovering a script highlights its assembly.</param>
+        /// <param name="assemblyOf">Assembly of a script (null for other assets), shown in its details.</param>
         /// <param name="grouping">How the map's groups are organized (folders, assemblies or namespaces), for labels and texts.</param>
         /// <param name="declaredReferences">Assembly references (from, to) drawn dashed when no observed link already joins them.</param>
         /// <param name="zones">Outline open groups as zones, and keep their members together in the layout.</param>
@@ -213,7 +214,7 @@ namespace Constellation.Editor.UI
             model.Controls.Add(("Double-click", "expand a cluster · open an asset"));
             if (zones)
                 model.Controls.Add(("Double-click zone", "collapse it"));
-            model.Controls.Add(("Hover", "highlight its assembly"));
+            model.Controls.Add(("Hover", "highlight its direct links"));
             model.Controls.Add(("Right-click", "menu"));
             model.Controls.Add(("F", "frame"));
             if (zones)

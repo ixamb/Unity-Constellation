@@ -610,15 +610,7 @@ namespace Constellation.Editor.UI
         private bool IsHighlighted(string id) =>
             _hoveredLink != null ? id == _hoveredLink.From || id == _hoveredLink.To :
             _hoveredId == null || id == _hoveredId || (_neighbors.TryGetValue(_hoveredId, out var set) && set.Contains(id))
-            || _pathNodes.Contains(id) || IsInHoveredGroup(id);
-
-        /// <summary>Same group (assembly) as the hovered item, which is not itself.</summary>
-        private bool IsInHoveredGroup(string id)
-        {
-            if (_hoveredId == null || id == _hoveredId || !_items.TryGetValue(_hoveredId, out MapItem hovered) || hovered.Group == null)
-                return false;
-            return _items.TryGetValue(id, out MapItem item) && item.Group == hovered.Group;
-        }
+            || _pathNodes.Contains(id);
 
         private bool MatchesSearch(MapItem item) => _search.Length > 0 && _model.Matches(item, _search);
 
@@ -930,14 +922,12 @@ namespace Constellation.Editor.UI
 
             bool searchHit = MatchesSearch(item);
             bool unusedHit = _model.HighlightUnused && item.UnusedFraction > 0f;
-            bool groupHit = IsInHoveredGroup(item.Id) || (hovered && item.Group != null);
-            if (item.IsCenter || searchHit || unusedHit || groupHit || body.Pinned)
+            if (item.IsCenter || searchHit || unusedHit || body.Pinned)
             {
                 Color ring = searchHit ? ConstellationPalette.Highlight
-                    : groupHit ? ConstellationPalette.Assembly
                     : unusedHit ? ConstellationPalette.Unused
                     : color;
-                ring.a = (body.Pinned && !item.IsCenter && !searchHit && !unusedHit && !groupHit ? 0.35f : 0.9f) * Mathf.Max(dim, 0.5f);
+                ring.a = (body.Pinned && !item.IsCenter && !searchHit && !unusedHit ? 0.35f : 0.9f) * Mathf.Max(dim, 0.5f);
                 painter.strokeColor = ring;
                 painter.lineWidth = 1.2f;
                 Circle(painter, position, radius + 4f);
@@ -1024,14 +1014,12 @@ namespace Constellation.Editor.UI
 
             bool searchHit = MatchesSearch(item);
             bool unusedHit = _model.HighlightUnused && item.UnusedFraction > 0f;
-            bool groupHit = IsInHoveredGroup(item.Id) || (hovered && item.Group != null);
-            if (searchHit || unusedHit || groupHit || body.Pinned)
+            if (searchHit || unusedHit || body.Pinned)
             {
                 Color ring = searchHit ? ConstellationPalette.Highlight
-                    : groupHit ? ConstellationPalette.Assembly
                     : unusedHit ? ConstellationPalette.Unused
                     : color;
-                ring.a = (body.Pinned && !searchHit && !unusedHit && !groupHit ? 0.35f : 0.9f) * Mathf.Max(dim, 0.5f);
+                ring.a = (body.Pinned && !searchHit && !unusedHit ? 0.35f : 0.9f) * Mathf.Max(dim, 0.5f);
                 painter.strokeColor = ring;
                 painter.lineWidth = 1.2f;
                 RoundedRect(painter, Inflate(box, 3f), corner + 3f);
@@ -1135,13 +1123,10 @@ namespace Constellation.Editor.UI
                 painter.Stroke();
             }
 
-            bool groupHit = IsInHoveredGroup(item.Id) || (hovered && item.Group != null);
-            if (MatchesSearch(item) || groupHit || body.Pinned)
+            if (MatchesSearch(item) || body.Pinned)
             {
-                Color ring = MatchesSearch(item) ? ConstellationPalette.Highlight
-                    : groupHit ? ConstellationPalette.Assembly
-                    : color;
-                ring.a = MatchesSearch(item) || groupHit ? 0.9f : 0.35f;
+                Color ring = MatchesSearch(item) ? ConstellationPalette.Highlight : color;
+                ring.a = MatchesSearch(item) ? 0.9f : 0.35f;
                 painter.strokeColor = ring;
                 painter.lineWidth = 1.2f;
                 Circle(painter, position, radius + ringWidth + 4f);

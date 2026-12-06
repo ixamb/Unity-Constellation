@@ -116,7 +116,7 @@ namespace Constellation.Editor.UI
         public NodeCard Card;
 
         /// <summary>
-        /// Group the item belongs to (the assembly of a script). Hovering an item highlights every item of its group.
+        /// Group the item belongs to (the assembly of a script). Hovering highlights only the items linked to it directly.
         /// </summary>
         public string Group;
 
