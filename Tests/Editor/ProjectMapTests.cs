@@ -3,13 +3,13 @@ using System.Linq;
 using Constellation.Editor.Core;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class ProjectMapTests
     {
-        static DependencyGraph CreateGraph()
+        private static DependencyGraph CreateGraph()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("scene", "Assets/Game/Scenes/Arena.unity", NodeKind.Scene, null, true);
             graph.AddOrGetNode("player", "Assets/Game/Prefabs/Player.prefab", NodeKind.Prefab, null, true);
             graph.AddOrGetNode("enemy", "Assets/Game/Prefabs/Enemy.prefab", NodeKind.Prefab, null, true);
@@ -27,18 +27,18 @@ namespace Constellation.Tests
             return graph;
         }
 
-        static ProjectMap CreateMap(DependencyGraph graph) =>
+        private static ProjectMap CreateMap(DependencyGraph graph) =>
             new ProjectMap(graph, n => n.InScope || n.Kind == NodeKind.Missing, new[] { "old" });
 
         [Test]
         public void Folders_CountAssetsAndUnused()
         {
-            var map = CreateMap(CreateGraph());
+            ProjectMap map = CreateMap(CreateGraph());
 
             Assert.AreEqual(6, map.AssetCount, "the out-of-scope package script is excluded");
             CollectionAssert.AreEquivalent(new[] { "Assets", ProjectMap.UnresolvedFolder }, map.Root.Children.Select(f => f.Path));
 
-            var assets = map.GetFolder("Assets");
+            ProjectMap.Folder assets = map.GetFolder("Assets");
             Assert.AreEqual(5, assets.TotalCount);
             Assert.AreEqual(1, assets.UnusedCount);
             Assert.AreEqual(2, assets.Composition[NodeKind.Prefab]);
@@ -50,7 +50,7 @@ namespace Constellation.Tests
         [Test]
         public void Collapsed_AggregatesLinksBetweenClusters()
         {
-            var map = CreateMap(CreateGraph());
+            ProjectMap map = CreateMap(CreateGraph());
             var visible = map.GetVisibleItems(new HashSet<string> { "dir:Assets" });
 
             CollectionAssert.AreEquivalent(new[] { "dir:Assets/Game", "dir:Assets/Scripts", "dir:" + ProjectMap.UnresolvedFolder },
@@ -58,7 +58,7 @@ namespace Constellation.Tests
 
             var links = map.AggregateLinks(visible);
             Assert.AreEqual(2, links.Count, "scene→prefab links are internal to Game and dropped");
-            var gameToScripts = links.Single(l => l.From == "dir:Assets/Game" && l.To == "dir:Assets/Scripts");
+            ProjectMap.Link gameToScripts = links.Single(l => l.From == "dir:Assets/Game" && l.To == "dir:Assets/Scripts");
             Assert.AreEqual(2, gameToScripts.Count);
             Assert.AreEqual(EdgeKind.UsesScript, gameToScripts.Kinds);
             Assert.IsTrue(links.Any(l => l.To == "dir:" + ProjectMap.UnresolvedFolder));
@@ -67,7 +67,7 @@ namespace Constellation.Tests
         [Test]
         public void Expanded_ShowsStarsAndSubfolders()
         {
-            var map = CreateMap(CreateGraph());
+            ProjectMap map = CreateMap(CreateGraph());
             var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Game", "dir:Assets/Game/Prefabs" };
             var visible = map.GetVisibleItems(expanded);
             var ids = visible.Select(i => i.Id).ToList();
@@ -81,7 +81,7 @@ namespace Constellation.Tests
             Assert.IsTrue(links.Any(l => l.From == "dir:Assets/Game/Scenes" && l.To == "player" && l.Count == 1));
             Assert.AreEqual(2, links.Count(l => l.To == "dir:Assets/Scripts"));
 
-            var player = visible.Single(i => i.Id == "player");
+            ProjectMap.Item player = visible.Single(i => i.Id == "player");
             Assert.AreEqual(ProjectMap.ItemType.Star, player.Type);
             Assert.AreEqual("Assets/Game/Prefabs", player.Parent.Path);
         }
@@ -89,7 +89,7 @@ namespace Constellation.Tests
         [Test]
         public void EdgeFilter_IsApplied()
         {
-            var map = CreateMap(CreateGraph());
+            ProjectMap map = CreateMap(CreateGraph());
             var visible = map.GetVisibleItems(new HashSet<string> { "dir:Assets" });
             var links = map.AggregateLinks(visible, edge => !edge.Has(EdgeKind.UsesScript));
             Assert.IsFalse(links.Any(l => l.To == "dir:Assets/Scripts"));
@@ -98,12 +98,12 @@ namespace Constellation.Tests
         [Test]
         public void LargeFolder_IsGroupedByKind()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             for (int i = 0; i < ProjectMap.MaxDirectStars + 10; i++)
                 graph.AddOrGetNode("t" + i, $"Assets/Art/T{i}.png", NodeKind.Texture, null, true);
             graph.AddOrGetNode("m", "Assets/Art/M.mat", NodeKind.Material, null, true);
             graph.AddEdge("m", "t3", EdgeKind.References);
-            var map = new ProjectMap(graph, n => true);
+            ProjectMap map = new ProjectMap(graph, n => true);
 
             var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Art" };
             var visible = map.GetVisibleItems(expanded);
@@ -121,14 +121,14 @@ namespace Constellation.Tests
         [Test]
         public void Layout_KeepsSizedBodiesApart()
         {
-            var ids = new[] { "a", "b", "c" };
-            var layout = new ForceLayout(ids, new[] { ("a", "b"), ("b", "c") },
+            string[] ids = new[] { "a", "b", "c" };
+            ForceLayout layout = new ForceLayout(ids, new[] { ("a", "b"), ("b", "c") },
                 size: id => id == "b" ? 60f : 10f,
                 initialPosition: id => (0f, 0f));
             layout.Settle(2000);
 
-            var a = layout.Get("a");
-            var b = layout.Get("b");
+            ForceLayout.Body a = layout.Get("a");
+            ForceLayout.Body b = layout.Get("b");
             float distance = (float)System.Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
             Assert.Greater(distance, 70f, "bodies do not overlap their sizes");
         }
@@ -138,13 +138,13 @@ namespace Constellation.Tests
         {
             ForceLayout Build()
             {
-                var layout = new ForceLayout(new[] { "x", "y", "z", "w" }, new[] { ("x", "y"), ("y", "z") });
+                ForceLayout layout = new ForceLayout(new[] { "x", "y", "z", "w" }, new[] { ("x", "y"), ("y", "z") });
                 layout.Settle(300);
                 return layout;
             }
-            var first = Build();
-            var second = Build();
-            foreach (var body in first.Bodies)
+            ForceLayout first = Build();
+            ForceLayout second = Build();
+            foreach (ForceLayout.Body body in first.Bodies)
             {
                 Assert.AreEqual(body.X, second.Get(body.Id).X);
                 Assert.AreEqual(body.Y, second.Get(body.Id).Y);

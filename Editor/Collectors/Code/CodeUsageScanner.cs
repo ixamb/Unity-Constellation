@@ -73,6 +73,59 @@ namespace Constellation.Editor.Collectors.Code
             return usages;
         }
 
+        /// <summary>
+        /// Usages in the code of <paramref name="type"/> alone: its methods and the code the compiler moved out of them
+        /// (lambdas, iterators, async), not the types declared inside it (each is scanned on its own).
+        /// </summary>
+        /// <param name="projectTypeOf">
+        /// The project type to link a used type to (itself, or the type that declares it), or null: not worth a link.
+        /// </param>
+        public static List<CodeUsage> ScanOwnCode(Type type, Func<Type, Type> projectTypeOf)
+        {
+            var usages = new List<CodeUsage>();
+            var seen = new HashSet<(Type, EdgeKind, string)>();
+            foreach (Type declaring in SelfAndGenerated(type))
+            {
+                foreach (MethodBase method in declaring.GetMethods(AllDeclared).Cast<MethodBase>().Concat(declaring.GetConstructors(AllDeclared)))
+                {
+                    foreach ((Type target, EdgeKind kind, string member) in ScanMethod(method))
+                    {
+                        Type used = Normalize(target);
+                        Type owner = used != null ? projectTypeOf(used) ?? projectTypeOf(GetOutermost(used)) : null;
+                        if (owner == null || owner == type)
+                            continue;
+                        string description = $"{type.Name}.{GetMethodName(method)} → {member}";
+                        if (seen.Add((owner, kind, description)))
+                            usages.Add(new CodeUsage(owner, kind, description));
+                    }
+                }
+            }
+            return usages;
+        }
+
+        /// <summary>The type itself and the compiler-generated types inside it (closures, iterators, async state machines).</summary>
+        private static IEnumerable<Type> SelfAndGenerated(Type type)
+        {
+            yield return type;
+            foreach (Type nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (!nested.Name.StartsWith("<", StringComparison.Ordinal))
+                    continue;
+                foreach (Type inner in SelfAndGenerated(nested))
+                    yield return inner;
+            }
+        }
+
+        /// <summary>Element type of arrays and pointers, generic definition of constructed types; null for generic parameters.</summary>
+        public static Type Normalize(Type type)
+        {
+            while (type != null && (type.IsArray || type.IsByRef || type.IsPointer))
+                type = type.GetElementType();
+            if (type == null || type.IsGenericParameter)
+                return null;
+            return type.IsGenericType && !type.IsGenericTypeDefinition ? type.GetGenericTypeDefinition() : type;
+        }
+
         /// <summary>The class itself and every class nested in it, compiler-generated ones included.</summary>
         private static IEnumerable<Type> SelfAndNested(Type type)
         {

@@ -51,6 +51,12 @@ namespace Constellation.Editor.Core
         /// <c>FindObjectOfType</c>…
         /// </summary>
         ComponentLookup = 1 << 11,
+
+        /// <summary>
+        /// The source type (class, interface, struct, record, enum, delegate) is declared in the target script
+        /// file. A file can declare several types; a partial type can be declared in several files.
+        /// </summary>
+        DeclaredIn = 1 << 12,
     }
 
     /// <summary>Where, inside the source asset, a link comes from (GameObject, component, field).</summary>

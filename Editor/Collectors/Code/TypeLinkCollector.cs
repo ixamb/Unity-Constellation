@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using Constellation.Editor.Core;
@@ -8,10 +10,12 @@ using UnityEngine;
 namespace Constellation.Editor.Collectors.Code
 {
     /// <summary>
-    /// Links scripts through their compiled types: inheritance, serialized field types,
-    /// [RequireComponent], [CustomEditor] and [CustomPropertyDrawer]; and through what their code uses
-    /// (singletons, other static members, component lookups: see <see cref="CodeUsageScanner"/>).
-    /// Read-only (reflection only).
+    /// Code types and the links between them. Every class, interface, struct, record, enum and delegate declared in
+    /// the scanned script files becomes a node (read from the source, so a file declaring several types gives
+    /// several nodes), linked to its file. Then, from the compiled types: inheritance and implemented interfaces,
+    /// serialized field types, [RequireComponent], [CustomEditor] and [CustomPropertyDrawer]; and what their code
+    /// uses (singletons, other static members, component lookups: see <see cref="CodeUsageScanner"/>).
+    /// Read-only (source text and reflection).
     /// </summary>
     public sealed class TypeLinkCollector : IGraphCollector
     {
@@ -24,88 +28,218 @@ namespace Constellation.Editor.Collectors.Code
         private static readonly FieldInfo PropertyDrawerTarget =
             typeof(CustomPropertyDrawer).GetField("m_Type", BindingFlags.Instance | BindingFlags.NonPublic);
 
+        /// <summary>Unity base classes named in the description of a type (the first one met going up).</summary>
+        private static readonly string[] UnityBases =
+        {
+            "MonoBehaviour", "ScriptableObject", "StateMachineBehaviour", "EditorWindow", "Editor", "PropertyDrawer",
+            "DecoratorDrawer", "ScriptedImporter", "AssetPostprocessor", "Component", "Attribute", "PropertyAttribute",
+        };
+
         public string DisplayName => "Script types and code usages";
+
+        /// <summary>Source of a script file (tests replace it); by default read from disk.</summary>
+        public Func<Node, string> ReadSource { get; set; } = ReadFromDisk;
+
+        private sealed class Context
+        {
+            public DependencyGraph Graph;
+            public NodeFactory Nodes;
+            public ScriptTypeIndex Index;
+            public readonly Dictionary<Type, Node> NodeOfType = new();
+        }
 
         public bool Collect(DependencyGraph graph, ScanScope scope, ProgressCallback progress)
         {
-            NodeFactory nodes = new(graph, scope);
-            ScriptTypeIndex index = new(new UnityAssetNameResolver());
-            var scripts = graph.Nodes
-                .Where(n => n.InScope && n.Kind == NodeKind.Script && n.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            int failed = 0;
-            for (int i = 0; i < scripts.Count; i++)
+            UnityAssetNameResolver names = new();
+            Context context = new()
             {
-                Node script = scripts[i];
-                if (progress != null && i % ProgressInterval == 0 && progress(script.Path, (float)i / scripts.Count))
+                Graph = graph,
+                Nodes = new NodeFactory(graph, scope),
+                Index = new ScriptTypeIndex(names),
+            };
+
+            // 1. Types declared in each script, read from the source.
+            CodeTypeNodes.Unbind(graph);
+            var files = graph.Nodes
+                .Where(n => n.InScope && !n.IsCodeType && n.Kind == NodeKind.Script && n.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(n => n.Path, StringComparer.Ordinal)
+                .ToList();
+            for (int i = 0; i < files.Count; i++)
+            {
+                Node file = files[i];
+                if (progress != null && i % ProgressInterval == 0 && progress(file.Path, 0.4f * i / files.Count))
                     return false;
 
-                Type type = index.GetType(script);
-                if (type == null)
-                    continue;
-                if (script.ClassName == null)
-                    script.ClassName = type.FullName;
-
+                List<DeclaredCodeType> declared;
                 try
                 {
-                    CollectFrom(script, type, index, nodes);
-                    foreach (CodeUsage usage in CodeUsageScanner.Scan(type, t => index.GetScriptGuid(t) != null))
-                        Link(script, usage.Target, usage.Kind, usage.Description, index, nodes);
+                    declared = CSharpDeclarationReader.Read(ReadSource(file));
+                }
+                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+                {
+                    declared = new List<DeclaredCodeType>();
+                }
+
+                Type unityClass = names.GetScriptClass(file.Id);
+                DeclaredCodeType main = CodeTypeNodes.ChooseMain(file, declared, unityClass?.FullName);
+                file.ClassName = main?.FullName ?? unityClass?.FullName ?? context.Index.GetType(file)?.FullName;
+                CodeTypeNodes.Declare(graph, file, declared);
+            }
+            CodeTypeNodes.UpdateCounts(graph);
+
+            // 2. Compiled types: exact kind, Unity base class, and the links.
+            var types = graph.Nodes.Where(n => n.IsCodeType).OrderBy(n => n.Id, StringComparer.Ordinal).ToList();
+            var compiled = new List<(Node node, Type type)>();
+            foreach (Node node in types)
+            {
+                Type type = context.Index.FindType(node.ClassName);
+                if (type == null)
+                    continue;
+                Refine(node, type);
+                context.NodeOfType[type] = node;
+                compiled.Add((node, type));
+            }
+
+            int failed = 0;
+            for (int i = 0; i < compiled.Count; i++)
+            {
+                (Node node, Type type) = compiled[i];
+                if (progress != null && i % ProgressInterval == 0 && progress(node.Name, 0.4f + 0.6f * i / compiled.Count))
+                    return false;
+                try
+                {
+                    CollectFrom(node, type, context);
+                    foreach (CodeUsage usage in CodeUsageScanner.ScanOwnCode(type, used => ProjectTypeOf(used, context)))
+                        Link(node, usage.Target, usage.Kind, usage.Description, context);
                 }
                 catch (Exception exception)
                 {
-                    // One unusual class must not stop the scan of the whole project: its links are left out.
+                    // One unusual type must not stop the scan of the whole project: its links are left out.
                     failed++;
                     if (failed <= MaxReportedFailures)
-                        Debug.LogWarning($"[Constellation] Code links of {script.Path} ({type.FullName}) skipped: {exception}");
+                        Debug.LogWarning($"[Constellation] Code links of {node.Path} ({type.FullName}) skipped: {exception}");
                 }
             }
 
             if (failed > MaxReportedFailures)
-                Debug.LogWarning($"[Constellation] Code links skipped for {failed} scripts in all (only the first {MaxReportedFailures} are detailed).");
+                Debug.LogWarning($"[Constellation] Code links skipped for {failed} types in all (only the first {MaxReportedFailures} are detailed).");
+
+            // 3. Links of assets to scripts now go to the scripts' main types.
+            CodeTypeNodes.Bind(graph);
             progress?.Invoke("Done", 1f);
             return true;
         }
 
-        private static void CollectFrom(Node script, Type type, ScriptTypeIndex index, NodeFactory nodes)
+        private static string ReadFromDisk(Node file) => File.ReadAllText(AssetFiles.GetPhysicalPath(file.Path));
+
+        /// <summary>Kind and modifiers from the compiled type (more reliable than the source), and its Unity base class.</summary>
+        private static void Refine(Node node, Type type)
         {
-            if (type.BaseType != null)
-                Link(script, type.BaseType, EdgeKind.Inherits, $"class {type.Name} : {Pretty(type.BaseType)}", index, nodes);
+            if (type.IsInterface)
+                node.CodeType = CodeTypeKind.Interface;
+            else if (type.IsEnum)
+                node.CodeType = CodeTypeKind.Enum;
+            else if (typeof(Delegate).IsAssignableFrom(type))
+                node.CodeType = CodeTypeKind.Delegate;
+            else if (type.IsValueType)
+                node.CodeType = node.CodeType == CodeTypeKind.Record ? CodeTypeKind.Record : CodeTypeKind.Struct;
+            else
+                node.CodeType = node.CodeType == CodeTypeKind.Record || type.GetMethod("<Clone>$") != null ? CodeTypeKind.Record : CodeTypeKind.Class;
+
+            CodeTypeTraits traits = CodeTypeTraits.None;
+            if (type.IsClass && type.IsAbstract && type.IsSealed)
+                traits |= CodeTypeTraits.Static;
+            else if (type.IsClass && type.IsAbstract)
+                traits |= CodeTypeTraits.Abstract;
+            node.CodeTraits = traits;
+
+            for (Type current = type.BaseType; current != null; current = current.BaseType)
+            {
+                if (Array.IndexOf(UnityBases, current.Name) >= 0 && current.Namespace != null && current.Namespace.StartsWith("Unity", StringComparison.Ordinal))
+                {
+                    node.Relocate(node.Path, NodeKind.Script, current.Name, node.InScope);
+                    node.ClassName = type.FullName;
+                    break;
+                }
+            }
+        }
+
+        /// <summary>The project type to link to for a used type: its own node, else the node of the type declaring it.</summary>
+        private static Type ProjectTypeOf(Type used, Context context)
+        {
+            for (Type current = used; current != null; current = current.DeclaringType)
+            {
+                Type definition = CodeUsageScanner.Normalize(current);
+                if (definition != null && (context.NodeOfType.ContainsKey(definition) || context.Index.GetScriptGuid(definition) != null))
+                    return definition;
+            }
+            return null;
+        }
+
+        private static void CollectFrom(Node node, Type type, Context context)
+        {
+            if (type.BaseType != null && !type.IsValueType && !type.IsEnum && !typeof(Delegate).IsAssignableFrom(type))
+                Link(node, type.BaseType, EdgeKind.Inherits, $"{CodeTypeNodes.KindKeyword(node.CodeType)} {type.Name} : {Pretty(type.BaseType)}", context);
+
+            // Interfaces declared by this type (not those it gets from its base class or other interfaces).
+            Type[] all = type.GetInterfaces();
+            var inherited = new HashSet<Type>(type.BaseType?.GetInterfaces() ?? Type.EmptyTypes);
+            foreach (Type implemented in all)
+                inherited.UnionWith(implemented.GetInterfaces());
+            foreach (Type implemented in all.Where(i => !inherited.Contains(i)))
+                Link(node, implemented, EdgeKind.Inherits, $"{CodeTypeNodes.KindKeyword(node.CodeType)} {type.Name} : {Pretty(implemented)}", context);
 
             foreach (FieldTypeReference field in SerializedTypeWalker.GetReferencedTypes(type))
-                Link(script, field.Type, EdgeKind.FieldType, $"{type.Name}.{field.Path} ({Pretty(field.Type)})", index, nodes);
+                Link(node, field.Type, EdgeKind.FieldType, $"{type.Name}.{field.Path} ({Pretty(field.Type)})", context);
 
             foreach (RequireComponent require in type.GetCustomAttributes<RequireComponent>(true))
             {
                 foreach (Type required in new[] { require.m_Type0, require.m_Type1, require.m_Type2 })
                 {
                     if (required != null)
-                        Link(script, required, EdgeKind.RequiresComponent, $"[RequireComponent(typeof({required.Name}))] on {type.Name}", index, nodes);
+                        Link(node, required, EdgeKind.RequiresComponent, $"[RequireComponent(typeof({required.Name}))] on {type.Name}", context);
                 }
             }
 
             foreach (CustomEditor editor in type.GetCustomAttributes<CustomEditor>(false))
             {
                 if (CustomEditorTarget?.GetValue(editor) is Type inspected)
-                    Link(script, inspected, EdgeKind.EditorFor, $"[CustomEditor(typeof({inspected.Name}))] {type.Name}", index, nodes);
+                    Link(node, inspected, EdgeKind.EditorFor, $"[CustomEditor(typeof({inspected.Name}))] {type.Name}", context);
             }
 
             foreach (CustomPropertyDrawer drawer in type.GetCustomAttributes<CustomPropertyDrawer>(false))
             {
                 if (PropertyDrawerTarget?.GetValue(drawer) is Type drawn)
-                    Link(script, drawn, EdgeKind.EditorFor, $"[CustomPropertyDrawer(typeof({drawn.Name}))] {type.Name}", index, nodes);
+                    Link(node, drawn, EdgeKind.EditorFor, $"[CustomPropertyDrawer(typeof({drawn.Name}))] {type.Name}", context);
             }
         }
 
-        private static void Link(Node source, Type targetType, EdgeKind kind, string text, ScriptTypeIndex index, NodeFactory nodes)
+        private static void Link(Node source, Type targetType, EdgeKind kind, string text, Context context)
         {
-            string guid = index.GetScriptGuid(targetType);
-            if (guid == null)
-                return;
-            Node target = nodes.GetByGuid(guid);
+            Node target = ResolveTarget(targetType, context);
             if (target != null && target.Id != source.Id)
-                nodes.Graph.AddEdge(source.Id, target.Id, kind, LinkDetail.FromText(kind, text));
+                context.Graph.AddEdge(source.Id, target.Id, kind, LinkDetail.FromText(kind, text));
+        }
+
+        /// <summary>
+        /// Node of a used type: its own type node, else the one of the type declaring it; for a type of a script not
+        /// read (a package outside the scan), the script file, as Unity knows it.
+        /// </summary>
+        private static Node ResolveTarget(Type type, Context context)
+        {
+            for (Type current = type; current != null; current = current.DeclaringType)
+            {
+                Type definition = CodeUsageScanner.Normalize(current);
+                if (definition != null && context.NodeOfType.TryGetValue(definition, out Node node))
+                    return node;
+            }
+
+            Type outermost = CodeUsageScanner.GetOutermost(type);
+            string guid = context.Index.GetScriptGuid(outermost);
+            Node file = guid != null ? context.Nodes.GetByGuid(guid) : null;
+            if (file != null && file.IsFileWithTypes)
+                return CodeTypeNodes.GetMainType(context.Graph, file) ?? file;
+            return file;
         }
 
         private static string Pretty(Type type) => CodeUsageScanner.Pretty(type);

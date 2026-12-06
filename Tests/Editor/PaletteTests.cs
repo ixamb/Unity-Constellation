@@ -5,7 +5,7 @@ using Constellation.Editor.UI;
 using NUnit.Framework;
 using UnityEngine;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class PaletteTests
     {
@@ -38,7 +38,7 @@ namespace Constellation.Tests
             foreach (EdgeKind kind in AllKinds)
             {
                 int groups = new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft,
-                        LinkGroup.Singletons, LinkGroup.StaticAccesses, LinkGroup.ComponentLookups }
+                        LinkGroup.Singletons, LinkGroup.StaticAccesses, LinkGroup.ComponentLookups, LinkGroup.Declarations }
                     .Count(g => (ConstellationPalette.GetKinds(g) & kind) != 0);
                 Assert.AreEqual(1, groups, kind + " belongs to exactly one group of the Links menu");
             }

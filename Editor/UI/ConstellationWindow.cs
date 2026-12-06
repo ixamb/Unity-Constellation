@@ -39,7 +39,7 @@ namespace Constellation.Editor.UI
         {
             public LinkGroup visibleLinks = LinkGroup.All;
 
-            /// <summary>1: the code-usage link groups exist (older preferences did not know them).</summary>
+            /// <summary>1: the code-usage link groups exist; 2: the declarations group exists (older preferences did not know them).</summary>
             public int version;
             public int hiddenKinds;
             public int graphDepth = 2;
@@ -189,7 +189,7 @@ namespace Constellation.Editor.UI
         /// <summary>Shows the asset with the given GUID, in <paramref name="showView"/> or in the current view.</summary>
         private void FocusOn(string guid, bool scanIfNeeded, View? showView = null)
         {
-            targetGuid = guid;
+            targetGuid = ResolveTarget(guid);
             if (showView.HasValue)
                 view = showView.Value;
             else if (view == View.Unused || view == View.Map)
@@ -240,6 +240,16 @@ namespace Constellation.Editor.UI
             Refresh();
         }
 
+        /// <summary>A script file declaring a single type is shown as that type (the file only groups types).</summary>
+        private static string ResolveTarget(string id)
+        {
+            DependencyGraph graph = ConstellationIndex.Graph;
+            if (graph == null || !graph.TryGetNode(id, out Node node) || !node.IsFileWithTypes)
+                return id;
+            var types = CodeTypeNodes.GetTypes(graph, node).Take(2).ToList();
+            return types.Count == 1 ? types[0].Id : id;
+        }
+
         private void OnSelectionChange()
         {
             if (!followSelection)
@@ -248,7 +258,7 @@ namespace Constellation.Editor.UI
             if (string.IsNullOrEmpty(path) || AssetDatabase.IsValidFolder(path))
                 return;
             string guid = AssetDatabase.AssetPathToGUID(path);
-            if (guid != targetGuid)
+            if (ResolveTarget(guid) != targetGuid)
                 FocusOn(guid, scanIfNeeded: false);
         }
 
@@ -402,6 +412,8 @@ namespace Constellation.Editor.UI
             visibleLinks = preferences.visibleLinks;
             if (preferences.version < 1)
                 visibleLinks |= LinkGroup.Singletons | LinkGroup.StaticAccesses | LinkGroup.ComponentLookups; // new groups: shown
+            if (preferences.version < 2)
+                visibleLinks |= LinkGroup.Declarations;
             hiddenKinds = preferences.hiddenKinds;
             graphDepth = Mathf.Clamp(preferences.graphDepth, 1, 5);
             graphDirection = preferences.graphDirection;
@@ -426,7 +438,7 @@ namespace Constellation.Editor.UI
             string json = JsonUtility.ToJson(new Preferences
             {
                 visibleLinks = visibleLinks,
-                version = 1,
+                version = 2,
                 hiddenKinds = hiddenKinds,
                 graphDepth = graphDepth,
                 graphDirection = graphDirection,
@@ -479,7 +491,7 @@ namespace Constellation.Editor.UI
 
             Node target = null;
             graph?.TryGetNode(targetGuid, out target);
-            string targetPath = string.IsNullOrEmpty(targetGuid) ? null : AssetDatabase.GUIDToAssetPath(targetGuid);
+            string targetPath = target?.Path ?? (string.IsNullOrEmpty(targetGuid) ? null : AssetDatabase.GUIDToAssetPath(targetGuid));
             _targetField.SetValueWithoutNotify(string.IsNullOrEmpty(targetPath) ? null : AssetDatabase.LoadMainAssetAtPath(targetPath));
 
             _content.Clear();
@@ -807,7 +819,7 @@ namespace Constellation.Editor.UI
                 _ => (visibleLinks & LinkGroup.All) == LinkGroup.None ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
             linksMenu.menu.AppendSeparator();
             foreach (LinkGroup group in new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft,
-                         LinkGroup.Singletons, LinkGroup.StaticAccesses, LinkGroup.ComponentLookups })
+                         LinkGroup.Singletons, LinkGroup.StaticAccesses, LinkGroup.ComponentLookups, LinkGroup.Declarations })
             {
                 linksMenu.menu.AppendAction(ConstellationPalette.GetLabel(group), _ => { visibleLinks ^= group; Refresh(); },
                     _ => (visibleLinks & group) != 0 ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
@@ -888,7 +900,7 @@ namespace Constellation.Editor.UI
                     // Scripts only, grouped by the assembly that compiles them.
                     ScriptAssemblies assemblies = GetScriptAssemblies();
                     _projectMap = new ProjectMap(graph,
-                        node => node.InScope && assemblies.GetAssembly(node) != null,
+                        node => node.InScope && !node.IsFileWithTypes && assemblies.GetAssembly(node) != null,
                         unusedIds,
                         assemblies.GetGroupPath);
                 }
@@ -897,14 +909,14 @@ namespace Constellation.Editor.UI
                     // Scripts only, grouped by the namespace of their class.
                     ScriptAssemblies assemblies = GetScriptAssemblies();
                     _projectMap = new ProjectMap(graph,
-                        node => node.InScope && assemblies.GetAssembly(node) != null,
+                        node => node.InScope && !node.IsFileWithTypes && assemblies.GetAssembly(node) != null,
                         unusedIds,
                         CodeNamespaces.GetGroupPath);
                 }
                 else
                 {
                     _projectMap = new ProjectMap(graph,
-                        node => (node.InScope || node.Kind == NodeKind.Missing) && (hidden & (1 << (int)node.Kind)) == 0,
+                        node => (node.InScope || node.Kind == NodeKind.Missing) && !node.IsFileWithTypes && (hidden & (1 << (int)node.Kind)) == 0,
                         unusedIds);
                 }
                 _projectMapRevision = ConstellationIndex.Revision;
@@ -1238,14 +1250,33 @@ namespace Constellation.Editor.UI
             Label name = new(node.Name);
             name.AddToClassList("cst-header-name");
             texts.Add(name);
-            string type = node.ClassName ?? node.TypeName;
-            Label details = new($"{node.Kind}{(type != null ? $" ({type})" : string.Empty)} · {node.Path}");
+            Label details = new($"{DescribeKind(node)} · {node.Path}") { enableRichText = false };
             details.AddToClassList("cst-dim");
             texts.Add(details);
+            if (node.Summary != null && ConstellationSettings.ShowLinkSummaries)
+            {
+                // The documentation of a code type, in full, under its kind and path.
+                Label summary = new(node.Summary) { enableRichText = false };
+                summary.AddToClassList("cst-summary");
+                summary.AddToClassList("cst-summary--header");
+                texts.Add(summary);
+            }
             header.Add(texts);
 
             header.RegisterCallback<ClickEvent>(_ => Ping(node));
             return header;
+        }
+
+        /// <summary>"class (MonoBehaviour)", "abstract class", "Prefab (GameObject)"…</summary>
+        private static string DescribeKind(Node node)
+        {
+            if (node.IsCodeType)
+            {
+                string unityBase = node.TypeName != null && node.TypeName != "MonoScript" ? $" ({node.TypeName})" : string.Empty;
+                return CodeTypeNodes.Describe(node) + unityBase;
+            }
+            string type = node.ClassName ?? node.TypeName;
+            return $"{node.Kind}{(type != null ? $" ({type})" : string.Empty)}";
         }
 
         private VisualElement CreateSection(string title, Node root, LinkDirection direction)
@@ -1285,7 +1316,8 @@ namespace Constellation.Editor.UI
             VisualElement entry = new();
             VisualElement row = new();
             row.AddToClassList("cst-row");
-            row.tooltip = node.ClassName != null ? $"{node.Path}\n{node.ClassName}" : node.Path;
+            row.tooltip = (node.ClassName != null ? $"{node.Path}\n{node.ClassName}" : node.Path)
+                + (node.Summary != null ? "\n\n" + node.Summary : string.Empty);
             entry.Add(row);
 
             bool isCycle = chain.Contains(node.Id);
@@ -1304,24 +1336,32 @@ namespace Constellation.Editor.UI
             name.AddToClassList("cst-name");
             row.Add(name);
 
-            Label kind = new(node.Kind.ToString());
+            Label kind = new(node.IsCodeType ? CodeTypeNodes.Describe(node) : node.Kind.ToString());
             kind.AddToClassList("cst-kind");
             row.Add(kind);
 
             if (node.Kind == NodeKind.Missing)
                 row.Add(CreateTag(node.Id.StartsWith("unresolved:", System.StringComparison.Ordinal) ? "unresolved" : "missing", "cst-tag--missing"));
-            if (edge != null)
+            if (edge != null && ConstellationSettings.ShowLinkTags)
             {
                 foreach ((string text, EdgeKind linkKind) in GetEdgeTags(edge, direction))
                     row.Add(linkKind == EdgeKind.None ? CreateTag(text, null) : CreateLinkTag(text, linkKind));
             }
-            if (expandable)
+            if (expandable && ConstellationSettings.ShowLinkCounts)
                 row.Add(CreateTag(childCount.ToString(), null));
             if (isCycle)
                 row.Add(CreateTag("cycle", "cst-tag--cycle"));
             if (!node.InScope && node.Kind != NodeKind.Missing)
                 row.Add(CreateTag("out of scope", null));
 
+            if (node.Summary != null && ConstellationSettings.ShowLinkSummaries)
+            {
+                // One line under the name; the whole text is in the row's tooltip.
+                Label summary = new(node.Summary) { enableRichText = false, pickingMode = PickingMode.Ignore };
+                summary.AddToClassList("cst-summary");
+                summary.AddToClassList("cst-summary--row");
+                entry.Add(summary);
+            }
             if (ConstellationSettings.ShowLinkDetails && edge != null && edge.Details.Count > 0)
                 entry.Add(CreateDetails(edge));
 
@@ -1408,6 +1448,8 @@ namespace Constellation.Editor.UI
                 yield return (forward ? "static access" : "static used", EdgeKind.StaticAccess);
             if (edge.Has(EdgeKind.ComponentLookup))
                 yield return (forward ? "GetComponent" : "looked up", EdgeKind.ComponentLookup);
+            if (edge.Has(EdgeKind.DeclaredIn))
+                yield return (forward ? "declared in" : "declares", EdgeKind.DeclaredIn);
         }
 
         /// <summary>A tag in the color of its link kind, as the link is drawn in the constellation.</summary>

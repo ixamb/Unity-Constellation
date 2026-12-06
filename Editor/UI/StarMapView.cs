@@ -25,7 +25,17 @@ namespace Constellation.Editor.UI
         private const float DragAlpha = 0.12f;
 
         private readonly VisualElement _labelLayer;
+        private readonly VisualElement _infoBox;
         private readonly Label _infoLabel;
+
+        /// <summary>Details of the hovered asset or code type; the plain label says the rest (links, zones, the view).</summary>
+        private readonly NodeCardView _card;
+
+        /// <summary>Mouse and keyboard controls, bottom right, shown while the "?" button is on.</summary>
+        private readonly VisualElement _controls;
+
+        private readonly Button _helpButton;
+        private bool _controlsShown;
         private readonly VisualElement _legend;
         private readonly Dictionary<string, Label> _labels = new(StringComparer.Ordinal);
         private readonly Dictionary<string, MapItem> _items = new(StringComparer.Ordinal);
@@ -45,6 +55,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>"+12" next to the items that have links the view does not show.</summary>
         private readonly Dictionary<string, Label> _badges = new(StringComparer.Ordinal);
+
+        /// <summary>Letter of the kind of a code type drawn as a box (C, I, S, R, E, D).</summary>
+        private readonly Dictionary<string, Label> _kindLetters = new(StringComparer.Ordinal);
 
         private MapModel _model;
         private ForceLayout _simulation;
@@ -72,27 +85,43 @@ namespace Constellation.Editor.UI
             _labelLayer.AddToClassList("cst-graph-labels");
             Add(_labelLayer);
 
-            _infoLabel = new Label { pickingMode = PickingMode.Ignore };
-            _infoLabel.AddToClassList("cst-graph-info");
-            Add(_infoLabel);
+            _infoBox = new VisualElement { pickingMode = PickingMode.Ignore };
+            _infoBox.AddToClassList("cst-graph-info");
+            // Rich text off: names like List<T> are shown as written.
+            _infoLabel = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
+            _infoLabel.AddToClassList("cst-graph-info-text");
+            _card = new NodeCardView();
+            _infoBox.Add(_infoLabel);
+            _infoBox.Add(_card);
+            Add(_infoBox);
 
+            // Bottom bar: the legend on the left; on the right, the "?" button and, above it while it is on, the controls.
+            VisualElement bottom = new() { pickingMode = PickingMode.Ignore };
+            bottom.AddToClassList("cst-graph-bottom");
             _legend = new VisualElement { pickingMode = PickingMode.Ignore };
             _legend.AddToClassList("cst-graph-legend");
-            Add(_legend);
+            bottom.Add(_legend);
+            VisualElement help = new() { pickingMode = PickingMode.Ignore };
+            help.AddToClassList("cst-graph-help");
+            _controls = new VisualElement { pickingMode = PickingMode.Ignore };
+            _controls.AddToClassList("cst-graph-controls");
+            help.Add(_controls);
+            VisualElement helpGroup = new();
+            helpGroup.AddToClassList("cst-graph-actions-group");
+            _helpButton = new Button(() => SetControlsShown(!_controlsShown)) { text = "?", tooltip = "Show the mouse and keyboard controls" };
+            _helpButton.AddToClassList("cst-graph-action");
+            _helpButton.AddToClassList("cst-graph-action--icon");
+            _helpButton.AddToClassList("cst-graph-help-button");
+            helpGroup.Add(_helpButton);
+            KeepPointer(helpGroup);
+            help.Add(helpGroup);
+            bottom.Add(help);
+            Add(bottom);
 
-            // Buttons over the map, top right: clicks, hovers and the wheel stay theirs (no pan, zoom or menu).
+            // Buttons over the map, top right.
             Actions = new VisualElement();
             Actions.AddToClassList("cst-graph-actions");
-            Actions.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation());
-            Actions.RegisterCallback<PointerUpEvent>(evt => evt.StopPropagation());
-            Actions.RegisterCallback<PointerMoveEvent>(evt =>
-            {
-                evt.StopPropagation();
-                if (_draggedId == null && !_panning)
-                    SetHovered(null, null, null);
-            });
-            Actions.RegisterCallback<WheelEvent>(evt => evt.StopPropagation());
-            Actions.RegisterCallback<ContextualMenuPopulateEvent>(evt => evt.StopPropagation());
+            KeepPointer(Actions);
             Add(Actions);
 
             RegisterCallback<PointerDownEvent>(OnPointerDown);
@@ -159,6 +188,8 @@ namespace Constellation.Editor.UI
             _pathNodes.Clear();
             _pathLinks.Clear();
             _badges.Clear();
+            _kindLetters.Clear();
+            _card.Hide(); // ids may stay while what they show changes
             _hoveredId = _draggedId = _hoveredZoneId = null;
             _hoveredLink = null;
 
@@ -198,6 +229,15 @@ namespace Constellation.Editor.UI
                     label.style.color = IsBoxed(item) ? Color.Lerp(item.Color, Color.white, 0.55f) : item.Color;
                     _labelLayer.Add(label);
                     _labels[item.Id] = label;
+                    if (IsBoxed(item) && item.Node?.IsCodeType == true)
+                    {
+                        Label letter = new(CodeTypeGlyph.GetLetter(item.Node.CodeType)) { pickingMode = PickingMode.Ignore };
+                        letter.AddToClassList("cst-graph-kind-letter");
+                        letter.EnableInClassList("cst-graph-kind-letter--abstract", (item.Node.CodeTraits & CodeTypeTraits.Abstract) != 0);
+                        letter.style.color = Color.Lerp(item.Color, Color.white, 0.75f);
+                        _labelLayer.Add(letter);
+                        _kindLetters[item.Id] = letter;
+                    }
                     if (item.HiddenLinks > 0)
                     {
                         Label badge = new("+" + item.HiddenLinks) { pickingMode = PickingMode.Ignore };
@@ -224,6 +264,7 @@ namespace Constellation.Editor.UI
             }
 
             BuildLegend();
+            BuildControls();
             UpdateInfo();
             _calmFrames = 0;
             _ticker.Resume();
@@ -905,13 +946,20 @@ namespace Constellation.Editor.UI
 
             Color core = color;
             core.a = dim;
-            painter.fillColor = core;
-            Circle(painter, position, radius);
-            painter.Fill();
+            if (item.Node?.IsCodeType == true)
+            {
+                CodeTypeGlyph.Draw(painter, position, radius, item.Node.CodeType, item.Node.CodeTraits, core);
+            }
+            else
+            {
+                painter.fillColor = core;
+                Circle(painter, position, radius);
+                painter.Fill();
 
-            painter.fillColor = new Color(1f, 1f, 1f, 0.85f * dim);
-            Circle(painter, position, radius * 0.35f);
-            painter.Fill();
+                painter.fillColor = new Color(1f, 1f, 1f, 0.85f * dim);
+                Circle(painter, position, radius * 0.35f);
+                painter.Fill();
+            }
 
             bool searchHit = MatchesSearch(item);
             bool unusedHit = _model.HighlightUnused && item.UnusedFraction > 0f;
@@ -982,9 +1030,30 @@ namespace Constellation.Editor.UI
 
             Color border = color;
             border.a = dim;
-            painter.strokeColor = border;
-            painter.lineWidth = item.IsCenter ? 2f : 1.2f;
-            painter.Stroke();
+            bool codeType = item.Node?.IsCodeType == true;
+            if (codeType && item.Node.CodeType == CodeTypeKind.Interface)
+            {
+                // An interface has no body of its own: dashed outline.
+                DashedRect(painter, box, border, item.IsCenter ? 2f : 1.2f);
+            }
+            else
+            {
+                painter.strokeColor = border;
+                painter.lineWidth = item.IsCenter ? 2f : 1.2f;
+                painter.Stroke();
+            }
+
+            if (codeType && _zoom >= MinBoxTextZoom)
+            {
+                // The square of the kind letter, on the left.
+                float inset = 2f;
+                Rect square = new(box.xMin + inset, box.yMin + inset, GetKindBadgeWidth() - inset * 2f, box.height - inset * 2f);
+                Color tint = color;
+                tint.a = 0.55f * dim;
+                painter.fillColor = tint;
+                RoundedRect(painter, square, Mathf.Max(1f, corner - inset));
+                painter.Fill();
+            }
 
             bool searchHit = MatchesSearch(item);
             bool unusedHit = _model.HighlightUnused && item.UnusedFraction > 0f;
@@ -1009,6 +1078,9 @@ namespace Constellation.Editor.UI
                 DashedRect(painter, Inflate(box, 6f), dashes, 1.2f);
             }
         }
+
+        /// <summary>Width on screen of the letter square of a code type's box.</summary>
+        private float GetKindBadgeWidth() => MapModelBuilder.KindBadgeWidth * BoxScale;
 
         /// <summary>Gray dashes around an asset that a player build does not include.</summary>
         private static Color NotInBuildColor => new(0.75f, 0.78f, 0.85f, 1f);
@@ -1148,6 +1220,9 @@ namespace Constellation.Editor.UI
                     float fontSize = item.IsCenter ? MapModelBuilder.CenterNodeBoxFontSize : MapModelBuilder.NodeBoxFontSize;
                     bool readable = _zoom >= MinBoxTextZoom && (!IsFocused || highlighted);
                     label.style.display = readable ? DisplayStyle.Flex : DisplayStyle.None;
+                    _kindLetters.TryGetValue(body.Id, out Label letter);
+                    if (letter != null)
+                        letter.style.display = label.style.display;
                     if (!readable)
                         continue;
                     Rect box = GetScreenBox(body);
@@ -1156,6 +1231,17 @@ namespace Constellation.Editor.UI
                     label.style.width = box.width;
                     label.style.height = box.height;
                     label.style.fontSize = fontSize;
+                    if (letter != null)
+                    {
+                        // The letter sits in its own square on the left; the name is centered in the rest.
+                        float badgeWidth = GetKindBadgeWidth();
+                        label.style.paddingLeft = badgeWidth;
+                        letter.style.left = box.xMin;
+                        letter.style.top = box.yMin;
+                        letter.style.width = badgeWidth;
+                        letter.style.height = box.height;
+                        letter.style.fontSize = fontSize;
+                    }
                     continue;
                 }
                 bool visible = item.IsCluster
@@ -1214,12 +1300,72 @@ namespace Constellation.Editor.UI
             if (_model == null)
             {
                 _infoLabel.text = string.Empty;
+                ShowCard(null);
                 return;
             }
             MapZone zone = _hoveredZoneId != null ? _model.Zones.FirstOrDefault(z => z.Id == _hoveredZoneId) : null;
-            _infoLabel.text = _hoveredId != null && _items.TryGetValue(_hoveredId, out MapItem item) && item.Info != null
-                ? item.Info
-                : _hoveredLink?.Info ?? zone?.Info ?? _model.Summary;
+            MapItem hovered = _hoveredId != null && _items.TryGetValue(_hoveredId, out MapItem item) ? item : null;
+            if (hovered?.Card != null)
+            {
+                ShowCard(hovered);
+                return;
+            }
+            ShowCard(null);
+            _infoLabel.text = hovered?.Info ?? _hoveredLink?.Info ?? zone?.Info ?? _model.Summary;
+        }
+
+        /// <summary>The card of an asset in place of the plain label, or the label again (null).</summary>
+        private void ShowCard(MapItem item)
+        {
+            bool card = item != null;
+            if (card)
+                _card.Show(item);
+            else
+                _card.Hide();
+            _card.style.display = card ? DisplayStyle.Flex : DisplayStyle.None;
+            _infoLabel.style.display = card ? DisplayStyle.None : DisplayStyle.Flex;
+            _infoBox.EnableInClassList("cst-graph-info--card", card);
+        }
+
+        /// <summary>Buttons over the map: clicks, hovers and the wheel stay theirs (no pan, zoom or menu).</summary>
+        private void KeepPointer(VisualElement element)
+        {
+            element.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation());
+            element.RegisterCallback<PointerUpEvent>(evt => evt.StopPropagation());
+            element.RegisterCallback<PointerMoveEvent>(evt =>
+            {
+                evt.StopPropagation();
+                if (_draggedId == null && !_panning)
+                    SetHovered(null, null, null);
+            });
+            element.RegisterCallback<WheelEvent>(evt => evt.StopPropagation());
+            element.RegisterCallback<ContextualMenuPopulateEvent>(evt => evt.StopPropagation());
+        }
+
+        private void SetControlsShown(bool shown)
+        {
+            _controlsShown = shown;
+            _helpButton.EnableInClassList("cst-graph-action--on", shown);
+            _helpButton.tooltip = shown ? "Hide the controls" : "Show the mouse and keyboard controls";
+            _controls.style.display = shown && _controls.childCount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        private void BuildControls()
+        {
+            _controls.Clear();
+            foreach ((string input, string action) in _model.Controls)
+            {
+                VisualElement row = new() { pickingMode = PickingMode.Ignore };
+                row.AddToClassList("cst-graph-control");
+                Label key = new(input) { pickingMode = PickingMode.Ignore, enableRichText = false };
+                key.AddToClassList("cst-graph-control-key");
+                Label text = new(action) { pickingMode = PickingMode.Ignore, enableRichText = false };
+                text.AddToClassList("cst-graph-control-action");
+                row.Add(key);
+                row.Add(text);
+                _controls.Add(row);
+            }
+            SetControlsShown(_controlsShown);
         }
 
         private void BuildLegend()
@@ -1242,6 +1388,8 @@ namespace Constellation.Editor.UI
                 entry.Add(new Label(kind.ToString()));
                 kindsRow.Add(entry);
             }
+            foreach ((CodeTypeKind kind, Color color) in GetCodeKindsShown())
+                kindsRow.Add(CreateCodeKindEntry(kind, color));
             if (_model.ShowBuildStatus && _model.Items.Any(i => i.Build.Known && !i.Build.Included))
             {
                 VisualElement entry = new();
@@ -1296,6 +1444,47 @@ namespace Constellation.Editor.UI
         /// <summary>The legend is drawn over the map: it must not catch clicks, hovers or wheel events.</summary>
         private static void IgnorePointer(VisualElement root) =>
             root.Query<VisualElement>().ForEach(element => element.pickingMode = PickingMode.Ignore);
+
+        /// <summary>Kinds of code types on the map, in a fixed order, with the color of the first one met.</summary>
+        private List<(CodeTypeKind kind, Color color)> GetCodeKindsShown()
+        {
+            var colors = new Dictionary<CodeTypeKind, Color>();
+            foreach (MapItem item in _model.Items)
+            {
+                if (item.Node?.IsCodeType == true && !colors.ContainsKey(item.Node.CodeType))
+                    colors[item.Node.CodeType] = item.Color;
+            }
+            var shown = new List<(CodeTypeKind, Color)>();
+            foreach (CodeTypeKind kind in CodeTypeGlyph.Kinds)
+            {
+                if (colors.TryGetValue(kind, out Color color))
+                    shown.Add((kind, color));
+            }
+            return shown;
+        }
+
+        /// <summary>Legend entry of a code kind: its shape (round nodes) or its letter (boxes).</summary>
+        private VisualElement CreateCodeKindEntry(CodeTypeKind kind, Color color)
+        {
+            VisualElement entry = new();
+            entry.AddToClassList("cst-graph-legend-item");
+            if (_model.NodeStyle == NodeStyle.Boxes)
+            {
+                Label letter = new(CodeTypeGlyph.GetLetter(kind));
+                letter.AddToClassList("cst-graph-legend-letter");
+                letter.style.backgroundColor = new Color(color.r, color.g, color.b, 0.55f);
+                entry.Add(letter);
+            }
+            else
+            {
+                VisualElement marker = new() { style = { width = 11, height = 11, marginRight = 4 } };
+                marker.generateVisualContent += context =>
+                    CodeTypeGlyph.Draw(context.painter2D, marker.contentRect.center, 3.5f, kind, CodeTypeTraits.None, color);
+                entry.Add(marker);
+            }
+            entry.Add(new Label(CodeTypeGlyph.GetLabel(kind)));
+            return entry;
+        }
 
         private static VisualElement CreateLinkEntry(Color color, string label)
         {

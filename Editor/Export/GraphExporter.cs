@@ -54,7 +54,7 @@ namespace Constellation.Editor.Export
         public const string Generator = "Unity-Constellation";
 
         private const EdgeKind CodeKinds = EdgeKind.Inherits | EdgeKind.FieldType | EdgeKind.RequiresComponent | EdgeKind.EditorFor
-            | EdgeKind.SingletonAccess | EdgeKind.StaticAccess | EdgeKind.ComponentLookup;
+            | EdgeKind.SingletonAccess | EdgeKind.StaticAccess | EdgeKind.ComponentLookup | EdgeKind.DeclaredIn;
 
         // ---------- JSON ----------
 
@@ -247,6 +247,7 @@ namespace Constellation.Editor.Export
             if ((kinds & EdgeKind.SingletonAccess) != 0) parts.Add("singleton");
             if ((kinds & EdgeKind.ComponentLookup) != 0) parts.Add("lookup");
             if ((kinds & EdgeKind.StaticAccess) != 0) parts.Add("static");
+            if ((kinds & EdgeKind.DeclaredIn) != 0) parts.Add("declared in");
             if (parts.Count == 0 && (kinds & EdgeKind.References) != 0) parts.Add("ref");
             return string.Join(", ", parts);
         }

@@ -4,7 +4,7 @@ using Constellation.Editor.Core;
 using Constellation.Editor.UI;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     /// <summary>What the constellation tells beyond the links: hidden links, path to the center, build inclusion.</summary>
     public class ConstellationInsightTests
@@ -12,7 +12,7 @@ namespace Constellation.Tests
         // e2 → e1 → center → b → c → d, and center → b2 (code link)
         private static DependencyGraph CreateChain()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             foreach (string id in new[] { "center", "b", "c", "d", "e1", "e2", "b2" })
                 graph.AddOrGetNode(id, $"Assets/{id}.prefab", NodeKind.Prefab, null, true);
             graph.AddEdge("center", "b", EdgeKind.References);
@@ -83,7 +83,7 @@ namespace Constellation.Tests
         [Test]
         public void PathToCenter_KeepsEveryShortestChain()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             foreach (string id in new[] { "center", "a", "b", "leaf" })
                 graph.AddOrGetNode(id, $"Assets/{id}.asset", NodeKind.ScriptableObject, null, true);
             graph.AddEdge("center", "a", EdgeKind.References);
@@ -100,7 +100,7 @@ namespace Constellation.Tests
 
         private static DependencyGraph CreateProject()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("main", "Assets/Scenes/Main.unity", NodeKind.Scene, null, true);
             graph.AddOrGetNode("level", "Assets/Prefabs/Level.prefab", NodeKind.Prefab, null, true);
             graph.AddOrGetNode("player", "Assets/Prefabs/Player.prefab", NodeKind.Prefab, null, true);
@@ -124,7 +124,7 @@ namespace Constellation.Tests
         public void Build_FollowsSerializedLinksFromTheRoots()
         {
             DependencyGraph graph = CreateProject();
-            var build = new BuildAnalysis(graph, new[] { ("main", "scene in build"), ("icon", "Resources folder") });
+            BuildAnalysis build = new BuildAnalysis(graph, new[] { ("main", "scene in build"), ("icon", "Resources folder") });
             BuildStatus Status(string id) => build.GetStatus(graph.TryGetNode(id, out Node node) ? node : null);
 
             Assert.AreEqual((true, "scene in build"), (Status("main").Included, Status("main").Reason));
@@ -141,13 +141,13 @@ namespace Constellation.Tests
         public void Build_ScriptsDependOnTheirAssembly()
         {
             DependencyGraph graph = CreateProject();
-            var byPath = new BuildAnalysis(graph, new[] { ("main", "scene in build") });
+            BuildAnalysis byPath = new BuildAnalysis(graph, new[] { ("main", "scene in build") });
             graph.TryGetNode("move", out Node move);
             graph.TryGetNode("tool", out Node tool);
             Assert.AreEqual((true, "compiled into the player"), (byPath.GetStatus(move).Included, byPath.GetStatus(move).Reason));
             Assert.AreEqual((false, "editor-only code"), (byPath.GetStatus(tool).Included, byPath.GetStatus(tool).Reason));
 
-            var byAssembly = new BuildAnalysis(graph, new[] { ("main", "scene in build") }, node => node.Id == "tool");
+            BuildAnalysis byAssembly = new BuildAnalysis(graph, new[] { ("main", "scene in build") }, node => node.Id == "tool");
             Assert.IsFalse(byAssembly.GetStatus(move).Included);
             Assert.IsTrue(byAssembly.GetStatus(tool).Included);
         }
@@ -155,12 +155,12 @@ namespace Constellation.Tests
         [Test]
         public void Build_LongChainsAreShortened()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             for (int i = 0; i < 7; i++)
                 graph.AddOrGetNode("n" + i, $"Assets/N{i}.prefab", NodeKind.Prefab, null, true);
             for (int i = 0; i < 6; i++)
                 graph.AddEdge("n" + i, "n" + (i + 1), EdgeKind.PrefabInstance);
-            var build = new BuildAnalysis(graph, new[] { ("n0", "AssetBundle \"world\"") });
+            BuildAnalysis build = new BuildAnalysis(graph, new[] { ("n0", "AssetBundle \"world\"") });
             graph.TryGetNode("n6", out Node last);
             Assert.AreEqual("AssetBundle \"world\" N0.prefab → … → N3.prefab → N4.prefab → N5.prefab", build.GetStatus(last).Reason);
         }
@@ -169,7 +169,7 @@ namespace Constellation.Tests
         public void Model_CarriesDepthHiddenLinksAndBuild()
         {
             DependencyGraph graph = CreateProject();
-            var build = new BuildAnalysis(graph, new[] { ("main", "scene in build") });
+            BuildAnalysis build = new BuildAnalysis(graph, new[] { ("main", "scene in build") });
             Neighborhood hood = Neighborhood.Extract(graph, "level", 1, NeighborhoodDirection.Both);
             (MapModel model, _) = MapModelBuilder.FromNeighborhood(hood, buildStatusOf: build.GetStatus);
 

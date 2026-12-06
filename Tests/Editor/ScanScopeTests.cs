@@ -1,7 +1,7 @@
 using Constellation.Editor.Core;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class ScanScopeTests
     {

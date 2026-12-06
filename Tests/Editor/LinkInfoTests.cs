@@ -4,13 +4,13 @@ using Constellation.Editor.Core;
 using Constellation.Editor.UI;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class LinkInfoTests
     {
         private static DependencyGraph CreateGraph()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("player", "Assets/Game/Player.prefab", NodeKind.Prefab, null, true);
             graph.AddOrGetNode("enemy", "Assets/Game/Enemy.prefab", NodeKind.Prefab, null, true);
             graph.AddOrGetNode("health", "Assets/Scripts/Health.cs", NodeKind.Script, null, true);
@@ -23,7 +23,7 @@ namespace Constellation.Tests
         [Test]
         public void StarLink_ListsItsKindsAndDetails()
         {
-            var map = new ProjectMap(CreateGraph(), n => n.InScope);
+            ProjectMap map = new ProjectMap(CreateGraph(), n => n.InScope);
             var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Game", "dir:Assets/Scripts" };
             (MapModel model, _) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false);
 
@@ -36,7 +36,7 @@ namespace Constellation.Tests
         [Test]
         public void ClusterLink_ListsTheAssetsItAggregates()
         {
-            var map = new ProjectMap(CreateGraph(), n => n.InScope);
+            ProjectMap map = new ProjectMap(CreateGraph(), n => n.InScope);
             (MapModel model, _) = MapModelBuilder.FromProjectMap(map, new HashSet<string> { "dir:Assets" }, null, null, false);
 
             MapLink link = model.Links.Single();
@@ -48,7 +48,7 @@ namespace Constellation.Tests
         [Test]
         public void LongLists_AreCut()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("a", "Assets/A.prefab", NodeKind.Prefab, null, true);
             graph.AddOrGetNode("b", "Assets/B.mat", NodeKind.Material, null, true);
             Edge edge = null;

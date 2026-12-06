@@ -50,11 +50,39 @@ namespace Constellation.Editor.UI
             details.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkDetails = evt.newValue);
             links.Add(details);
 
+            Toggle tags = new("Show link tags")
+            {
+                value = ConstellationSettings.ShowLinkTags,
+                tooltip = "After each asset, how it is linked: \"instance\", \"variant of\", \"script\", \"inherits\", \"field\"…",
+            };
+            tags.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkTags = evt.newValue);
+            links.Add(tags);
+
+            Toggle counts = new("Show link counts")
+            {
+                value = ConstellationSettings.ShowLinkCounts,
+                tooltip = "After each asset, how many links it has in the same direction: what expanding it shows.",
+            };
+            counts.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkCounts = evt.newValue);
+            links.Add(counts);
+
+            Toggle summaries = new("Show code summaries")
+            {
+                value = ConstellationSettings.ShowLinkSummaries,
+                tooltip = "Under each class, interface, struct… the summary of its documentation (///), on one line; "
+                          + "in full in the header. The tooltip of a row always has it.",
+            };
+            summaries.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkSummaries = evt.newValue);
+            links.Add(summaries);
+
             // Kept in sync when a setting changes elsewhere (another window, a script).
             void OnChanged()
             {
                 nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
                 details.SetValueWithoutNotify(ConstellationSettings.ShowLinkDetails);
+                tags.SetValueWithoutNotify(ConstellationSettings.ShowLinkTags);
+                counts.SetValueWithoutNotify(ConstellationSettings.ShowLinkCounts);
+                summaries.SetValueWithoutNotify(ConstellationSettings.ShowLinkSummaries);
             }
             ConstellationSettings.Changed += OnChanged;
             rootVisualElement.RegisterCallback<DetachFromPanelEvent>(_ => ConstellationSettings.Changed -= OnChanged);

@@ -19,7 +19,10 @@ namespace Constellation.Editor.Collectors
             _graph = graph;
             _scope = scope;
             foreach (Node node in graph.Nodes)
-                _nodesByPath[node.Path] = node;
+            {
+                if (!node.IsCodeType) // code types share the path of their script file
+                    _nodesByPath[node.Path] = node;
+            }
         }
 
         public DependencyGraph Graph => _graph;

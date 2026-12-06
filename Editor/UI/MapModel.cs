@@ -57,6 +57,34 @@ namespace Constellation.Editor.UI
     }
 
     /// <summary>One thing drawn on a <see cref="StarMapView"/>: a star (asset) or a nebula (cluster of assets).</summary>
+    /// <summary>Details of an asset or code type, shown as a card when it is hovered.</summary>
+    public sealed class NodeCard
+    {
+        public string Title;
+
+        /// <summary>Tags after the title: the kind ("abstract class", "Prefab") and the Unity type ("MonoBehaviour").</summary>
+        public readonly List<string> Tags = new();
+
+        /// <summary>Full name of a code type when it says more than the title ("Game.Player+State"); else null.</summary>
+        public string FullName;
+
+        public string Path;
+
+        /// <summary>"declares 4 types" for a type whose file declares others; else null.</summary>
+        public string PathNote;
+
+        public string Assembly;
+
+        /// <summary>Constellation: links drawn from and to the item; null on the project map.</summary>
+        public int? Uses, UsedBy;
+
+        public int HiddenLinks;
+        public bool IsCenter;
+        public bool Unused;
+        public BuildStatus Build;
+        public string Summary;
+    }
+
     public sealed class MapItem
     {
         public string Id;
@@ -80,6 +108,12 @@ namespace Constellation.Editor.UI
         public float UnusedFraction;
 
         public bool IsCenter;
+
+        /// <summary>Code types: the summary of their documentation, shown apart under <see cref="Info"/>; null when none.</summary>
+        public string DocSummary;
+
+        /// <summary>Assets and code types: the details shown when hovered (<see cref="Info"/> says the same in plain text).</summary>
+        public NodeCard Card;
 
         /// <summary>
         /// Group the item belongs to (the assembly of a script). Hovering an item highlights every item of its group.
@@ -134,6 +168,9 @@ namespace Constellation.Editor.UI
         public List<MapZone> Zones = new();
 
         /// <summary>Text shown when nothing is hovered.</summary>
+        /// <summary>Mouse and keyboard controls of the view, shown at the bottom right: (input, what it does).</summary>
+        public readonly List<(string input, string action)> Controls = new();
+
         public string Summary;
 
         /// <summary>Kinds listed in the legend.</summary>

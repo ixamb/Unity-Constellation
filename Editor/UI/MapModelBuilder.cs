@@ -9,7 +9,13 @@ namespace Constellation.Editor.UI
     /// <summary>Turns a neighborhood (local mode) or a project map (global mode) into something a <see cref="StarMapView"/> draws.</summary>
     public static class MapModelBuilder
     {
-        private const string Help = "Wheel: zoom · Drag: pan / pin · Click: ping · Double-click: ";
+        /// <summary>Controls of both views, before those of each.</summary>
+        private static readonly (string input, string action)[] CommonControls =
+        {
+            ("Wheel", "zoom"),
+            ("Drag", "pan · move and pin an item"),
+            ("Click", "ping in the Project window"),
+        };
 
         // ---------- Local mode ----------
 
@@ -50,6 +56,8 @@ namespace Constellation.Editor.UI
                     Faded = IsFaded(node),
                     Group = assemblyOf?.Invoke(node),
                     Info = info,
+                    DocSummary = GetDocSummary(node),
+                    Card = CreateCard(node, assemblyOf, outgoing, incoming, hidden, isCenter, false, build),
                     Depth = neighborhood.GetDepth(node.Id),
                     Side = neighborhood.GetSide(node.Id),
                     HiddenLinks = hidden,
@@ -70,8 +78,10 @@ namespace Constellation.Editor.UI
             }
 
             model.Summary = $"{neighborhood.Center.Name} · {neighborhood.Nodes.Count} assets · {neighborhood.Edges.Count} links"
-                + (neighborhood.Truncated ? " (truncated)" : string.Empty)
-                + "\n" + Help + "recenter · F: frame";
+                + (neighborhood.Truncated ? " (truncated)" : string.Empty);
+            model.Controls.AddRange(CommonControls);
+            model.Controls.Add(("Double-click", "recenter on it"));
+            model.Controls.Add(("F", "frame"));
             model.LegendKinds.AddRange(neighborhood.Nodes.Select(n => n.Kind).Distinct().OrderBy(k => k));
             var itemsById = model.Items.ToDictionary(i => i.Id, StringComparer.Ordinal);
             ForceLayout layout = new(neighborhood, box: id => GetNodeBox(model, itemsById[id]));
@@ -125,7 +135,10 @@ namespace Constellation.Editor.UI
                         Faded = IsFaded(node),
                         Group = assemblyOf?.Invoke(node),
                         UnusedFraction = unused ? 1f : 0f,
-                        Info = DescribeNode(node, assemblyOf) + (unused ? "\nNot reachable from any root (unused)" : string.Empty),
+                        Info = DescribeNode(node, assemblyOf) + (unused ? "\nNot reachable from any root (unused)" : string.Empty)
+,
+                        DocSummary = GetDocSummary(node),
+                        Card = CreateCard(node, assemblyOf, null, null, 0, false, unused, BuildStatus.Unknown),
                     });
                     continue;
                 }
@@ -196,9 +209,13 @@ namespace Constellation.Editor.UI
                   + (declared > 0 ? $", {declared} references declared but unused (dashed)" : string.Empty)
                 : $"Project · {map.AssetCount} assets in {map.FolderCount} folders · showing {clusters} clusters, "
                   + $"{model.Items.Count - clusters} assets, {links.Count} links";
-            model.Summary += "\n" + Help + "expand a cluster / open an asset"
-                + (zones ? " · Double-click a zone: collapse it" : string.Empty)
-                + " · Hover: highlight its assembly · Right-click: menu · F: frame";
+            model.Controls.AddRange(CommonControls);
+            model.Controls.Add(("Double-click", "expand a cluster · open an asset"));
+            if (zones)
+                model.Controls.Add(("Double-click zone", "collapse it"));
+            model.Controls.Add(("Hover", "highlight its assembly"));
+            model.Controls.Add(("Right-click", "menu"));
+            model.Controls.Add(("F", "frame"));
             if (zones)
                 AddZones(model, map, expanded, visible, grouping);
             model.LegendKinds.AddRange(map.Root.Composition.Keys.OrderBy(k => k));
@@ -316,17 +333,20 @@ namespace Constellation.Editor.UI
         /// Size of the box of an asset drawn as a box (<see cref="NodeStyle.Boxes"/>), in world units: its name fits
         /// at zoom 1. Clusters stay round (their size tells how many assets they hold).
         /// </summary>
-        public static (float width, float height) GetNodeBoxSize(string label, bool isCenter)
+        public static (float width, float height) GetNodeBoxSize(string label, bool isCenter, bool kindBadge = false)
         {
             float font = isCenter ? CenterNodeBoxFontSize : NodeBoxFontSize;
-            return ((label?.Length ?? 0) * font * (isCenter ? 0.62f : 0.58f) + 14f, font + 8f);
+            return ((label?.Length ?? 0) * font * (isCenter ? 0.62f : 0.58f) + 14f + (kindBadge ? KindBadgeWidth : 0f), font + 8f);
         }
+
+        /// <summary>Room taken, on the left of a code type's box, by the letter of its kind (C, I, S, R, E, D).</summary>
+        public const float KindBadgeWidth = 14f;
 
         private static (float halfWidth, float halfHeight)? GetNodeBox(MapModel model, MapItem item)
         {
             if (model.NodeStyle != NodeStyle.Boxes || item.IsCluster)
                 return null;
-            (float width, float height) = GetNodeBoxSize(item.Label, item.IsCenter);
+            (float width, float height) = GetNodeBoxSize(item.Label, item.IsCenter, item.Node?.IsCodeType == true);
             return (width * 0.5f, height * 0.5f);
         }
 
@@ -509,10 +529,66 @@ namespace Constellation.Editor.UI
 
         private static string DescribeNode(Node node, Func<Node, string> assemblyOf = null)
         {
-            string type = node.ClassName ?? node.TypeName;
             string assembly = assemblyOf?.Invoke(node);
+            if (node.IsCodeType)
+            {
+                // "Player — class (MonoBehaviour)": the kind of type, its Unity base, its full name and file.
+                string unityBase = node.TypeName != null && node.TypeName != "MonoScript" ? $" ({node.TypeName})" : string.Empty;
+                string file = node.FileTypeCount > 1 ? $"{node.Path} (declares {node.FileTypeCount} types)" : node.Path;
+                return $"{node.Name} — {CodeTypeNodes.Describe(node)}{unityBase}\n{node.ClassName}\n{file}"
+                    + (assembly != null ? $"\nAssembly: {assembly}" : string.Empty);
+            }
+            string type = node.ClassName ?? node.TypeName;
             return $"{node.Name} — {node.Kind}{(type != null ? $" ({type})" : string.Empty)}\n{node.Path}"
                 + (assembly != null ? $"\nAssembly: {assembly}" : string.Empty);
+        }
+
+        private static NodeCard CreateCard(Node node, Func<Node, string> assemblyOf, int? uses, int? usedBy, int hidden,
+            bool isCenter, bool unused, BuildStatus build)
+        {
+            NodeCard card = new()
+            {
+                Title = node.Name,
+                Path = node.Path,
+                Assembly = assemblyOf?.Invoke(node),
+                Uses = uses,
+                UsedBy = usedBy,
+                HiddenLinks = hidden,
+                IsCenter = isCenter,
+                Unused = unused,
+                Build = build,
+                Summary = GetDocSummary(node),
+            };
+            if (node.IsCodeType)
+            {
+                card.Tags.Add(CodeTypeNodes.Describe(node));
+                if (node.TypeName != null && node.TypeName != "MonoScript")
+                    card.Tags.Add(node.TypeName);
+                if (node.ClassName != null && node.ClassName != node.Name)
+                    card.FullName = node.ClassName;
+                if (node.FileTypeCount > 1)
+                    card.PathNote = $"declares {node.FileTypeCount} types";
+            }
+            else
+            {
+                card.Tags.Add(node.Kind.ToString());
+                string type = node.ClassName ?? node.TypeName;
+                if (type != null && type != node.Kind.ToString())
+                    card.Tags.Add(type);
+            }
+            return card;
+        }
+
+        /// <summary>Longest summary shown in the info line before it is cut.</summary>
+        public const int MaxSummaryLength = 280;
+
+        /// <summary>The doc summary of a code type, cut to <see cref="MaxSummaryLength"/>; null when none.</summary>
+        internal static string GetDocSummary(Node node)
+        {
+            string summary = node.Summary;
+            if (string.IsNullOrEmpty(summary))
+                return null;
+            return summary.Length > MaxSummaryLength ? summary.Substring(0, MaxSummaryLength - 1).TrimEnd() + "…" : summary;
         }
 
         private static string GetTopLevel(string path)

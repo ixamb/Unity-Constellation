@@ -4,21 +4,21 @@ using Constellation.Editor.Collectors.Yaml;
 using Constellation.Editor.Core;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class UnityYamlParserTests
     {
-        const string HealthGuid = "11111111111111111111111111111111";
-        const string WeaponGuid = "22222222222222222222222222222222";
-        const string PistolGuid = "33333333333333333333333333333333";
-        const string PlayerGuid = "44444444444444444444444444444444";
-        const string SpawnerGuid = "55555555555555555555555555555555";
-        const string EnemyGuid = "66666666666666666666666666666666";
-        const string TextureGuid = "77777777777777777777777777777777";
+        private const string HealthGuid = "11111111111111111111111111111111";
+        private const string WeaponGuid = "22222222222222222222222222222222";
+        private const string PistolGuid = "33333333333333333333333333333333";
+        private const string PlayerGuid = "44444444444444444444444444444444";
+        private const string SpawnerGuid = "55555555555555555555555555555555";
+        private const string EnemyGuid = "66666666666666666666666666666666";
+        private const string TextureGuid = "77777777777777777777777777777777";
 
-        sealed class FakeNames : IAssetNameResolver
+        private sealed class FakeNames : IAssetNameResolver
         {
-            readonly Dictionary<string, string> names = new Dictionary<string, string>
+            private readonly Dictionary<string, string> names = new Dictionary<string, string>
             {
                 { HealthGuid, "Health" },
                 { WeaponGuid, "Weapon" },
@@ -27,11 +27,11 @@ namespace Constellation.Tests
                 { EnemyGuid, "Enemy" },
             };
 
-            public string GetScriptName(string guid, long fileId) => names.TryGetValue(guid, out var n) ? n : "?";
-            public string GetAssetName(string guid) => names.TryGetValue(guid, out var n) ? n : null;
+            public string GetScriptName(string guid, long fileId) => names.TryGetValue(guid, out string n) ? n : "?";
+            public string GetAssetName(string guid) => names.TryGetValue(guid, out string n) ? n : null;
         }
 
-        const string PlayerPrefab = @"%YAML 1.1
+        private const string PlayerPrefab = @"%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!1 &1000
 GameObject:
@@ -81,7 +81,7 @@ Transform:
   m_Father: {fileID: 4000}
 ";
 
-        const string Scene = @"%YAML 1.1
+        private const string Scene = @"%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!1001 &900
 PrefabInstance:
@@ -129,7 +129,7 @@ MonoBehaviour:
   enemyPrefab: {fileID: 11400002, guid: " + EnemyGuid + @", type: 3}
 ";
 
-        const string Material = @"%YAML 1.1
+        private const string Material = @"%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!21 &2100000
 Material:
@@ -145,10 +145,10 @@ Material:
         m_Texture: {fileID: 0}
 ";
 
-        static List<ExtractedReference> Extract(string yaml, bool isPrefab) =>
+        private static List<ExtractedReference> Extract(string yaml, bool isPrefab) =>
             YamlReferenceExtractor.Extract(UnityYamlParser.Parse(yaml), isPrefab, new FakeNames());
 
-        static List<string> Describe(IEnumerable<ExtractedReference> references) =>
+        private static List<string> Describe(IEnumerable<ExtractedReference> references) =>
             references.Select(r => $"{r.Kind}|{r.TargetGuid.Substring(0, 2)}|{r.Detail}").ToList();
 
         [Test]
@@ -157,7 +157,7 @@ Material:
             var objects = UnityYamlParser.Parse(PlayerPrefab);
 
             Assert.AreEqual(6, objects.Count);
-            var weapon = objects.Single(o => o.FileId == 11400002);
+            YamlObject weapon = objects.Single(o => o.FileId == 11400002);
             Assert.AreEqual("MonoBehaviour", weapon.TypeName);
             Assert.AreEqual(114, weapon.ClassId);
             Assert.AreEqual(1001, weapon.GameObject);
@@ -219,7 +219,7 @@ Material:
             var references = Extract(Material, false);
 
             // The built-in shader GUID is filtered later by the collector, so the parser still reports it.
-            var texture = references.Single(r => r.TargetGuid == TextureGuid);
+            ExtractedReference texture = references.Single(r => r.TargetGuid == TextureGuid);
             Assert.AreEqual("Wall › Material.m_SavedProperties.m_TexEnvs[0]._BaseMap.m_Texture", texture.Detail.ToString());
         }
     }

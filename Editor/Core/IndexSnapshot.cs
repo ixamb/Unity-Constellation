@@ -35,7 +35,7 @@ namespace Constellation.Editor.Core
         private const uint Magic = 0x4C545343; // "CSTL"
 
         /// <summary>Bumped whenever the layout changes; older files are ignored (and replaced by the next scan).</summary>
-        public const int FormatVersion = 2; // 2: code usage links (singletons, static accesses, component lookups)
+        public const int FormatVersion = 4; // 2: code usage links; 3: code types as nodes; 4: their summaries
 
         public static void Write(Stream stream, IndexSnapshot snapshot)
         {
@@ -75,6 +75,11 @@ namespace Constellation.Editor.Core
                     strings.Write(node.TypeName);
                     strings.Write(node.ClassName);
                     writer.Write(node.InScope);
+                    writer.Write((byte)node.CodeType);
+                    writer.Write((byte)node.CodeTraits);
+                    strings.Write(node.DisplayName);
+                    WriteCount(writer, node.FileTypeCount);
+                    strings.Write(node.Summary);
                 }
 
                 WriteCount(writer, graph.EdgeCount);
@@ -158,6 +163,11 @@ namespace Constellation.Editor.Core
                     string className = strings.Read();
                     Node node = graph.AddOrGetNode(id, path, kind, typeName, reader.ReadBoolean());
                     node.ClassName = className;
+                    node.CodeType = (CodeTypeKind)reader.ReadByte();
+                    node.CodeTraits = (CodeTypeTraits)reader.ReadByte();
+                    node.DisplayName = strings.Read();
+                    node.FileTypeCount = ReadCount(reader);
+                    node.Summary = strings.Read();
                     ids[i] = id;
                 }
 

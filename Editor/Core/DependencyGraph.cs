@@ -131,6 +131,43 @@ namespace Constellation.Editor.Core
             return deleted;
         }
 
+        /// <summary>
+        /// Moves the <paramref name="kinds"/> of the links of <paramref name="fromId"/> (both directions) to
+        /// <paramref name="toId"/>, details included; links left without a kind are deleted. A link between the two
+        /// nodes is dropped (it would become a self-link). Returns the number of links moved.
+        /// </summary>
+        public int MoveEdges(string fromId, string toId, EdgeKind kinds)
+        {
+            if (!_nodes.ContainsKey(fromId ?? string.Empty) || !_nodes.ContainsKey(toId ?? string.Empty) || fromId == toId)
+                return 0;
+            int moved = 0;
+            foreach (bool outgoing in new[] { true, false })
+            {
+                foreach (Edge edge in new List<Edge>(outgoing ? GetOutgoing(fromId) : GetIncoming(fromId)))
+                {
+                    EdgeKind moving = edge.Kinds & kinds;
+                    if (moving == EdgeKind.None)
+                        continue;
+                    string source = outgoing ? toId : edge.SourceId;
+                    string target = outgoing ? edge.TargetId : toId;
+                    if (source != target)
+                    {
+                        Edge copy = AddEdge(source, target, moving);
+                        foreach (LinkDetail detail in edge.Details)
+                        {
+                            if ((detail.Kind & moving) != 0)
+                                copy.AddDetail(detail);
+                        }
+                        copy.DroppedDetails += edge.Kinds == moving ? edge.DroppedDetails : 0;
+                        moved++;
+                    }
+                    if (edge.RemoveKinds(moving))
+                        RemoveEdge(edge.SourceId, edge.TargetId);
+                }
+            }
+            return moved;
+        }
+
         /// <summary>Removes a node and every link from or to it.</summary>
         public bool RemoveNode(string id)
         {

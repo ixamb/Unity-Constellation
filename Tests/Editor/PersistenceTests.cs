@@ -5,13 +5,13 @@ using System.Linq;
 using Constellation.Editor.Core;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class PersistenceTests
     {
-        static IndexSnapshot CreateSnapshot()
+        private static IndexSnapshot CreateSnapshot()
         {
-            var snapshot = new IndexSnapshot
+            IndexSnapshot snapshot = new IndexSnapshot
             {
                 Scope = ScanScope.AssetsAndPackages,
                 ScanTime = new DateTime(2026, 12, 6, 10, 30, 0, DateTimeKind.Local),
@@ -24,7 +24,7 @@ namespace Constellation.Tests
             snapshot.AddressableGuids.Add("player");
             snapshot.Stamps["Assets/Scenes/Arena.unity"] = 123456789L;
 
-            var graph = snapshot.Graph;
+            DependencyGraph graph = snapshot.Graph;
             graph.AddOrGetNode("scene", "Assets/Scenes/Arena.unity", NodeKind.Scene, "SceneAsset", true);
             graph.AddOrGetNode("player", "Assets/Prefabs/Player.prefab", NodeKind.Prefab, "GameObject", true);
             graph.AddOrGetNode("health", "Assets/Scripts/Health.cs", NodeKind.Script, "MonoScript", true).ClassName = "Game.Health";
@@ -39,9 +39,9 @@ namespace Constellation.Tests
             return snapshot;
         }
 
-        static IndexSnapshot RoundTrip(IndexSnapshot snapshot)
+        private static IndexSnapshot RoundTrip(IndexSnapshot snapshot)
         {
-            using (var stream = new MemoryStream())
+            using (MemoryStream stream = new MemoryStream())
             {
                 IndexSerializer.Write(stream, snapshot);
                 stream.Position = 0;
@@ -52,8 +52,8 @@ namespace Constellation.Tests
         [Test]
         public void Serializer_RoundTripsEverything()
         {
-            var original = CreateSnapshot();
-            var copy = RoundTrip(original);
+            IndexSnapshot original = CreateSnapshot();
+            IndexSnapshot copy = RoundTrip(original);
 
             Assert.AreEqual(original.Scope, copy.Scope);
             Assert.AreEqual(original.ScanTime, copy.ScanTime);
@@ -67,14 +67,14 @@ namespace Constellation.Tests
 
             Assert.AreEqual(original.Graph.NodeCount, copy.Graph.NodeCount);
             Assert.AreEqual(original.Graph.EdgeCount, copy.Graph.EdgeCount);
-            Assert.IsTrue(copy.Graph.TryGetNode("health", out var health));
+            Assert.IsTrue(copy.Graph.TryGetNode("health", out Node health));
             Assert.AreEqual("Game.Health", health.ClassName);
             Assert.AreEqual(NodeKind.Script, health.Kind);
-            Assert.IsTrue(copy.Graph.TryGetNode("pkg", out var package));
+            Assert.IsTrue(copy.Graph.TryGetNode("pkg", out Node package));
             Assert.IsFalse(package.InScope);
             Assert.IsNull(package.TypeName);
 
-            Assert.IsTrue(copy.Graph.TryGetEdge("scene", "player", out var edge));
+            Assert.IsTrue(copy.Graph.TryGetEdge("scene", "player", out Edge edge));
             Assert.AreEqual(EdgeKind.References | EdgeKind.PrefabInstance, edge.Kinds);
             CollectionAssert.AreEqual(
                 original.Graph.Edges.Single(e => e.SourceId == "scene").Details.Select(d => d.ToString()),
@@ -86,13 +86,13 @@ namespace Constellation.Tests
         [Test]
         public void Serializer_KeepsDroppedDetailCount()
         {
-            var snapshot = new IndexSnapshot();
+            IndexSnapshot snapshot = new IndexSnapshot();
             snapshot.Graph.AddOrGetNode("a", "Assets/a", NodeKind.Prefab, null, true);
             snapshot.Graph.AddOrGetNode("b", "Assets/b", NodeKind.Material, null, true);
             for (int i = 0; i < Edge.MaxDetails + 7; i++)
                 snapshot.Graph.AddEdge("a", "b", EdgeKind.References, new LinkDetail(EdgeKind.References, "Obj" + i, "Renderer", "m_Materials"));
 
-            var edge = RoundTrip(snapshot).Graph.GetOutgoing("a").Single();
+            Edge edge = RoundTrip(snapshot).Graph.GetOutgoing("a").Single();
             Assert.AreEqual(Edge.MaxDetails, edge.Details.Count);
             Assert.AreEqual(7, edge.DroppedDetails);
         }
@@ -100,14 +100,14 @@ namespace Constellation.Tests
         [Test]
         public void Serializer_RepeatedStringsAreStoredOnce()
         {
-            var snapshot = new IndexSnapshot();
+            IndexSnapshot snapshot = new IndexSnapshot();
             snapshot.Graph.AddOrGetNode("a", "Assets/a", NodeKind.Prefab, null, true);
             snapshot.Graph.AddOrGetNode("b", "Assets/b", NodeKind.Material, null, true);
             string longName = new string('x', 1000);
             for (int i = 0; i < 50; i++)
                 snapshot.Graph.AddEdge("a", "b", EdgeKind.References, new LinkDetail(EdgeKind.References, "Obj" + i, longName, "field"));
 
-            using (var stream = new MemoryStream())
+            using (MemoryStream stream = new MemoryStream())
             {
                 IndexSerializer.Write(stream, snapshot);
                 Assert.Less(stream.Length, 3000);
@@ -121,7 +121,7 @@ namespace Constellation.Tests
             Assert.Throws<InvalidDataException>(() => IndexSerializer.Read(new MemoryStream()));
 
             byte[] bytes;
-            using (var stream = new MemoryStream())
+            using (MemoryStream stream = new MemoryStream())
             {
                 IndexSerializer.Write(stream, CreateSnapshot());
                 bytes = stream.ToArray();
@@ -145,11 +145,11 @@ namespace Constellation.Tests
         [Test]
         public void Graph_RemoveKinds_KeepsOtherKindsAndDetails()
         {
-            var graph = CreateSnapshot().Graph;
+            DependencyGraph graph = CreateSnapshot().Graph;
             graph.AddEdge("health", "pkg", EdgeKind.SoftReference, LinkDetail.FromText(EdgeKind.SoftReference, "load"));
 
             Assert.AreEqual(0, graph.RemoveKinds(EdgeKind.SoftReference));
-            Assert.IsTrue(graph.TryGetEdge("health", "pkg", out var edge));
+            Assert.IsTrue(graph.TryGetEdge("health", "pkg", out Edge edge));
             Assert.AreEqual(EdgeKind.FieldType, edge.Kinds);
             Assert.AreEqual(1, edge.Details.Count);
 
@@ -162,7 +162,7 @@ namespace Constellation.Tests
         [Test]
         public void Graph_RemoveNode_AndDetached()
         {
-            var graph = CreateSnapshot().Graph;
+            DependencyGraph graph = CreateSnapshot().Graph;
             Assert.IsTrue(graph.RemoveNode("health"));
             Assert.IsFalse(graph.TryGetNode("health", out _));
             Assert.AreEqual(0, graph.GetOutgoing("player").Count);
@@ -177,8 +177,8 @@ namespace Constellation.Tests
         [Test]
         public void Node_Relocate_UpdatesPathAndKind()
         {
-            var graph = CreateSnapshot().Graph;
-            graph.TryGetNode("health", out var node);
+            DependencyGraph graph = CreateSnapshot().Graph;
+            graph.TryGetNode("health", out Node node);
             node.Relocate("(missing health)", NodeKind.Missing, null, false);
             Assert.AreEqual(NodeKind.Missing, node.Kind);
             Assert.IsNull(node.ClassName);
@@ -189,7 +189,7 @@ namespace Constellation.Tests
         [Test]
         public void Layouts_RoundTripAndForgetOldest()
         {
-            var store = new LayoutStore();
+            LayoutStore store = new LayoutStore();
             store.Set("map", new Dictionary<string, SavedPosition> { { "a", new SavedPosition(1, 2, true) } });
             for (int i = 0; i < LayoutStore.MaxLayouts; i++)
             {
@@ -202,7 +202,7 @@ namespace Constellation.Tests
             Assert.IsNull(store.Get("center:0"), "least recently used is dropped");
 
             LayoutStore copy;
-            using (var stream = new MemoryStream())
+            using (MemoryStream stream = new MemoryStream())
             {
                 store.Write(stream);
                 stream.Position = 0;
@@ -219,9 +219,9 @@ namespace Constellation.Tests
         [Test]
         public void Layout_RestoreKeepsCenterAndPins()
         {
-            var graph = CreateSnapshot().Graph;
-            var hood = Neighborhood.Extract(graph, "player", 2, NeighborhoodDirection.Both);
-            var layout = new ForceLayout(hood);
+            DependencyGraph graph = CreateSnapshot().Graph;
+            Neighborhood hood = Neighborhood.Extract(graph, "player", 2, NeighborhoodDirection.Both);
+            ForceLayout layout = new ForceLayout(hood);
             int restored = layout.Restore(new Dictionary<string, SavedPosition>
             {
                 { "player", new SavedPosition(500, 500, false) },

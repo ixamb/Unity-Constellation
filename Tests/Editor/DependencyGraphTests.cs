@@ -6,14 +6,14 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class DependencyGraphTests
     {
-        static DependencyGraph CreateGraph(params string[] ids)
+        private static DependencyGraph CreateGraph(params string[] ids)
         {
-            var graph = new DependencyGraph();
-            foreach (var id in ids)
+            DependencyGraph graph = new DependencyGraph();
+            foreach (string id in ids)
                 graph.AddOrGetNode(id, $"Assets/{id}.asset", NodeKind.Other, null, true);
             return graph;
         }
@@ -21,9 +21,9 @@ namespace Constellation.Tests
         [Test]
         public void AddOrGetNode_ReturnsExistingNode_AndPromotesScope()
         {
-            var graph = new DependencyGraph();
-            var first = graph.AddOrGetNode("a", "Packages/p/a.mat", NodeKind.Material, "Material", false);
-            var second = graph.AddOrGetNode("a", "ignored", NodeKind.Other, null, true);
+            DependencyGraph graph = new DependencyGraph();
+            Node first = graph.AddOrGetNode("a", "Packages/p/a.mat", NodeKind.Material, "Material", false);
+            Node second = graph.AddOrGetNode("a", "ignored", NodeKind.Other, null, true);
 
             Assert.AreSame(first, second);
             Assert.AreEqual(1, graph.NodeCount);
@@ -35,7 +35,7 @@ namespace Constellation.Tests
         [Test]
         public void AddEdge_FillsForwardAndReverseIndexes()
         {
-            var graph = CreateGraph("scene", "prefab", "script");
+            DependencyGraph graph = CreateGraph("scene", "prefab", "script");
             graph.AddEdge("scene", "prefab", EdgeKind.References);
             graph.AddEdge("prefab", "script", EdgeKind.UsesScript);
 
@@ -51,10 +51,10 @@ namespace Constellation.Tests
         [Test]
         public void AddEdge_MergesKindsAndIgnoresSelfLinks()
         {
-            var graph = CreateGraph("a", "b");
+            DependencyGraph graph = CreateGraph("a", "b");
 
-            var first = graph.AddEdge("a", "b", EdgeKind.References);
-            var second = graph.AddEdge("a", "b", EdgeKind.PrefabInstance);
+            Edge first = graph.AddEdge("a", "b", EdgeKind.References);
+            Edge second = graph.AddEdge("a", "b", EdgeKind.PrefabInstance);
 
             Assert.AreSame(first, second);
             Assert.IsNull(graph.AddEdge("a", "a", EdgeKind.References));
@@ -63,7 +63,7 @@ namespace Constellation.Tests
             Assert.AreEqual(EdgeKind.References | EdgeKind.PrefabInstance, first.Kinds);
             Assert.IsTrue(first.Has(EdgeKind.PrefabInstance));
             Assert.IsFalse(first.Has(EdgeKind.PrefabVariant));
-            Assert.IsTrue(graph.TryGetEdge("a", "b", out var found));
+            Assert.IsTrue(graph.TryGetEdge("a", "b", out Edge found));
             Assert.AreSame(first, found);
             Assert.IsFalse(graph.TryGetEdge("b", "a", out _));
         }
@@ -71,10 +71,10 @@ namespace Constellation.Tests
         [Test]
         public void AddEdge_DeduplicatesAndCapsDetails()
         {
-            var graph = CreateGraph("a", "b");
-            var detail = new LinkDetail(EdgeKind.References, "Root", "Weapon", "data");
+            DependencyGraph graph = CreateGraph("a", "b");
+            LinkDetail detail = new LinkDetail(EdgeKind.References, "Root", "Weapon", "data");
             graph.AddEdge("a", "b", EdgeKind.References, detail);
-            var edge = graph.AddEdge("a", "b", EdgeKind.References, new LinkDetail(EdgeKind.References, "Root", "Weapon", "data"));
+            Edge edge = graph.AddEdge("a", "b", EdgeKind.References, new LinkDetail(EdgeKind.References, "Root", "Weapon", "data"));
             Assert.AreEqual(1, edge.Details.Count);
 
             for (int i = 0; i < Edge.MaxDetails + 5; i++)
@@ -96,7 +96,7 @@ namespace Constellation.Tests
         [Test]
         public void AddEdge_RejectsUnknownNodes()
         {
-            var graph = CreateGraph("a");
+            DependencyGraph graph = CreateGraph("a");
             Assert.Throws<KeyNotFoundException>(() => graph.AddEdge("a", "missing", EdgeKind.References));
             Assert.Throws<KeyNotFoundException>(() => graph.AddEdge("missing", "a", EdgeKind.References));
         }
@@ -104,7 +104,7 @@ namespace Constellation.Tests
         [Test]
         public void Queries_OnUnknownOrNullId_ReturnEmpty()
         {
-            var graph = CreateGraph("a");
+            DependencyGraph graph = CreateGraph("a");
             Assert.IsEmpty(graph.GetOutgoing("missing"));
             Assert.IsEmpty(graph.GetIncoming(null));
             Assert.IsFalse(graph.TryGetNode(null, out _));
@@ -113,7 +113,7 @@ namespace Constellation.Tests
         [Test]
         public void Graph_SupportsCycles()
         {
-            var graph = CreateGraph("a", "b");
+            DependencyGraph graph = CreateGraph("a", "b");
             graph.AddEdge("a", "b", EdgeKind.References);
             graph.AddEdge("b", "a", EdgeKind.References);
 
@@ -161,7 +161,7 @@ namespace Constellation.Tests
         [Test]
         public void UnusedAnalysis_AcceptsVirtualNodesWithIllegalCharacters()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("script", "Assets/Scripts/Spawner.cs", NodeKind.Script, null, true);
             graph.AddOrGetNode("unresolved:Resources:<x>", "(unresolved Resources.Load(\"<x>|\"))", NodeKind.Missing, null, false);
             graph.AddEdge("script", "unresolved:Resources:<x>", EdgeKind.SoftReference);

@@ -57,6 +57,37 @@ namespace Constellation.Editor.UI
             }
         }
 
+        /// <summary>Under each code type of the Links list (and in its header), the summary of its documentation.</summary>
+        public static bool ShowLinkSummaries
+        {
+            get => GetBool("ShowLinkSummaries", true);
+            set => SetBool("ShowLinkSummaries", value, true);
+        }
+
+        /// <summary>After each link of the Links list, how it links ("instance", "variant of", "inherits"…).</summary>
+        public static bool ShowLinkTags
+        {
+            get => GetBool("ShowLinkTags", true);
+            set => SetBool("ShowLinkTags", value, true);
+        }
+
+        /// <summary>After each asset of the Links list, how many links it has in the same direction (what expanding it shows).</summary>
+        public static bool ShowLinkCounts
+        {
+            get => GetBool("ShowLinkCounts", true);
+            set => SetBool("ShowLinkCounts", value, true);
+        }
+
+        private static bool GetBool(string name, bool defaultValue) => EditorPrefs.GetBool(Key(name), defaultValue);
+
+        private static void SetBool(string name, bool value, bool defaultValue)
+        {
+            if (value == GetBool(name, defaultValue))
+                return;
+            EditorPrefs.SetBool(Key(name), value);
+            Changed?.Invoke();
+        }
+
         // ---------- About ----------
 
         /// <summary>Version of the Constellation package, as installed ("?" when it cannot be read).</summary>

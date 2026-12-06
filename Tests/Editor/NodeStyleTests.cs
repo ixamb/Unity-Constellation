@@ -5,7 +5,7 @@ using Constellation.Editor.Core;
 using Constellation.Editor.UI;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class NodeStyleTests
     {
@@ -26,7 +26,7 @@ namespace Constellation.Tests
         [Test]
         public void EdgeDistance_FollowsTheShape()
         {
-            var layout = new ForceLayout(new[] { "box", "round" }, Array.Empty<(string, string)>(), size: _ => 6f,
+            ForceLayout layout = new ForceLayout(new[] { "box", "round" }, Array.Empty<(string, string)>(), size: _ => 6f,
                 box: id => id == "box" ? (40f, 10f) : ((float, float)?)null);
             ForceLayout.Body box = layout.Get("box");
             ForceLayout.Body round = layout.Get("round");
@@ -42,10 +42,10 @@ namespace Constellation.Tests
         [Test]
         public void Boxes_NeverOverlap()
         {
-            var random = new Random(3);
+            Random random = new Random(3);
             var ids = Enumerable.Range(0, 40).Select(i => "n" + i).ToList();
             var links = Enumerable.Range(0, 60).Select(_ => (ids[random.Next(ids.Count)], ids[random.Next(ids.Count)])).ToList();
-            var layout = new ForceLayout(ids, links, size: _ => 6f, box: id => (20f + id.Length * 12f, 9f));
+            ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f, box: id => (20f + id.Length * 12f, 9f));
             layout.Settle(3000);
             AssertNoBoxOverlap(layout.Bodies);
         }
@@ -62,7 +62,7 @@ namespace Constellation.Tests
                 ids.AddRange(members);
             }
             var links = Enumerable.Range(0, ids.Count - 1).Select(i => (ids[i], ids[i + 1])).ToList();
-            var layout = new ForceLayout(ids, links, size: _ => 6f, box: id => (id.Length * 3f + 7f, 9f));
+            ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f, box: id => (id.Length * 3f + 7f, 9f));
             layout.SetGroups(groups);
             layout.ArrangeByGroups();
             layout.Settle(3000);
@@ -81,7 +81,7 @@ namespace Constellation.Tests
 
         private static DependencyGraph CreateGraph()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("player", "Assets/Game/Player.prefab", NodeKind.Prefab, null, true);
             graph.AddOrGetNode("enemy", "Assets/Game/Enemy.prefab", NodeKind.Prefab, null, true);
             graph.AddOrGetNode("health", "Assets/Scripts/Health.cs", NodeKind.Script, null, true);
@@ -93,7 +93,7 @@ namespace Constellation.Tests
         [Test]
         public void ProjectMap_Boxes_ForAssetsOnly()
         {
-            var map = new ProjectMap(CreateGraph(), n => n.InScope);
+            ProjectMap map = new ProjectMap(CreateGraph(), n => n.InScope);
             var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Game" };
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false,
                 nodeStyle: NodeStyle.Boxes);

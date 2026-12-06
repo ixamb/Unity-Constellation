@@ -6,13 +6,13 @@ using Constellation.Editor.Core;
 using NUnit.Framework;
 using UnityEngine;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class CodeAnalysisTests
     {
         // ---------- Soft references ----------
 
-        const string Code = @"using UnityEngine;
+        private const string Code = @"using UnityEngine;
 // Resources.Load(""Commented/Out"")
 class Spawner : MonoBehaviour
 {
@@ -52,7 +52,7 @@ class Spawner : MonoBehaviour
             Assert.AreEqual("a     \n\"// s\"     \n     b", stripped);
         }
 
-        static readonly string[] Paths =
+        private static readonly string[] Paths =
         {
             "Assets/Game/Resources/Bosses/Boss.prefab",
             "Assets/Game/Resources/Enemies/Grunt.prefab",
@@ -64,7 +64,7 @@ class Spawner : MonoBehaviour
             "Assets/Prefabs/Hero.prefab",
         };
 
-        static List<string> Resolve(SoftReferenceKind kind, string argument) =>
+        private static List<string> Resolve(SoftReferenceKind kind, string argument) =>
             new SoftReferenceResolver(Paths, new[] { ("hero", "Assets/Prefabs/Hero.prefab") })
                 .Resolve(new SoftReferenceCall(kind, "Call", argument, 1));
 
@@ -150,13 +150,13 @@ class Spawner : MonoBehaviour
         public class WalkerOwner : WalkerBase
         {
 #pragma warning disable 0649, 0169, 0414
-            [SerializeField] WalkerTarget single;
+            [SerializeField] private WalkerTarget single;
             public List<WalkerTarget> many;
             public WalkerTarget[] array;
             public WalkerSettings settings;
-            [SerializeField] Texture2D texture;
+            [SerializeField] private Texture2D texture;
             [NonSerialized] public WalkerTarget notSerialized;
-            WalkerTarget privateField;
+            private WalkerTarget privateField;
             public static WalkerTarget staticField;
             public string text;
 #pragma warning restore 0649, 0169, 0414
@@ -192,9 +192,9 @@ class Spawner : MonoBehaviour
 
         // ---------- Usage analysis ----------
 
-        static DependencyGraph CreateUsageGraph()
+        private static DependencyGraph CreateUsageGraph()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("settings", "ProjectSettings/EditorBuildSettings.asset", NodeKind.Settings, null, true);
             graph.AddOrGetNode("scene", "Assets/Main.unity", NodeKind.Scene, null, true);
             graph.AddOrGetNode("player", "Assets/Player.prefab", NodeKind.Prefab, null, true);
@@ -219,7 +219,7 @@ class Spawner : MonoBehaviour
         [Test]
         public void Usage_FindsUnreachableAssets()
         {
-            var graph = CreateUsageGraph();
+            DependencyGraph graph = CreateUsageGraph();
             var unused = UsageAnalysis.FindUnused(graph, n => UsageAnalysis.IsDefaultRoot(n, null));
 
             CollectionAssert.AreEquivalent(new[] { "islandA", "islandB", "orphan", "inspected" }, unused.Select(u => u.Node.Id));

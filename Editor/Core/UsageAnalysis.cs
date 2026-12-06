@@ -66,7 +66,20 @@ namespace Constellation.Editor.Core
 
             while (queue.Count > 0)
             {
-                foreach (Edge edge in graph.GetOutgoing(queue.Dequeue()))
+                string id = queue.Dequeue();
+
+                // A script file in use (one of its types is) keeps all its types: helper enums, structs and
+                // interfaces next to a class are often used in ways the links do not show (constants, casts…).
+                if (graph.TryGetNode(id, out Node reachedNode) && reachedNode.IsFileWithTypes)
+                {
+                    foreach (Edge declared in graph.GetIncoming(id))
+                    {
+                        if (declared.Has(EdgeKind.DeclaredIn) && reached.Add(declared.SourceId))
+                            queue.Enqueue(declared.SourceId);
+                    }
+                }
+
+                foreach (Edge edge in graph.GetOutgoing(id))
                 {
                     // A custom editor does not make the inspected component used.
                     if (edge.Kinds == EdgeKind.EditorFor)
@@ -78,6 +91,7 @@ namespace Constellation.Editor.Core
 
             return graph.Nodes
                 .Where(n => n.InScope && n.Kind != NodeKind.Missing && n.Kind != NodeKind.Settings && !reached.Contains(n.Id))
+                .Where(n => !n.IsFileWithTypes) // its types are listed instead (a file is used when one of its types is)
                 .OrderBy(n => n.Kind)
                 .ThenBy(n => n.Path, StringComparer.Ordinal)
                 .Select(n => new UnusedAsset(n, graph.GetIncoming(n.Id).Count == 0))

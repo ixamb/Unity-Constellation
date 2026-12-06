@@ -5,7 +5,7 @@ using Constellation.Editor.Core;
 using Constellation.Editor.UI;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class ZoneTests
     {
@@ -21,7 +21,7 @@ namespace Constellation.Tests
             var links = new List<(string, string)>();
             for (int i = 0; i + 1 < ids.Count; i += 3)
                 links.Add((ids[i], ids[i + 1])); // across groups: they pull the groups together
-            var layout = new ForceLayout(ids, links, size: _ => 6f);
+            ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f);
             declared = Enumerable.Range(0, groups)
                 .Select(g => new LayoutGroup($"g{g}", null, ids.Where(id => id.StartsWith($"g{g}/", StringComparison.Ordinal)).ToList()))
                 .ToList();
@@ -91,7 +91,7 @@ namespace Constellation.Tests
             var direct = Enumerable.Range(0, 8).Select(i => $"ui{i}").ToList();
             var nested = Enumerable.Range(0, 10).Select(i => $"menu{i}").ToList();
             var ids = direct.Zip(nested, (a, b) => new[] { a, b }).SelectMany(p => p).Concat(nested.Skip(direct.Count)).ToList();
-            var layout = new ForceLayout(ids, Array.Empty<(string, string)>(), size: _ => 6f);
+            ForceLayout layout = new ForceLayout(ids, Array.Empty<(string, string)>(), size: _ => 6f);
             layout.SetGroups(new[]
             {
                 new LayoutGroup("UI", null, ids),
@@ -136,7 +136,7 @@ namespace Constellation.Tests
             var a = Enumerable.Range(0, 12).Select(i => $"a{i}").ToList();
             var b = Enumerable.Range(0, 12).Select(i => $"b{i}").ToList();
             var ids = a.Concat(b).ToList();
-            var layout = new ForceLayout(ids, new[] { ("a0", "b0"), ("a3", "b5") }, size: _ => 6f);
+            ForceLayout layout = new ForceLayout(ids, new[] { ("a0", "b0"), ("a3", "b5") }, size: _ => 6f);
             var groups = new List<LayoutGroup>();
             string parent = nested ? "Root" : null;
             if (nested)
@@ -171,12 +171,12 @@ namespace Constellation.Tests
                 return true;
             for (int i = 0; i < first.Count; i++)
             {
-                var a1 = first[i];
-                var a2 = first[(i + 1) % first.Count];
+                (float x, float y) a1 = first[i];
+                (float x, float y) a2 = first[(i + 1) % first.Count];
                 for (int j = 0; j < second.Count; j++)
                 {
-                    var b1 = second[j];
-                    var b2 = second[(j + 1) % second.Count];
+                    (float x, float y) b1 = second[j];
+                    (float x, float y) b2 = second[(j + 1) % second.Count];
                     float d1 = Cross(b1, b2, a1), d2 = Cross(b1, b2, a2), d3 = Cross(a1, a2, b1), d4 = Cross(a1, a2, b2);
                     if (d1 * d2 < 0f && d3 * d4 < 0f)
                         return true;
@@ -218,7 +218,7 @@ namespace Constellation.Tests
             var links = crossLinks
                 ? Enumerable.Range(0, ids.Count / 2).Select(i => (ids[i], ids[ids.Count - 1 - i])).ToList()
                 : new List<(string, string)>();
-            var layout = new ForceLayout(ids, links, size: _ => 6f);
+            ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f);
             layout.SetGroups(groups);
             layout.ArrangeByGroups();
             layout.Settle(3000);
@@ -254,7 +254,7 @@ namespace Constellation.Tests
         {
             // Zones of very different sizes, nested, with links across: their forces must cancel out, or the whole
             // map slides away while the user holds a node (the simulation then stays warm).
-            var random = new Random(3);
+            Random random = new Random(3);
             var ids = new List<string>();
             var groups = new List<LayoutGroup>();
             int[] sizes = { 40, 5, 18, 2, 60, 9 };
@@ -268,7 +268,7 @@ namespace Constellation.Tests
                 ids.AddRange(members);
             }
             var links = Enumerable.Range(0, ids.Count).Select(i => (ids[i], ids[random.Next(ids.Count)])).ToList();
-            var layout = new ForceLayout(ids, links, size: _ => 6f);
+            ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f);
             layout.SetGroups(groups);
             layout.ArrangeByGroups();
             while (!layout.IsStill)
@@ -302,7 +302,7 @@ namespace Constellation.Tests
         {
             var ids = new List<string>();
             var groups = new List<LayoutGroup>();
-            var random = new Random(seed);
+            Random random = new Random(seed);
             foreach (string top in new[] { "UI", "Gameplay" })
             {
                 var members = Enumerable.Range(0, 14).Select(i => $"{top}/n{i}").ToList();
@@ -312,7 +312,7 @@ namespace Constellation.Tests
                 ids.AddRange(members);
             }
             var links = Enumerable.Range(0, ids.Count).Select(i => (ids[i], ids[random.Next(ids.Count)])).ToList();
-            var layout = new ForceLayout(ids, links, size: _ => 6f);
+            ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f);
             layout.SetGroups(groups);
             layout.ArrangeByGroups();
             layout.Settle(3000);
@@ -387,9 +387,9 @@ namespace Constellation.Tests
                 layout.TryGetGroupLabel(g.Id, out float x, out float y, out float w, out float h);
                 return (g.Id, x, y, w, h);
             }).ToList();
-            foreach (var a in boxes)
+            foreach ((string Id, float x, float y, float w, float h) a in boxes)
             {
-                foreach (var b in boxes.Where(b => string.CompareOrdinal(a.Id, b.Id) < 0))
+                foreach ((string Id, float x, float y, float w, float h) b in boxes.Where(b => string.CompareOrdinal(a.Id, b.Id) < 0))
                 {
                     bool overlap = Math.Abs(a.x - b.x) < a.w + b.w && Math.Abs(a.y - b.y) < a.h + b.h;
                     Assert.IsFalse(overlap, $"labels of {a.Id} and {b.Id} overlap");
@@ -432,7 +432,7 @@ namespace Constellation.Tests
         [Test]
         public void Groups_UnknownMembersAndParentsAreIgnored()
         {
-            var layout = new ForceLayout(new[] { "a", "b" }, Array.Empty<(string, string)>());
+            ForceLayout layout = new ForceLayout(new[] { "a", "b" }, Array.Empty<(string, string)>());
             layout.SetGroups(new[]
             {
                 new LayoutGroup("empty", null, new[] { "nope" }),
@@ -480,14 +480,14 @@ namespace Constellation.Tests
         [Test]
         public void Namespaces_BuildMapLevels()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             Node menu = graph.AddOrGetNode("menu", "Assets/Scripts/Menu.cs", NodeKind.Script, null, true);
             Node global = graph.AddOrGetNode("global", "Assets/Scripts/Global.cs", NodeKind.Script, null, true);
             graph.AddOrGetNode("unknown", "Assets/Scripts/Unknown.cs", NodeKind.Script, null, true);
             menu.ClassName = "Game.UI.Menu";
             global.ClassName = "Global";
 
-            var map = new ProjectMap(graph, _ => true, null, CodeNamespaces.GetGroupPath);
+            ProjectMap map = new ProjectMap(graph, _ => true, null, CodeNamespaces.GetGroupPath);
             Assert.AreSame(map.GetFolder("Game"), map.GetFolder("Game/UI").Parent);
             Assert.AreEqual(1, map.GetFolder(CodeNamespaces.GlobalNamespace).TotalCount);
             Assert.AreEqual(1, map.GetFolder(CodeNamespaces.Unresolved).TotalCount);
@@ -497,7 +497,7 @@ namespace Constellation.Tests
 
         private static ProjectMap CreateFolderMap()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("menu", "Assets/UI/Menus/Main.prefab", NodeKind.Prefab, null, true);
             graph.AddOrGetNode("pause", "Assets/UI/Menus/Pause.prefab", NodeKind.Prefab, null, true);
             graph.AddOrGetNode("hud", "Assets/UI/Hud.prefab", NodeKind.Prefab, null, true);
@@ -511,10 +511,10 @@ namespace Constellation.Tests
         public void Zones_ShownWhenEveryScriptIsInOneGroup()
         {
             // A single assembly (or namespace) holding every script: its zone must still be drawn.
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("a", "Assets/Scripts/A.cs", NodeKind.Script, null, true);
             graph.AddOrGetNode("b", "Assets/Scripts/B.cs", NodeKind.Script, null, true);
-            var map = new ProjectMap(graph, _ => true, null, _ => "Assembly-CSharp");
+            ProjectMap map = new ProjectMap(graph, _ => true, null, _ => "Assembly-CSharp");
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string> { "dir:Assembly-CSharp" },
                 null, null, false, grouping: MapGrouping.Assemblies, zones: true);
 

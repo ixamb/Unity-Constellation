@@ -2,11 +2,9 @@ using System;
 using System.Collections;
 using System.Linq;
 using Constellation.Editor.Collectors.Code;
-using Constellation.Editor.Core;
-using Constellation.Tests.CodeUsageSamples;
 using NUnit.Framework;
 
-namespace Constellation.Tests.CodeUsageSamples
+namespace Constellation.Tests.Tests.Editor
 {
     public class Manager
     {
@@ -70,10 +68,7 @@ namespace Constellation.Tests.CodeUsageSamples
 
         private void Factory() => Manager.GetInstance();
     }
-}
 
-namespace Constellation.Tests
-{
     public class CodeUsageTests
     {
         private static bool IsSample(Type type) => type.Namespace == typeof(Manager).Namespace;

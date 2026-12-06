@@ -142,6 +142,29 @@
     text-overflow: ellipsis;
 }
 
+/* Doc summary of a code type (Links tab): in italics, set apart from the link details. */
+.cst-summary {
+    -unity-font-style: italic;
+    font-size: 10px;
+    padding: 0;
+    margin: 0;
+}
+
+.cst-summary--header {
+    opacity: 0.8;
+    margin-top: 3px;
+    white-space: normal;
+}
+
+.cst-summary--row {
+    opacity: 0.65;
+    padding-left: 34px;
+    margin-bottom: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .cst-detail--override {
     -unity-font-style: italic;
 }
@@ -200,6 +223,32 @@
     opacity: 1;
 }
 
+/* Kind letter of a code type drawn as a box (C, I, S, R, E, D): position, size and font size are set from code. */
+.cst-graph-kind-letter {
+    position: absolute;
+    padding: 0;
+    margin: 0;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.cst-graph-kind-letter--abstract {
+    -unity-font-style: bold-and-italic;
+}
+
+/* Legend sample of a kind letter. */
+.cst-graph-legend-item > .cst-graph-legend-letter {
+    width: 11px;
+    height: 11px;
+    font-size: 8px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    padding: 0;
+    margin: 0 4px 0 0;
+    border-radius: 2px;
+    color: rgb(240, 240, 250);
+}
+
 .cst-graph-label--center {
     font-size: 12px;
     -unity-font-style: bold;
@@ -231,15 +280,245 @@
     background-color: rgba(9, 12, 24, 0.7);
 }
 
-.cst-graph-legend {
-    /* Left AND right are set so the width is known: with an auto width, a wrapping absolute element is
-       measured as a single line and its extra lines overflow below the view (where they are clipped). */
+.cst-graph-info > Label {
+    padding: 0;
+    margin: 0;
+    white-space: normal;
+}
+
+/* Card of the hovered asset or code type (NodeCardView). */
+.cst-graph-info--card {
+    padding: 6px 9px 7px 9px;
+    border-radius: 5px;
+    background-color: rgba(12, 15, 30, 0.9);
+    border-width: 1px;
+    border-color: rgba(225, 230, 245, 0.12);
+    max-width: 380px;
+}
+
+.cst-card Label {
+    padding: 0;
+    margin: 0;
+    white-space: normal;
+}
+
+.cst-card-header {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.cst-card-glyph {
+    width: 14px;
+    height: 14px;
+    margin-right: 5px;
+    flex-shrink: 0;
+}
+
+.cst-card .cst-card-title {
+    font-size: 12px;
+    -unity-font-style: bold;
+    color: rgb(240, 242, 250);
+    margin-right: 6px;
+}
+
+.cst-card .cst-card-tag {
+    font-size: 9px;
+    padding: 1px 5px;
+    margin: 1px 4px 1px 0;
+    border-radius: 7px;
+}
+
+.cst-card .cst-card-tag--center {
+    background-color: rgba(255, 230, 120, 0.2);
+    color: rgb(255, 230, 120);
+}
+
+.cst-card .cst-card-subtitle {
+    font-size: 9px;
+    color: rgba(225, 230, 245, 0.55);
+    margin-top: 2px;
+}
+
+.cst-card .cst-card-subtitle--name {
+    color: rgba(225, 230, 245, 0.75);
+}
+
+.cst-card-path-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.cst-card .cst-card-note {
+    margin-left: 4px;
+    color: rgba(190, 175, 255, 0.8);
+}
+
+.cst-card-field,
+.cst-card-status {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 3px;
+}
+
+.cst-card .cst-card-key {
+    font-size: 9px;
+    color: rgba(225, 230, 245, 0.5);
+    min-width: 52px;
+}
+
+.cst-card .cst-card-value {
+    font-size: 10px;
+    color: rgba(225, 230, 245, 0.85);
+    flex-shrink: 1;
+}
+
+.cst-card-stats {
+    flex-direction: row;
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top-width: 1px;
+    border-top-color: rgba(225, 230, 245, 0.1);
+}
+
+.cst-card-stat {
+    flex-direction: row;
+    align-items: flex-end;
+    margin-right: 12px;
+}
+
+.cst-card .cst-card-stat-count {
+    font-size: 13px;
+    -unity-font-style: bold;
+    color: rgb(240, 242, 250);
+    margin-right: 3px;
+}
+
+.cst-card .cst-card-stat-label {
+    font-size: 9px;
+    color: rgba(225, 230, 245, 0.55);
+    padding-bottom: 2px;
+}
+
+.cst-card .cst-card-hint {
+    font-size: 9px;
+    color: rgba(255, 230, 120, 0.7);
+    margin-top: 1px;
+}
+
+.cst-card-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    margin-right: 5px;
+    flex-shrink: 0;
+}
+
+.cst-card .cst-card-status-title {
+    font-size: 10px;
+    -unity-font-style: bold;
+    margin-right: 6px;
+    flex-shrink: 0;
+}
+
+/* Doc summary: set apart at the bottom, in italics, a little warmer than the details. */
+.cst-card .cst-card-summary {
+    margin-top: 6px;
+    padding: 4px 0 0 0;
+    border-top-width: 1px;
+    border-top-color: rgba(225, 230, 245, 0.1);
+    font-size: 10px;
+    -unity-font-style: italic;
+    color: rgb(240, 236, 210);
+    white-space: normal;
+}
+
+/* Bottom of the map: legend on the left, controls on the right. Left AND right are set so the width is
+   known: with an auto width, a wrapping absolute element is measured as a single line and its extra lines
+   overflow below the view (where they are clipped). */
+.cst-graph-bottom {
     position: absolute;
     left: 6px;
     right: 6px;
     bottom: 6px;
+    flex-direction: row;
+    align-items: flex-end;
+}
+
+.cst-graph-legend {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
     flex-direction: column;
     align-items: flex-start;
+}
+
+/* Bottom right: the "?" button, and the controls above it while it is on. */
+.cst-graph-help {
+    flex-shrink: 0;
+    margin-left: 10px;
+    align-items: flex-end;
+}
+
+.cst-graph-help > .cst-graph-actions-group {
+    margin-left: 0;
+}
+
+.cst-graph-action.cst-graph-help-button {
+    -unity-font-style: bold;
+    font-size: 11px;
+    margin: 0;
+}
+
+.cst-graph-action.cst-graph-action--on {
+    background-color: rgba(255, 230, 120, 0.25);
+    border-color: rgba(255, 230, 120, 0.6);
+    color: rgb(255, 230, 120);
+}
+
+.cst-graph-action.cst-graph-action--on:hover {
+    background-color: rgba(255, 230, 120, 0.35);
+}
+
+/* Controls: one line per input, the input as a key cap. */
+.cst-graph-controls {
+    margin-bottom: 4px;
+    padding: 4px 7px;
+    border-radius: 4px;
+    background-color: rgba(9, 12, 24, 0.7);
+    border-width: 1px;
+    border-color: rgba(225, 230, 245, 0.08);
+}
+
+.cst-graph-control {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    margin: 1px 0;
+}
+
+.cst-graph-control > .cst-graph-control-action {
+    font-size: 9px;
+    color: rgba(225, 230, 245, 0.6);
+    padding: 0;
+    margin: 0 0 0 6px;
+    -unity-text-align: middle-left;
+    min-width: 120px;
+}
+
+.cst-graph-control > .cst-graph-control-key {
+    font-size: 8px;
+    -unity-font-style: bold;
+    color: rgb(225, 230, 245);
+    padding: 0 4px;
+    margin: 0;
+    min-width: 14px;
+    -unity-text-align: middle-center;
+    border-radius: 3px;
+    border-width: 1px;
+    border-bottom-width: 2px;
+    border-color: rgba(225, 230, 245, 0.25);
+    background-color: rgba(225, 230, 245, 0.08);
 }
 
 .cst-graph-legend-row {

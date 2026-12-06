@@ -8,7 +8,7 @@ namespace Constellation.Editor.UI
     /// Small vector icon of a link kind, drawn in the kind's color (Links list):
     /// reference = chain, script = &lt;/&gt;, prefab instance = cube, variant = copied box, inherits = UML arrow,
     /// field type = slot, RequireComponent = "!", editor = pencil, soft reference = dashed arrow,
-    /// singleton = target, static access = bolt, component lookup = magnifier.
+    /// singleton = target, static access = bolt, component lookup = magnifier, declared in = page.
     /// </summary>
     public sealed class LinkKindIcon : VisualElement
     {
@@ -150,6 +150,13 @@ namespace Constellation.Editor.UI
                 case EdgeKind.ComponentLookup: // magnifier
                     Circle(0.42f, 0.42f, 0.3f, false);
                     Line(P(0.64f, 0.64f), P(0.92f, 0.92f));
+                    break;
+
+                case EdgeKind.DeclaredIn: // a page with a folded corner (the script file)
+                    Shape(false, P(0.2f, 0.06f), P(0.62f, 0.06f), P(0.82f, 0.26f), P(0.82f, 0.94f), P(0.2f, 0.94f));
+                    Line(P(0.62f, 0.06f), P(0.62f, 0.26f), P(0.82f, 0.26f));
+                    Line(P(0.34f, 0.5f), P(0.68f, 0.5f));
+                    Line(P(0.34f, 0.7f), P(0.68f, 0.7f));
                     break;
 
                 default: // plain link

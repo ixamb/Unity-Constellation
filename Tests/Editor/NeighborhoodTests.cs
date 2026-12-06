@@ -2,17 +2,17 @@ using System.Linq;
 using Constellation.Editor.Core;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class NeighborhoodTests
     {
         // settings -> scene -> player -> health.cs
         //                   \-> enemy  -> health.cs
         // boss -(variant)-> enemy
-        static DependencyGraph CreateGraph()
+        private static DependencyGraph CreateGraph()
         {
-            var graph = new DependencyGraph();
-            foreach (var (id, kind) in new[]
+            DependencyGraph graph = new DependencyGraph();
+            foreach ((string id, NodeKind kind) in new[]
                      {
                          ("settings", NodeKind.Settings), ("scene", NodeKind.Scene), ("player", NodeKind.Prefab),
                          ("enemy", NodeKind.Prefab), ("boss", NodeKind.Prefab), ("health", NodeKind.Script),
@@ -32,7 +32,7 @@ namespace Constellation.Tests
         [Test]
         public void Extract_BothWays_KeepsUpstreamAndDownstreamSeparate()
         {
-            var hood = Neighborhood.Extract(CreateGraph(), "enemy", 2, NeighborhoodDirection.Both);
+            Neighborhood hood = Neighborhood.Extract(CreateGraph(), "enemy", 2, NeighborhoodDirection.Both);
 
             // Downstream: health. Upstream: scene, boss, then settings. Not player (dependency of an upstream node).
             CollectionAssert.AreEquivalent(new[] { "enemy", "health", "scene", "boss", "settings" }, hood.Nodes.Select(n => n.Id));
@@ -46,7 +46,7 @@ namespace Constellation.Tests
         [Test]
         public void Extract_IncludesCrossLinksBetweenIncludedNodes()
         {
-            var hood = Neighborhood.Extract(CreateGraph(), "scene", 2, NeighborhoodDirection.Dependencies);
+            Neighborhood hood = Neighborhood.Extract(CreateGraph(), "scene", 2, NeighborhoodDirection.Dependencies);
 
             CollectionAssert.AreEquivalent(new[] { "scene", "player", "enemy", "health" }, hood.Nodes.Select(n => n.Id));
             Assert.AreEqual(4, hood.Edges.Count); // scene->player, scene->enemy, player->health, enemy->health
@@ -55,24 +55,24 @@ namespace Constellation.Tests
         [Test]
         public void Extract_AppliesFiltersAndDepth()
         {
-            var graph = CreateGraph();
+            DependencyGraph graph = CreateGraph();
 
-            var onlyPrefabLinks = Neighborhood.Extract(graph, "enemy", 3, NeighborhoodDirection.Both,
+            Neighborhood onlyPrefabLinks = Neighborhood.Extract(graph, "enemy", 3, NeighborhoodDirection.Both,
                 edge => edge.Has(EdgeKind.PrefabVariant));
             CollectionAssert.AreEquivalent(new[] { "enemy", "boss" }, onlyPrefabLinks.Nodes.Select(n => n.Id));
 
-            var noScripts = Neighborhood.Extract(graph, "scene", 3, NeighborhoodDirection.Dependencies,
+            Neighborhood noScripts = Neighborhood.Extract(graph, "scene", 3, NeighborhoodDirection.Dependencies,
                 nodeFilter: node => node.Kind != NodeKind.Script);
             Assert.IsFalse(noScripts.Contains("health"));
 
-            var depthOne = Neighborhood.Extract(graph, "scene", 1, NeighborhoodDirection.Both);
+            Neighborhood depthOne = Neighborhood.Extract(graph, "scene", 1, NeighborhoodDirection.Both);
             CollectionAssert.AreEquivalent(new[] { "scene", "player", "enemy", "settings" }, depthOne.Nodes.Select(n => n.Id));
         }
 
         [Test]
         public void Extract_TruncatesAtMaxNodes()
         {
-            var hood = Neighborhood.Extract(CreateGraph(), "scene", 3, NeighborhoodDirection.Both, maxNodes: 3);
+            Neighborhood hood = Neighborhood.Extract(CreateGraph(), "scene", 3, NeighborhoodDirection.Both, maxNodes: 3);
             Assert.AreEqual(3, hood.Nodes.Count);
             Assert.IsTrue(hood.Truncated);
         }
@@ -86,10 +86,10 @@ namespace Constellation.Tests
         [Test]
         public void Layout_PinsCenter_SeparatesSides_AndSettles()
         {
-            var hood = Neighborhood.Extract(CreateGraph(), "enemy", 2, NeighborhoodDirection.Both);
-            var layout = new ForceLayout(hood);
+            Neighborhood hood = Neighborhood.Extract(CreateGraph(), "enemy", 2, NeighborhoodDirection.Both);
+            ForceLayout layout = new ForceLayout(hood);
 
-            var center = layout.Get("enemy");
+            ForceLayout.Body center = layout.Get("enemy");
             Assert.IsTrue(center.Pinned);
             Assert.Greater(layout.Get("health").X, 0f, "dependencies start on the right");
             Assert.Less(layout.Get("scene").X, 0f, "dependents start on the left");
@@ -104,9 +104,9 @@ namespace Constellation.Tests
             Assert.Less(last, first);
             Assert.Less(last, 0.5f, "the simulation settles");
 
-            foreach (var a in layout.Bodies)
+            foreach (ForceLayout.Body a in layout.Bodies)
             {
-                foreach (var b in layout.Bodies.Where(b => b != a))
+                foreach (ForceLayout.Body b in layout.Bodies.Where(b => b != a))
                     Assert.Greater(System.Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y)), 10.0, $"{a.Id} and {b.Id} overlap");
             }
         }
@@ -114,13 +114,13 @@ namespace Constellation.Tests
         [Test]
         public void Layout_IsDeterministic()
         {
-            var hood = Neighborhood.Extract(CreateGraph(), "scene", 2, NeighborhoodDirection.Both);
-            var first = new ForceLayout(hood);
-            var second = new ForceLayout(hood);
+            Neighborhood hood = Neighborhood.Extract(CreateGraph(), "scene", 2, NeighborhoodDirection.Both);
+            ForceLayout first = new ForceLayout(hood);
+            ForceLayout second = new ForceLayout(hood);
             first.Settle(100);
             second.Settle(100);
 
-            foreach (var body in first.Bodies)
+            foreach (ForceLayout.Body body in first.Bodies)
             {
                 Assert.AreEqual(body.X, second.Get(body.Id).X);
                 Assert.AreEqual(body.Y, second.Get(body.Id).Y);

@@ -27,7 +27,7 @@ namespace Constellation.Editor.Index
 
         private const EdgeKind AssetKinds = EdgeKind.References | EdgeKind.UsesScript | EdgeKind.PrefabInstance | EdgeKind.PrefabVariant;
         private const EdgeKind CodeKinds = EdgeKind.Inherits | EdgeKind.FieldType | EdgeKind.RequiresComponent | EdgeKind.EditorFor
-            | EdgeKind.SingletonAccess | EdgeKind.StaticAccess | EdgeKind.ComponentLookup;
+            | EdgeKind.SingletonAccess | EdgeKind.StaticAccess | EdgeKind.ComponentLookup | EdgeKind.DeclaredIn;
         private const EdgeKind AllKinds = AssetKinds | CodeKinds | EdgeKind.SoftReference;
 
         private static IndexSnapshot _snapshot;
@@ -139,6 +139,7 @@ namespace Constellation.Editor.Index
             {
                 if (!RunCollectors(graph, scope, collectors, "Constellation"))
                     return false;
+                CodeTypeNodes.Bind(graph); // soft references found after the types also go to the main types
             }
             finally
             {
@@ -483,7 +484,7 @@ namespace Constellation.Editor.Index
                     {
                         if (node.Path != path || node.Kind != kind || node.TypeName != mainType.Name || node.InScope != inScope)
                             node.Relocate(path, kind, mainType.Name, inScope);
-                        if (node.Kind == NodeKind.Script)
+                        if (node.Kind == NodeKind.Script && !node.IsFileWithTypes)
                             node.ClassName = null; // resolved again below (or after compilation)
                     }
                     else
@@ -505,7 +506,10 @@ namespace Constellation.Editor.Index
                 // 2. Deleted assets: they disappear, or become "missing" if something still references them.
                 var nodesByPath = new Dictionary<string, Node>(StringComparer.Ordinal);
                 foreach (Node node in graph.Nodes)
-                    nodesByPath[node.Path] = node;
+                {
+                    if (!node.IsCodeType) // code types share the path of their script file
+                        nodesByPath[node.Path] = node;
+                }
                 foreach (string path in deleted)
                 {
                     _snapshot.Stamps.Remove(path);
@@ -544,7 +548,9 @@ namespace Constellation.Editor.Index
                     _snapshot.CodeLinksPending = true;
                 if (_snapshot.CodeLinksPending && !_scriptsChangedSinceDomainLoad && !EditorApplication.isCompiling)
                 {
-                    graph.RemoveKinds(CodeKinds);
+                    // The types themselves are read again by the collector (which first moves their asset links back
+                    // to their files, through their "declared in" links: those are kept until then).
+                    graph.RemoveKinds(CodeKinds & ~EdgeKind.DeclaredIn);
                     collectors.Add(new TypeLinkCollector());
                     _snapshot.CodeLinksPending = false;
                 }
@@ -557,6 +563,7 @@ namespace Constellation.Editor.Index
                 }
                 if (soft != null)
                     _snapshot.AddressableGuids = soft.AddressableGuids;
+                CodeTypeNodes.Bind(graph); // links of the assets read again go from the scripts to their main types
 
                 // 7. Targets nothing points to anymore (out-of-scope assets, unresolved names) are dropped.
                 graph.RemoveDetachedNodes(n => !n.InScope && n.Kind != NodeKind.Settings);

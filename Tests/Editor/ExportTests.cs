@@ -4,11 +4,11 @@ using Constellation.Editor.Core;
 using Constellation.Editor.Export;
 using NUnit.Framework;
 
-namespace Constellation.Tests
+namespace Constellation.Tests.Tests.Editor
 {
     public class ExportTests
     {
-        static GraphSlice CreateSlice(out DependencyGraph graph)
+        private static GraphSlice CreateSlice(out DependencyGraph graph)
         {
             graph = new DependencyGraph();
             graph.AddOrGetNode("scene", "Assets/Scenes/Arena.unity", NodeKind.Scene, "SceneAsset", true);
@@ -24,7 +24,7 @@ namespace Constellation.Tests
             return GraphSlice.FromGraph(graph);
         }
 
-        static void AssertBalanced(string text, char open, char close)
+        private static void AssertBalanced(string text, char open, char close)
         {
             int depth = 0;
             bool inString = false;
@@ -49,7 +49,7 @@ namespace Constellation.Tests
         [Test]
         public void Json_ContainsEverythingAndEscapes()
         {
-            var json = GraphExporter.ToJson(CreateSlice(out _), new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+            string json = GraphExporter.ToJson(CreateSlice(out _), new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
 
             AssertBalanced(json, '{', '}');
             AssertBalanced(json, '[', ']');
@@ -65,7 +65,7 @@ namespace Constellation.Tests
         [Test]
         public void Json_EmptySlice_IsValid()
         {
-            var json = GraphExporter.ToJson(new GraphSlice(Array.Empty<Node>(), Array.Empty<Edge>(), "empty"), DateTime.UtcNow);
+            string json = GraphExporter.ToJson(new GraphSlice(Array.Empty<Node>(), Array.Empty<Edge>(), "empty"), DateTime.UtcNow);
             StringAssert.Contains("\"nodes\": [],", json);
             StringAssert.Contains("\"edges\": []", json);
             AssertBalanced(json, '{', '}');
@@ -74,7 +74,7 @@ namespace Constellation.Tests
         [Test]
         public void Dot_UsesShortIdsClustersAndStyles()
         {
-            var dot = GraphExporter.ToDot(CreateSlice(out _));
+            string dot = GraphExporter.ToDot(CreateSlice(out _));
 
             StringAssert.StartsWith("// Unity-Constellation", dot);
             StringAssert.Contains("digraph Constellation {", dot);
@@ -90,7 +90,7 @@ namespace Constellation.Tests
         [Test]
         public void Mermaid_EscapesLabelsAndUsesArrows()
         {
-            var mermaid = GraphExporter.ToMermaid(CreateSlice(out _));
+            string mermaid = GraphExporter.ToMermaid(CreateSlice(out _));
 
             StringAssert.Contains("flowchart LR", mermaid);
             StringAssert.Contains("Player #quot;Hero#quot;.prefab", mermaid);
@@ -105,9 +105,9 @@ namespace Constellation.Tests
         [Test]
         public void Neighborhood_ExportMarksCenter()
         {
-            CreateSlice(out var graph);
-            var hood = Neighborhood.Extract(graph, "player", 1, NeighborhoodDirection.Both);
-            var slice = GraphSlice.FromNeighborhood(hood, "Player, depth 1");
+            CreateSlice(out DependencyGraph graph);
+            Neighborhood hood = Neighborhood.Extract(graph, "player", 1, NeighborhoodDirection.Both);
+            GraphSlice slice = GraphSlice.FromNeighborhood(hood, "Player, depth 1");
 
             Assert.AreEqual(3, slice.Nodes.Count);
             StringAssert.Contains("\"center\": \"player\"", GraphExporter.ToJson(slice, DateTime.UtcNow));

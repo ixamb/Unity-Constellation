@@ -57,6 +57,53 @@ namespace Constellation.Editor.Collectors.Code
             return result;
         }
 
+        private Dictionary<string, Type> _typesByFullName;
+
+        /// <summary>
+        /// The compiled type with this full name, reflection style ("Game.Player+State", "Game.Pool`1"), among the
+        /// project's assemblies; null when not compiled (yet).
+        /// </summary>
+        public Type FindType(string fullName)
+        {
+            if (fullName == null)
+                return null;
+            if (_typesByFullName == null)
+            {
+                _typesByFullName = new Dictionary<string, Type>(StringComparer.Ordinal);
+                foreach (Type type in GetProjectTypes())
+                {
+                    if (type.FullName != null && !_typesByFullName.ContainsKey(type.FullName))
+                        _typesByFullName[type.FullName] = type;
+                }
+            }
+            return _typesByFullName.TryGetValue(fullName, out Type found) ? found : null;
+        }
+
+        /// <summary>Types of the loaded assemblies that are not the framework's nor Unity's.</summary>
+        private static IEnumerable<Type> GetProjectTypes()
+        {
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                string name = assembly.GetName().Name;
+                if (assembly.IsDynamic || name.StartsWith("System", StringComparison.Ordinal) || name == "mscorlib"
+                    || name.StartsWith("UnityEngine", StringComparison.Ordinal) || name.StartsWith("UnityEditor", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                Type[] types;
+                try
+                {
+                    types = assembly.GetTypes();
+                }
+                catch (ReflectionTypeLoadException exception)
+                {
+                    types = exception.Types.Where(t => t != null).ToArray();
+                }
+                foreach (Type type in types)
+                    yield return type;
+            }
+        }
+
         private static string ShortName(Type type)
         {
             int tick = type.Name.IndexOf('`');

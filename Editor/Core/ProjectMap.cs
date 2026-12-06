@@ -156,10 +156,16 @@ namespace Constellation.Editor.Core
 
         public bool Contains(Node node) => _folderOfNode.ContainsKey(node.Id);
 
+        /// <summary>
+        /// Folder of an asset on the map. The types of a script file that declares several are grouped under the
+        /// file, shown like a folder ("Assets/Scripts/Player.cs"); a file's only type sits in the file's folder.
+        /// </summary>
         public static string GetFolderPath(Node node)
         {
             if (node.Path.StartsWith("(", StringComparison.Ordinal))
                 return UnresolvedFolder;
+            if (node.IsCodeType && node.FileTypeCount > 1)
+                return node.Path;
             int slash = node.Path.LastIndexOf('/');
             return slash > 0 ? node.Path.Substring(0, slash) : "(root)";
         }
