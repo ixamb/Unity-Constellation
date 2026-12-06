@@ -107,7 +107,7 @@ namespace Constellation.Editor.UI
             Func<Edge, bool> edgeFilter, IReadOnlyDictionary<string, SavedPosition> previousPositions, bool highlightUnused,
             Func<Node, string> assemblyOf = null, MapGrouping grouping = MapGrouping.Folders,
             IEnumerable<(string from, string to)> declaredReferences = null, bool zones = false,
-            NodeStyle nodeStyle = NodeStyle.Circles)
+            NodeStyle nodeStyle = NodeStyle.Circles, IReadOnlyDictionary<string, string> assemblyFolders = null)
         {
             var visible = map.GetVisibleItems(expanded);
             var links = map.AggregateLinks(visible, edgeFilter);
@@ -162,7 +162,11 @@ namespace Constellation.Editor.UI
                     UnusedFraction = item.Count > 0 ? (float)item.UnusedCount / item.Count : 0f,
                     Group = grouping == MapGrouping.Assemblies ? GetTopLevel(item.Folder.Path) : null,
                     Info = DescribeCluster(item, isGroup, grouping),
+                    Assembly = !isGroup && grouping == MapGrouping.Folders && assemblyFolders != null
+                        && assemblyFolders.TryGetValue(item.Folder.Path, out string assembly) ? assembly : null,
                 });
+                if (model.Items[model.Items.Count - 1].Assembly is string defined)
+                    model.Items[model.Items.Count - 1].Info += $"\nAssembly definition: {defined}";
             }
             var labels = model.Items.ToDictionary(i => i.Id, i => i.Node != null ? i.Node.Name : i.Label, StringComparer.Ordinal);
             foreach (ProjectMap.Link link in links)
@@ -218,7 +222,7 @@ namespace Constellation.Editor.UI
             model.Controls.Add(("Right-click", "menu"));
             model.Controls.Add(("F", "frame"));
             if (zones)
-                AddZones(model, map, expanded, visible, grouping);
+                AddZones(model, map, expanded, visible, grouping, grouping == MapGrouping.Folders ? assemblyFolders : null);
             model.LegendKinds.AddRange(map.Root.Composition.Keys.OrderBy(k => k));
 
             // Search on a cluster: does it contain a matching asset?
@@ -267,7 +271,7 @@ namespace Constellation.Editor.UI
         /// (a single assembly, a namespace shared by all scripts, the folder of all scripts…).
         /// </summary>
         private static void AddZones(MapModel model, ProjectMap map, ICollection<string> expanded,
-            List<ProjectMap.Item> visible, MapGrouping grouping)
+            List<ProjectMap.Item> visible, MapGrouping grouping, IReadOnlyDictionary<string, string> assemblyFolders)
         {
             List<ProjectMap.Folder> open = map.GetOpenFolders(expanded);
             if (open.Count == 0)
@@ -308,6 +312,11 @@ namespace Constellation.Editor.UI
                         + (folder.UnusedCount > 0 ? $" · {folder.UnusedCount} unused" : string.Empty)
                         + " · Double-click: collapse",
                 };
+                if (assemblyFolders != null && assemblyFolders.TryGetValue(folder.Path, out string assembly))
+                {
+                    zone.Assembly = assembly;
+                    zone.Info += $"\nAssembly definition: {assembly} (its scripts and those of its subfolders, down to the next .asmdef)";
+                }
                 zones[folder] = zone;
                 model.Zones.Add(zone);
             }
@@ -351,9 +360,12 @@ namespace Constellation.Editor.UI
         /// <summary>Font size of zone labels, in pixels: the size of node labels (.cst-graph-label), whatever the zoom.</summary>
         public const float ZoneLabelFontSize = 10f;
 
-        /// <summary>Size of a zone's label (a tab on its outline) in pixels.</summary>
-        public static (float width, float height) GetZoneLabelSize(string label) =>
-            ((label?.Length ?? 0) * ZoneLabelFontSize * 0.6f + 8f, ZoneLabelFontSize + 4f);
+        /// <summary>Size of a zone's label (a tab on its outline) in pixels; with room for the "asm" badge of an assembly folder.</summary>
+        public static (float width, float height) GetZoneLabelSize(string label, bool assemblyBadge = false) =>
+            ((label?.Length ?? 0) * ZoneLabelFontSize * 0.6f + 8f + (assemblyBadge ? AssemblyBadgeWidth : 0f), ZoneLabelFontSize + 4f);
+
+        /// <summary>Width of the "asm" badge at the start of an assembly folder's tab, in pixels.</summary>
+        public const float AssemblyBadgeWidth = 26f;
 
         /// <summary>Short name of a group: folder name, assembly name, or last part of a namespace.</summary>
         public static string GetGroupName(ProjectMap.Folder folder, MapGrouping grouping) => folder.Name;

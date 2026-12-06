@@ -201,6 +201,15 @@ namespace Constellation.Editor.UI
                     zoneLabel.AddToClassList("cst-graph-zone-label");
                     zoneLabel.style.backgroundColor = new Color(zone.Color.r, zone.Color.g, zone.Color.b, 0.85f);
                     zoneLabel.style.color = ConstellationPalette.Background;
+                    if (zone.Assembly != null)
+                    {
+                        // An assembly folder: "asm" badge at the start of its tab.
+                        zoneLabel.style.paddingLeft = MapModelBuilder.AssemblyBadgeWidth;
+                        Label badge = new("asm") { pickingMode = PickingMode.Ignore };
+                        badge.AddToClassList("cst-graph-zone-asm");
+                        badge.style.width = MapModelBuilder.AssemblyBadgeWidth - 4f;
+                        zoneLabel.Add(badge);
+                    }
                     _labelLayer.Add(zoneLabel);
                     _zoneLabels[zone.Id] = zoneLabel;
                 }
@@ -214,6 +223,15 @@ namespace Constellation.Editor.UI
                     label.EnableInClassList("cst-graph-label--center", item.IsCenter);
                     label.EnableInClassList("cst-graph-label--boxed", IsBoxed(item));
                     label.style.color = IsBoxed(item) ? Color.Lerp(item.Color, Color.white, 0.55f) : item.Color;
+                    if (item.Assembly != null)
+                    {
+                        // A collapsed assembly folder: the same "asm" badge as on the tab of its zone.
+                        label.style.paddingLeft = MapModelBuilder.AssemblyBadgeWidth;
+                        Label asm = new("asm") { pickingMode = PickingMode.Ignore };
+                        asm.AddToClassList("cst-graph-zone-asm");
+                        asm.style.width = MapModelBuilder.AssemblyBadgeWidth - 4f;
+                        label.Add(asm);
+                    }
                     _labelLayer.Add(label);
                     _labels[item.Id] = label;
                     if (IsBoxed(item) && item.Node?.IsCodeType == true)
@@ -713,7 +731,7 @@ namespace Constellation.Editor.UI
             {
                 if (!_zoneOutlines.TryGetValue(zone.Id, out var outline) || outline.Count < 3)
                     continue;
-                (float width, float height) = MapModelBuilder.GetZoneLabelSize(zone.Label);
+                (float width, float height) = MapModelBuilder.GetZoneLabelSize(zone.Label, zone.Assembly != null);
                 (float x, float y) = ZoneOutline.PlaceTab(outline, width, height, placed);
                 placed.Add((x, y, width, height));
                 _zoneLabelRects[zone.Id] = new Rect(x, y, width, height);
@@ -754,6 +772,14 @@ namespace Constellation.Editor.UI
             painter.lineWidth = hovered ? 2f : 1.2f;
             painter.lineJoin = LineJoin.Round;
             painter.Stroke();
+
+            if (zone.Assembly != null)
+            {
+                // An assembly boundary: a thicker dashed rim in the assembly color, just outside the outline.
+                Color rim = ConstellationPalette.Assembly;
+                rim.a = hovered ? 0.95f : highlighted ? 0.7f : 0.35f;
+                DashedPolygon(painter, outline, rim, hovered ? 2.6f : 2f);
+            }
         }
 
         private void DrawBackgroundStars(Painter2D painter, Vector2 size)
@@ -1054,6 +1080,32 @@ namespace Constellation.Editor.UI
             }
         }
 
+        private static void DashedPolygon(Painter2D painter, IReadOnlyList<(float x, float y)> points, Color color, float lineWidth)
+        {
+            painter.strokeColor = color;
+            painter.lineWidth = lineWidth;
+            painter.lineCap = LineCap.Butt;
+            float travelled = 0f; // the dash pattern runs on across corners
+            for (int i = 0; i < points.Count; i++)
+            {
+                Vector2 from = new(points[i].x, points[i].y);
+                Vector2 to = new(points[(i + 1) % points.Count].x, points[(i + 1) % points.Count].y);
+                float length = Vector2.Distance(from, to);
+                Vector2 direction = (to - from) / Mathf.Max(length, 0.01f);
+                for (float d = -(travelled % 10f); d < length; d += 10f) // 6 on, 4 off
+                {
+                    float start = Mathf.Max(d, 0f), end = Mathf.Min(d + 6f, length);
+                    if (end <= start)
+                        continue;
+                    painter.BeginPath();
+                    painter.MoveTo(from + direction * start);
+                    painter.LineTo(from + direction * end);
+                    painter.Stroke();
+                }
+                travelled += length;
+            }
+        }
+
         private static void DashedRect(Painter2D painter, Rect rect, Color color, float lineWidth)
         {
             painter.strokeColor = color;
@@ -1121,6 +1173,15 @@ namespace Constellation.Editor.UI
                 painter.BeginPath();
                 painter.Arc(position, radius - ringWidth * 2f, Angle.Degrees(-90f), Angle.Degrees(-90f + item.UnusedFraction * 360f));
                 painter.Stroke();
+            }
+
+            if (item.Assembly != null)
+            {
+                // An assembly folder: the dashed rim of its zone, around the nebula.
+                Color rim = ConstellationPalette.Assembly;
+                rim.a = (hovered ? 0.95f : 0.6f) * Mathf.Max(dim, 0.4f);
+                DashedPolygon(painter, ZoneOutline.Around(new[] { (position.x, position.y, radius + ringWidth + 8f) }, 48),
+                    rim, hovered ? 2.6f : 2f);
             }
 
             if (MatchesSearch(item) || body.Pinned)
@@ -1213,7 +1274,8 @@ namespace Constellation.Editor.UI
                 if (item.IsCluster)
                 {
                     // Centered under the nebula; the width is estimated, Unity lays the text out later.
-                    label.style.left = position.x - item.Label.Length * 3.2f;
+                    label.style.left = position.x - item.Label.Length * 3.2f
+                        - (item.Assembly != null ? MapModelBuilder.AssemblyBadgeWidth * 0.5f : 0f);
                     label.style.top = position.y + radius + 4f;
                 }
                 else

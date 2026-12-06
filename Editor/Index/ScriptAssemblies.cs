@@ -16,6 +16,10 @@ namespace Constellation.Editor.Index
         private readonly Dictionary<string, string> _assemblyOfPath = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _rootOfAssembly = new(StringComparer.Ordinal);
         private readonly List<(string from, string to)> _references = new();
+        private readonly Dictionary<string, string> _definedAtFolder = new(StringComparer.Ordinal);
+
+        /// <summary>Folders holding an assembly definition (.asmdef), with the name of the assembly it defines.</summary>
+        public IReadOnlyDictionary<string, string> DefinitionFolders => _definedAtFolder;
 
         private ScriptAssemblies()
         {
@@ -43,6 +47,8 @@ namespace Constellation.Editor.Index
                 string definition = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.name);
                 int slash = definition?.LastIndexOf('/') ?? -1;
                 result._rootOfAssembly[assembly.name] = slash > 0 ? definition.Substring(0, slash) : "Assets";
+                if (slash > 0)
+                    result._definedAtFolder[definition.Substring(0, slash)] = assembly.name;
             }
             return result;
         }

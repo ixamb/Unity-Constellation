@@ -52,6 +52,12 @@ namespace Constellation.Editor.UI
         /// <summary>Multi-line text shown when the zone is hovered.</summary>
         public string Info;
 
+        /// <summary>
+        /// Folder grouping: the assembly defined by an .asmdef in this folder (its scripts and those below, down to
+        /// the next .asmdef, compile into it); null for an ordinary folder. Drawn with an "asm" badge and a dashed rim.
+        /// </summary>
+        public string Assembly;
+
         /// <summary>Free payload for the code that built the model (e.g. a ProjectMap folder).</summary>
         public object Tag;
     }
@@ -111,6 +117,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>Code types: the summary of their documentation, shown apart under <see cref="Info"/>; null when none.</summary>
         public string DocSummary;
+
+        /// <summary>Clusters, folder grouping: the assembly an .asmdef of this folder defines; null otherwise.</summary>
+        public string Assembly;
 
         /// <summary>Assets and code types: the details shown when hovered (<see cref="Info"/> says the same in plain text).</summary>
         public NodeCard Card;

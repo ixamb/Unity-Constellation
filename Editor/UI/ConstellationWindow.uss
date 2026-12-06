@@ -267,6 +267,22 @@
     overflow: hidden;
 }
 
+/* "asm" badge at the start of an assembly folder's tab (assembly color). */
+.cst-graph-zone-asm {
+    position: absolute;
+    left: 2px;
+    top: 1px;
+    bottom: 1px;
+    font-size: 8px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    padding: 0;
+    margin: 0;
+    border-radius: 2px;
+    background-color: rgb(255, 159, 67);
+    color: rgb(9, 12, 24);
+}
+
 .cst-graph-info {
     position: absolute;
     left: 6px;

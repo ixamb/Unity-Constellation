@@ -952,7 +952,7 @@ namespace Constellation.Editor.UI
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string>(ExpandedItems),
                 edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0, previous, highlightUnused,
                 assemblies.GetAssembly, mapGrouping, byAssembly && showAssemblyReferences ? assemblies.References : null,
-                zones: showZones, nodeStyle: ConstellationSettings.NodeStyle);
+                zones: showZones, nodeStyle: ConstellationSettings.NodeStyle, assemblyFolders: assemblies.DefinitionFolders);
             ApplyRestyle(layout);
             model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
             bool arranged = _arrangeZonesRequested && layout.GroupCount > 0;

@@ -641,6 +641,27 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
+        public void AssemblyFolders_AreMarked_WhenGroupedByFolder()
+        {
+            ProjectMap map = CreateFolderMap();
+            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" };
+            var asmdefs = new Dictionary<string, string> { ["Assets/UI"] = "Game.UI" };
+            MapModel model = MapModelBuilder.FromProjectMap(map, expanded, null, null, false, zones: true, assemblyFolders: asmdefs).model;
+            CollectionAssert.AreEqual(new string[] { null, "Game.UI", null }, model.Zones.Select(z => z.Assembly));
+            StringAssert.Contains("Assembly definition: Game.UI", model.Zones[1].Info);
+
+            Assert.Greater(MapModelBuilder.GetZoneLabelSize("UI", true).width, MapModelBuilder.GetZoneLabelSize("UI").width, "room for the badge");
+
+            // Collapsed, the folder is a cluster: marked too.
+            MapModel collapsed = MapModelBuilder.FromProjectMap(map, new HashSet<string> { "dir:Assets" }, null, null, false,
+                assemblyFolders: asmdefs).model;
+            MapItem ui = collapsed.Items.Single(i => i.Id == "dir:Assets/UI");
+            Assert.AreEqual("Game.UI", ui.Assembly);
+            StringAssert.Contains("Assembly definition: Game.UI", ui.Info);
+            Assert.IsTrue(collapsed.Items.Where(i => i.Id != ui.Id).All(i => i.Assembly == null));
+        }
+
+        [Test]
         public void ZoneNames_TakeNoRoomInTheLayout()
         {
             ProjectMap map = CreateFolderMap();
