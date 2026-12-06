@@ -66,12 +66,13 @@ namespace Constellation.Editor.UI
         /// <param name="edgeFilter">Links to aggregate (null: all).</param>
         /// <param name="previousPositions">Positions (and pins) from the previous or saved layout, to keep the map stable.</param>
         /// <param name="assemblyOf">Assembly of a script (null for other assets); hovering a script highlights its assembly.</param>
-        /// <param name="groupedByAssembly">The map's top-level groups are assemblies (their names are the first path level).</param>
+        /// <param name="grouping">How the map's groups are organized (folders, assemblies or namespaces), for labels and texts.</param>
         /// <param name="declaredReferences">Assembly references (from, to) drawn dashed when no observed link already joins them.</param>
+        /// <param name="zones">Outline open groups as zones, and keep their members together in the layout.</param>
         public static (MapModel model, ForceLayout layout) FromProjectMap(ProjectMap map, ICollection<string> expanded,
             Func<Edge, bool> edgeFilter, IReadOnlyDictionary<string, SavedPosition> previousPositions, bool highlightUnused,
-            Func<Node, string> assemblyOf = null, bool groupedByAssembly = false,
-            IEnumerable<(string from, string to)> declaredReferences = null)
+            Func<Node, string> assemblyOf = null, MapGrouping grouping = MapGrouping.Folders,
+            IEnumerable<(string from, string to)> declaredReferences = null, bool zones = false)
         {
             var visible = map.GetVisibleItems(expanded);
             var links = map.AggregateLinks(visible, edgeFilter);
@@ -121,8 +122,8 @@ namespace Constellation.Editor.UI
                         .Select(p => (ConstellationPalette.GetNodeColor(p.Key), (float)p.Value / item.Count))
                         .ToList(),
                     UnusedFraction = item.Count > 0 ? (float)item.UnusedCount / item.Count : 0f,
-                    Group = groupedByAssembly ? GetTopLevel(item.Folder.Path) : null,
-                    Info = DescribeCluster(item, isGroup, groupedByAssembly),
+                    Group = grouping == MapGrouping.Assemblies ? GetTopLevel(item.Folder.Path) : null,
+                    Info = DescribeCluster(item, isGroup, grouping),
                 });
             }
             foreach (ProjectMap.Link link in links)
@@ -145,13 +146,20 @@ namespace Constellation.Editor.UI
             }
 
             int clusters = model.Items.Count(i => i.IsCluster);
-            model.Summary = groupedByAssembly
+            model.Summary = grouping == MapGrouping.Namespaces
+                ? $"Namespaces · {map.AssetCount} scripts in {map.FolderCount} namespaces · showing {clusters} clusters, "
+                  + $"{model.Items.Count - clusters} scripts, {links.Count} links"
+                : grouping == MapGrouping.Assemblies
                 ? $"Assemblies · {map.AssetCount} scripts in {map.Root.Children.Count} assemblies · showing {clusters} clusters, "
                   + $"{model.Items.Count - clusters} scripts, {links.Count} links"
                   + (declared > 0 ? $", {declared} references declared but unused (dashed)" : string.Empty)
                 : $"Project · {map.AssetCount} assets in {map.FolderCount} folders · showing {clusters} clusters, "
                   + $"{model.Items.Count - clusters} assets, {links.Count} links";
-            model.Summary += "\n" + Help + "expand a cluster / open an asset · Hover: highlight its assembly · Right-click: menu · F: frame";
+            model.Summary += "\n" + Help + "expand a cluster / open an asset"
+                + (zones ? " · Double-click a zone: collapse it" : string.Empty)
+                + " · Hover: highlight its assembly · Right-click: menu · F: frame";
+            if (zones)
+                AddZones(model, map, expanded, visible, grouping);
             model.LegendKinds.AddRange(map.Root.Composition.Keys.OrderBy(k => k));
 
             // Search on a cluster: does it contain a matching asset?
@@ -170,9 +178,9 @@ namespace Constellation.Editor.UI
                 model.Links.Select(l => (l.From, l.To)),
                 size: id => itemsById[id].IsCluster ? itemsById[id].Radius : 6f,
                 initialPosition: id => GetInitialPosition(map, (ProjectMap.Item)itemsById[id].Tag, previousPositions));
+            int known = 0;
             if (previousPositions != null)
             {
-                int known = 0;
                 foreach (ForceLayout.Body body in layout.Bodies)
                 {
                     if (!previousPositions.TryGetValue(body.Id, out SavedPosition previous))
@@ -183,7 +191,94 @@ namespace Constellation.Editor.UI
                 }
                 layout.SetAlpha(GetStartAlpha(known, layout.Bodies.Count));
             }
+            if (model.Zones.Count > 0)
+            {
+                layout.SetGroups(model.Zones.Select(z => new LayoutGroup(z.Id, z.ParentId, z.MemberIds)));
+                // A new map starts zone by zone: mixed groups would jam before they separate.
+                if (GetStartAlpha(known, layout.Bodies.Count) >= 1f)
+                    layout.ArrangeByGroups();
+            }
             return (model, layout);
+        }
+
+        /// <summary>
+        /// One zone per open group, around the visible items it contains, even when it holds every visible item
+        /// (a single assembly, a namespace shared by all scripts, the folder of all scripts…).
+        /// </summary>
+        private static void AddZones(MapModel model, ProjectMap map, ICollection<string> expanded,
+            List<ProjectMap.Item> visible, MapGrouping grouping)
+        {
+            List<ProjectMap.Folder> open = map.GetOpenFolders(expanded);
+            if (open.Count == 0)
+                return;
+
+            var members = open.ToDictionary(f => f, _ => new List<string>());
+            foreach (ProjectMap.Item item in visible)
+            {
+                for (ProjectMap.Folder folder = item.Parent; folder != null && folder != map.Root; folder = folder.Parent)
+                {
+                    if (members.TryGetValue(folder, out List<string> list))
+                        list.Add(item.Id);
+                }
+            }
+
+            var zones = new Dictionary<ProjectMap.Folder, MapZone>();
+            foreach (ProjectMap.Folder folder in open) // parents come before their children
+            {
+                List<string> ids = members[folder];
+                if (ids.Count == 0)
+                    continue;
+
+                MapZone parent = null;
+                for (ProjectMap.Folder up = folder.Parent; up != null && parent == null; up = up.Parent)
+                    zones.TryGetValue(up, out parent);
+
+                uint hash = ForceLayout.StableHash(folder.Path);
+                MapZone zone = new()
+                {
+                    Id = folder.ItemId,
+                    Label = GetGroupName(folder, grouping),
+                    Color = Color.HSVToRGB((hash % 360) / 360f, 0.45f, 0.95f),
+                    Depth = parent != null ? parent.Depth + 1 : 0,
+                    ParentId = parent?.Id,
+                    MemberIds = ids,
+                    Tag = folder,
+                    Info = $"{GetGroupTitle(folder, grouping)}\n{folder.TotalCount} {(grouping == MapGrouping.Folders ? "assets" : "scripts")}"
+                        + (folder.UnusedCount > 0 ? $" · {folder.UnusedCount} unused" : string.Empty)
+                        + " · Double-click: collapse",
+                };
+                zones[folder] = zone;
+                model.Zones.Add(zone);
+            }
+
+            // Deepest subzone below each zone, children being processed before their parents.
+            var byId = model.Zones.ToDictionary(z => z.Id, StringComparer.Ordinal);
+            for (int i = model.Zones.Count - 1; i >= 0; i--)
+            {
+                MapZone zone = model.Zones[i];
+                if (zone.ParentId != null && byId.TryGetValue(zone.ParentId, out MapZone parent))
+                    parent.NestedLevels = Math.Max(parent.NestedLevels, zone.NestedLevels + 1);
+            }
+        }
+
+        /// <summary>Short name of a group: folder name, assembly name, or last part of a namespace.</summary>
+        public static string GetGroupName(ProjectMap.Folder folder, MapGrouping grouping) => folder.Name;
+
+        /// <summary>Full name of a group, as shown in its description.</summary>
+        public static string GetGroupTitle(ProjectMap.Folder folder, MapGrouping grouping)
+        {
+            bool topLevel = folder.Parent?.Parent == null;
+            switch (grouping)
+            {
+                case MapGrouping.Assemblies:
+                    return topLevel ? $"Assembly {folder.Path}" : folder.Path;
+                case MapGrouping.Namespaces:
+                    return folder.Path.StartsWith("(", StringComparison.Ordinal)
+                        ? folder.Path
+                        : "Namespace " + CodeNamespaces.FromGroupPath(folder.Path);
+                default:
+                    return folder.Path;
+            }
         }
 
         /// <summary>
@@ -293,7 +388,7 @@ namespace Constellation.Editor.UI
             return slash < 0 ? path : path.Substring(0, slash);
         }
 
-        private static string DescribeCluster(ProjectMap.Item item, bool isGroup, bool groupedByAssembly = false)
+        private static string DescribeCluster(ProjectMap.Item item, bool isGroup, MapGrouping grouping)
         {
             string composition = string.Join(", ", item.Composition
                 .OrderByDescending(p => p.Value).ThenBy(p => p.Key)
@@ -301,9 +396,7 @@ namespace Constellation.Editor.UI
                 .Select(p => $"{p.Value} {p.Key}"));
             if (item.Composition.Count > 5)
                 composition += ", …";
-            string title = isGroup ? $"{item.GroupKind} assets in {item.Folder.Path}"
-                : groupedByAssembly && item.Folder.Parent?.Parent == null ? $"Assembly {item.Folder.Path}"
-                : item.Folder.Path;
+            string title = isGroup ? $"{item.GroupKind} assets in {item.Folder.Path}" : GetGroupTitle(item.Folder, grouping);
             string unused = item.UnusedCount > 0 ? $" · {item.UnusedCount} unused" : string.Empty;
             return $"{title}\n{item.Count} assets{unused} — {composition}";
         }

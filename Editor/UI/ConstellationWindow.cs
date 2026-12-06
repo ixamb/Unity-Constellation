@@ -27,13 +27,6 @@ namespace Constellation.Editor.UI
             Map,
         }
 
-        /// <summary>How the project map groups assets.</summary>
-        private enum MapGrouping
-        {
-            Folders,
-            Assemblies,
-        }
-
         /// <summary>"Expand one level" stops before the map shows more items than this.</summary>
         private const int MaxExpandedItems = 600;
 
@@ -51,9 +44,9 @@ namespace Constellation.Editor.UI
             public bool highlightUnused;
             public int mapGrouping;
             public bool showAssemblyReferences = true;
+            public bool showZones = true;
             public bool showDetails = true;
             public bool followSelection;
-            public bool assetsOnly = true;
             public bool includePackages;
             public bool excludePlugins;
         }
@@ -65,9 +58,6 @@ namespace Constellation.Editor.UI
         [SerializeField] private string targetGuid;
         [SerializeField] private bool followSelection;
         [SerializeField] private bool includePackages;
-
-        /// <summary>Scan strictly Assets/: nothing outside it is read or shown (on by default).</summary>
-        [SerializeField] private bool assetsOnly = true;
 
         /// <summary>Leave "Plugins" / "Plugin" folders out of the scan.</summary>
         [SerializeField] private bool excludePlugins;
@@ -83,6 +73,10 @@ namespace Constellation.Editor.UI
         [SerializeField] private MapGrouping mapGrouping;
         [SerializeField] private List<string> assemblyExpandedItems = new();
         [SerializeField] private bool showAssemblyReferences = true;
+        [SerializeField] private List<string> namespaceExpandedItems = new();
+
+        /// <summary>Outline the open groups of the project map (folders, assemblies, namespaces) as zones.</summary>
+        [SerializeField] private bool showZones = true;
 
         private ToolbarMenu _viewMenu;
         private Toolbar _graphToolbar;
@@ -91,6 +85,10 @@ namespace Constellation.Editor.UI
         private StarMapView _graphView;
         private VisualElement _constellationControls;
         private VisualElement _mapControls;
+        private Toggle _zonesToggle;
+
+        /// <summary>Zones were just turned on: the shown map is rearranged zone by zone.</summary>
+        private bool _arrangeZonesRequested;
 
         // The project map is rebuilt only when the index or the type filter changes.
         private ProjectMap _projectMap;
@@ -117,9 +115,7 @@ namespace Constellation.Editor.UI
         private Label _statusLabel;
 
         private ScanScope CurrentScope => ScanScopes.WithPluginsExcluded(
-            assetsOnly ? ScanScope.AssetsOnly
-            : includePackages ? ScanScope.AssetsAndPackages
-            : ScanScope.Assets,
+            includePackages ? ScanScope.AssetsAndPackages : ScanScope.Assets,
             excludePlugins);
 
         [MenuItem("Window/Constellation/Links")]
@@ -277,21 +273,13 @@ namespace Constellation.Editor.UI
             toolbar.Add(followToggle);
 
             // Scan settings are real checkboxes (not toolbar push buttons): they change what is read, not the view.
-            Toggle assetsOnlyToggle = new()
-            {
-                text = "Assets only",
-                tooltip = "Read and show only what is inside Assets/: no package assets, no ProjectSettings, no build settings.",
-                value = assetsOnly,
-            };
-            assetsOnlyToggle.AddToClassList("cst-toolbar-checkbox");
             Toggle packagesToggle = new()
             {
                 text = "Include Packages",
-                tooltip = "Also scan the packages under Packages/ (unavailable with Assets only).",
+                tooltip = "Also scan the packages under Packages/.",
                 value = includePackages,
             };
             packagesToggle.AddToClassList("cst-toolbar-checkbox");
-            packagesToggle.SetEnabled(!assetsOnly);
             Toggle pluginsToggle = new()
             {
                 text = "Exclude Plugins",
@@ -305,26 +293,17 @@ namespace Constellation.Editor.UI
             // the scan, the checkboxes go back to the scope of the index actually shown.
             void OnScopeChanged()
             {
-                packagesToggle.SetEnabled(!assetsOnly);
                 if (ConstellationIndex.Graph != null && ConstellationIndex.Scope != CurrentScope
                     && !ConstellationIndex.Rebuild(CurrentScope))
                 {
                     ScanScope indexed = ConstellationIndex.Scope;
-                    assetsOnly = ScanScopes.GetBase(indexed) == ScanScope.AssetsOnly;
-                    includePackages = ScanScopes.GetBase(indexed) == ScanScope.AssetsAndPackages || (assetsOnly && includePackages);
+                    includePackages = ScanScopes.GetBase(indexed) == ScanScope.AssetsAndPackages;
                     excludePlugins = ScanScopes.ExcludesPlugins(indexed);
-                    assetsOnlyToggle.SetValueWithoutNotify(assetsOnly);
                     packagesToggle.SetValueWithoutNotify(includePackages);
                     pluginsToggle.SetValueWithoutNotify(excludePlugins);
-                    packagesToggle.SetEnabled(!assetsOnly);
                 }
                 Refresh();
             }
-            assetsOnlyToggle.RegisterValueChangedCallback(evt =>
-            {
-                assetsOnly = evt.newValue;
-                OnScopeChanged();
-            });
             packagesToggle.RegisterValueChangedCallback(evt =>
             {
                 includePackages = evt.newValue;
@@ -335,7 +314,6 @@ namespace Constellation.Editor.UI
                 excludePlugins = evt.newValue;
                 OnScopeChanged();
             });
-            toolbar.Add(assetsOnlyToggle);
             toolbar.Add(packagesToggle);
             toolbar.Add(pluginsToggle);
 
@@ -370,6 +348,8 @@ namespace Constellation.Editor.UI
             _graphView.ItemClicked += OnMapItemClicked;
             _graphView.ItemDoubleClicked += OnMapItemDoubleClicked;
             _graphView.ContextMenuRequested += FillMapContextMenu;
+            _graphView.ZoneDoubleClicked += OnMapZoneDoubleClicked;
+            _graphView.ZoneContextMenuRequested += FillZoneContextMenu;
             _graphView.SetSearch(graphSearch);
             rootVisualElement.Add(_graphView);
 
@@ -405,9 +385,9 @@ namespace Constellation.Editor.UI
             highlightUnused = preferences.highlightUnused;
             mapGrouping = (MapGrouping)preferences.mapGrouping;
             showAssemblyReferences = preferences.showAssemblyReferences;
+            showZones = preferences.showZones;
             showDetails = preferences.showDetails;
             followSelection = preferences.followSelection;
-            assetsOnly = preferences.assetsOnly;
             includePackages = preferences.includePackages;
             excludePlugins = preferences.excludePlugins;
             _savedPreferences = json;
@@ -425,9 +405,9 @@ namespace Constellation.Editor.UI
                 highlightUnused = highlightUnused,
                 mapGrouping = (int)mapGrouping,
                 showAssemblyReferences = showAssemblyReferences,
+                showZones = showZones,
                 showDetails = showDetails,
                 followSelection = followSelection,
-                assetsOnly = assetsOnly,
                 includePackages = includePackages,
                 excludePlugins = excludePlugins,
             });
@@ -452,7 +432,9 @@ namespace Constellation.Editor.UI
             _graphToolbar.style.display = view == View.Constellation || view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
             _constellationControls.style.display = view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
             _mapControls.style.display = view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
-            _groupingMenu.text = mapGrouping == MapGrouping.Assemblies ? "By assembly" : "By folder";
+            _groupingMenu.text = mapGrouping == MapGrouping.Assemblies ? "By assembly"
+                : mapGrouping == MapGrouping.Namespaces ? "By namespace" : "By folder";
+            _zonesToggle.SetValueWithoutNotify(showZones);
             _assemblyReferencesToggle.style.display = mapGrouping == MapGrouping.Assemblies ? DisplayStyle.Flex : DisplayStyle.None;
             _depthMenu.text = $"Depth {graphDepth}";
             _directionMenu.text = graphDirection == NeighborhoodDirection.Both ? "Both ways"
@@ -641,7 +623,17 @@ namespace Constellation.Editor.UI
                 _ => mapGrouping == MapGrouping.Folders ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _groupingMenu.menu.AppendAction("Group by assemblies (scripts)", _ => SetMapGrouping(MapGrouping.Assemblies),
                 _ => mapGrouping == MapGrouping.Assemblies ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _groupingMenu.menu.AppendAction("Group by namespaces (scripts)", _ => SetMapGrouping(MapGrouping.Namespaces),
+                _ => mapGrouping == MapGrouping.Namespaces ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _mapControls.Add(_groupingMenu);
+            _zonesToggle = new Toggle("Zones")
+            {
+                value = showZones,
+                tooltip = "Outline each open folder, assembly or namespace and keep its content together.",
+            };
+            _zonesToggle.AddToClassList("cst-toolbar-checkbox");
+            _zonesToggle.RegisterValueChangedCallback(evt => SetShowZones(evt.newValue));
+            _mapControls.Add(_zonesToggle);
             _assemblyReferencesToggle = new ToolbarToggle
             {
                 text = "Unused references",
@@ -712,18 +704,22 @@ namespace Constellation.Editor.UI
         /// <summary>Expanded clusters of the current grouping (each grouping keeps its own).</summary>
         private List<string> ExpandedItems
         {
-            get => mapGrouping == MapGrouping.Assemblies ? assemblyExpandedItems : expandedItems;
+            get => mapGrouping == MapGrouping.Assemblies ? assemblyExpandedItems
+                : mapGrouping == MapGrouping.Namespaces ? namespaceExpandedItems
+                : expandedItems;
             set
             {
                 if (mapGrouping == MapGrouping.Assemblies)
                     assemblyExpandedItems = value;
+                else if (mapGrouping == MapGrouping.Namespaces)
+                    namespaceExpandedItems = value;
                 else
                     expandedItems = value;
             }
         }
 
-        private string MapLayoutKey => mapGrouping == MapGrouping.Assemblies
-            ? ConstellationLayouts.ProjectMapKey + ":assemblies"
+        private string MapLayoutKey => mapGrouping == MapGrouping.Assemblies ? ConstellationLayouts.ProjectMapKey + ":assemblies"
+            : mapGrouping == MapGrouping.Namespaces ? ConstellationLayouts.ProjectMapKey + ":namespaces"
             : ConstellationLayouts.ProjectMapKey;
 
         private ScriptAssemblies GetScriptAssemblies()
@@ -751,6 +747,15 @@ namespace Constellation.Editor.UI
                         node => node.InScope && assemblies.GetAssembly(node) != null,
                         unusedIds,
                         assemblies.GetGroupPath);
+                }
+                else if (mapGrouping == MapGrouping.Namespaces)
+                {
+                    // Scripts only, grouped by the namespace of their class.
+                    ScriptAssemblies assemblies = GetScriptAssemblies();
+                    _projectMap = new ProjectMap(graph,
+                        node => node.InScope && assemblies.GetAssembly(node) != null,
+                        unusedIds,
+                        CodeNamespaces.GetGroupPath);
                 }
                 else
                 {
@@ -790,9 +795,17 @@ namespace Constellation.Editor.UI
             bool byAssembly = mapGrouping == MapGrouping.Assemblies;
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string>(ExpandedItems),
                 edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0, previous, highlightUnused,
-                assemblies.GetAssembly, byAssembly, byAssembly && showAssemblyReferences ? assemblies.References : null);
+                assemblies.GetAssembly, mapGrouping, byAssembly && showAssemblyReferences ? assemblies.References : null,
+                zones: showZones);
             model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
-            _graphView.SetModel(model, layout, keepCamera: sameMap && previous.Count > 0);
+            bool arranged = _arrangeZonesRequested && layout.GroupCount > 0;
+            if (arranged)
+            {
+                layout.ArrangeByGroups();
+                layout.SetAlpha(1f);
+            }
+            _arrangeZonesRequested = false;
+            _graphView.SetModel(model, layout, keepCamera: sameMap && previous.Count > 0 && !arranged);
             _shownLayoutKey = layoutKey;
             _resetLayoutRequested = false;
             ShowGraph(true);
@@ -913,8 +926,7 @@ namespace Constellation.Editor.UI
                 menu.AppendAction("Expand", _ => Expand(item.Id));
                 if (mapItem != null)
                 {
-                    bool isAssembly = mapGrouping == MapGrouping.Assemblies && mapItem.Folder.Parent?.Parent == null;
-                    menu.AppendAction(isAssembly ? "Ping assembly definition" : "Ping folder", _ => PingFolder(mapItem.Folder));
+                    AppendPingFolder(menu, mapItem.Folder);
                 }
             }
 
@@ -923,9 +935,45 @@ namespace Constellation.Editor.UI
                 menu.AppendAction($"Collapse {parent.Name}", _ => Collapse(parent));
         }
 
+        private void SetShowZones(bool show)
+        {
+            if (show == showZones)
+                return;
+            showZones = show;
+            _arrangeZonesRequested = show;
+            Refresh();
+        }
+
+        /// <summary>Double click in a zone: closes its group.</summary>
+        private void OnMapZoneDoubleClicked(MapZone zone)
+        {
+            if (zone.Tag is ProjectMap.Folder folder)
+                Collapse(folder);
+        }
+
+        private void FillZoneContextMenu(MapZone zone, DropdownMenu menu)
+        {
+            if (!(zone.Tag is ProjectMap.Folder folder))
+                return;
+            menu.AppendAction($"Collapse {zone.Label}", _ => Collapse(folder));
+            AppendPingFolder(menu, folder);
+            menu.AppendSeparator();
+            menu.AppendAction("Hide zones", _ => SetShowZones(false));
+            menu.AppendAction("Frame", _ => _graphView.Frame());
+        }
+
+        /// <summary>"Ping folder" or "Ping assembly definition"; namespaces have nothing to ping.</summary>
+        private void AppendPingFolder(DropdownMenu menu, ProjectMap.Folder folder)
+        {
+            if (mapGrouping == MapGrouping.Namespaces)
+                return;
+            bool isAssembly = mapGrouping == MapGrouping.Assemblies && folder.Parent?.Parent == null;
+            menu.AppendAction(isAssembly ? "Ping assembly definition" : "Ping folder", _ => PingFolder(folder));
+        }
+
         private void PingFolder(ProjectMap.Folder folder)
         {
-            if (folder == null)
+            if (folder == null || mapGrouping == MapGrouping.Namespaces)
                 return;
             string path = folder.Path;
             if (mapGrouping == MapGrouping.Assemblies)
@@ -948,13 +996,9 @@ namespace Constellation.Editor.UI
         private void BuildUnusedView()
         {
             var unused = ConstellationIndex.GetUnusedAssets();
-            string roots = ScanScopes.ReadsProjectSettings(ConstellationIndex.Scope)
-                ? "project settings and scenes in build"
-                : "every scene (Assets only: the build and project settings are not read, so assets used only by them, "
-                  + "such as render pipeline or input assets, can appear here)";
-            AddMessage($"{unused.Count} assets are not reachable from the project roots: {roots}, "
+            AddMessage($"{unused.Count} assets are not reachable from the project roots: project settings and scenes in build, "
                 + "Resources, Addressables, Editor/Tests folders, plugins and assembly definitions. "
-                + "Assets only used from code (GetComponent, AddComponent, constants…) can appear here: check before deleting.");
+                + "Assets used only from code (GetComponent, AddComponent, constants…) can appear here: check before deleting.");
 
             foreach (var group in unused.GroupBy(u => u.Node.Kind))
             {

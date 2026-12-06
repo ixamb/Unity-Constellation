@@ -75,6 +75,53 @@ namespace Constellation.Editor.Core
         /// <summary>Longest rest length given to the springs of very connected bodies.</summary>
         public const float MaxSpringLength = 1500f;
 
+        /// <summary>Weak pull of a group's members toward its center (zones stay round).</summary>
+        public float GroupStrength = 0.01f;
+
+        /// <summary>
+        /// Pull of a member that strays beyond the expected radius of its group: inside, members keep their usual
+        /// spacing; outside, they are brought back firmly.
+        /// </summary>
+        public float GroupBoundaryStrength = 0.15f;
+
+        /// <summary>Free space kept between two sibling groups.</summary>
+        public float GroupGap = 30f;
+
+        /// <summary>Strength of the push that separates overlapping sibling groups.</summary>
+        public float GroupPush = 0.2f;
+
+        /// <summary>
+        /// Share of the spring strength kept by links between different groups: they would otherwise drag members
+        /// out of their zones.
+        /// </summary>
+        public float CrossGroupSpring = 0.1f;
+
+        /// <summary>World padding of a zone outline around its members (must match the drawing).</summary>
+        public const float ZonePadding = 14f;
+
+        /// <summary>Extra padding per level of nested zones (must match the drawing).</summary>
+        public const float ZonePaddingPerLevel = 12f;
+
+        private sealed class GroupState
+        {
+            public int[] Members;
+            public int Parent = -1;
+            public float Radius;
+
+            /// <summary>Current extent of the zone as drawn: farthest member edge from the center, plus the outline padding.</summary>
+            public float Extent;
+
+            /// <summary>Levels of subgroups below this group (the outline is padded more for each).</summary>
+            public int NestedLevels;
+            public float CenterX;
+            public float CenterY;
+            public List<int> Children = new();
+        }
+
+        private readonly List<GroupState> _groups = new();
+        private readonly List<int> _rootGroups = new();
+        private int[] _innermostGroup = Array.Empty<int>();
+        private float[] _springFactors;
         private readonly List<Body> _bodies = new();
         private readonly Dictionary<string, Body> _bodiesById = new(StringComparer.Ordinal);
         private readonly List<(int from, int to)> _springs = new();
@@ -170,6 +217,309 @@ namespace Constellation.Editor.Core
             }
         }
 
+        /// <summary>
+        /// Declares nested groups of bodies (folders, assemblies, namespaces). Members of a group are drawn together
+        /// and sibling groups are kept apart, so that each group can be outlined as a zone. A group lists every body
+        /// it contains, nested ones included; its parent must be declared too, otherwise it is a top-level group.
+        /// Passing null or an empty list removes the groups.
+        /// </summary>
+        public void SetGroups(IEnumerable<LayoutGroup> groups)
+        {
+            _groups.Clear();
+            _rootGroups.Clear();
+            _springFactors = null;
+            _innermostGroup = new int[_bodies.Count];
+            for (int i = 0; i < _innermostGroup.Length; i++)
+                _innermostGroup[i] = -1;
+            if (groups == null)
+                return;
+
+            var indexOfBody = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < _bodies.Count; i++)
+                indexOfBody[_bodies[i].Id] = i;
+
+            List<LayoutGroup> declared = groups.Where(g => g != null).ToList();
+            var indexOfGroup = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (LayoutGroup group in declared)
+            {
+                int[] members = group.Members
+                    .Select(id => indexOfBody.TryGetValue(id, out int index) ? index : -1)
+                    .Where(index => index >= 0)
+                    .Distinct()
+                    .ToArray();
+                if (members.Length == 0 || indexOfGroup.ContainsKey(group.Id))
+                    continue;
+
+                // Area needed by the members at their usual spacing (about 70 units between two stars).
+                double area = 0.0;
+                foreach (int member in members)
+                {
+                    double radius = _bodies[member].Size + MinSpacing * 0.5 + 22.0;
+                    area += radius * radius;
+                }
+                indexOfGroup[group.Id] = _groups.Count;
+                _groups.Add(new GroupState { Members = members, Radius = (float)(Math.Sqrt(area) * 1.15) });
+            }
+
+            var depth = new int[_groups.Count];
+            for (int g = 0; g < declared.Count; g++)
+            {
+                LayoutGroup group = declared[g];
+                if (!indexOfGroup.TryGetValue(group.Id, out int index) || _groups[index].Parent >= 0)
+                    continue;
+                if (group.ParentId != null && indexOfGroup.TryGetValue(group.ParentId, out int parent) && parent != index)
+                {
+                    _groups[index].Parent = parent;
+                    _groups[parent].Children.Add(index);
+                }
+            }
+            for (int g = 0; g < _groups.Count; g++)
+            {
+                int levels = 0;
+                for (int p = _groups[g].Parent; p >= 0 && levels <= _groups.Count; p = _groups[p].Parent)
+                    levels++;
+                depth[g] = levels;
+                int nested = 0;
+                for (int p = _groups[g].Parent; p >= 0 && nested <= _groups.Count; p = _groups[p].Parent)
+                    _groups[p].NestedLevels = Math.Max(_groups[p].NestedLevels, ++nested);
+                if (_groups[g].Parent < 0)
+                    _rootGroups.Add(g);
+            }
+
+            // The innermost group of a body is the deepest group containing it.
+            for (int g = 0; g < _groups.Count; g++)
+            {
+                foreach (int member in _groups[g].Members)
+                {
+                    int current = _innermostGroup[member];
+                    if (current < 0 || depth[g] > depth[current])
+                        _innermostGroup[member] = g;
+                }
+            }
+
+            if (_groups.Count == 0)
+                return;
+            _springFactors = new float[_springs.Count];
+            for (int k = 0; k < _springs.Count; k++)
+            {
+                (int from, int to) = _springs[k];
+                _springFactors[k] = _innermostGroup[from] == _innermostGroup[to] ? 1f : CrossGroupSpring;
+            }
+        }
+
+        /// <summary>
+        /// Places the bodies group by group, each group on its own patch of the plane and its subgroups inside it, so
+        /// that the simulation starts untangled (mixed groups would jam before they cool down). For a fresh layout:
+        /// bodies with known positions should keep them instead. Pinned bodies do not move.
+        /// </summary>
+        public void ArrangeByGroups()
+        {
+            var units = new List<(int group, int body)>();
+            for (int g = 0; g < _groups.Count; g++)
+            {
+                if (_groups[g].Parent < 0)
+                    units.Add((g, -1));
+            }
+            for (int i = 0; i < _bodies.Count; i++)
+            {
+                if (_innermostGroup.Length == _bodies.Count && _innermostGroup[i] < 0)
+                    units.Add((-1, i));
+            }
+            Arrange(units, 0f, 0f);
+        }
+
+        /// <summary>Lays units (groups or bodies) out on a golden spiral, each taking the room it needs.</summary>
+        private void Arrange(List<(int group, int body)> units, float centerX, float centerY)
+        {
+            double area = 0.0;
+            for (int k = 0; k < units.Count; k++)
+            {
+                (int group, int body) = units[k];
+                float radius = group >= 0 ? _groups[group].Radius + GroupGap * 0.5f : _bodies[body].Size + MinSpacing * 0.5f + 22f;
+                area += Math.PI * radius * radius;
+                double distance = k == 0 ? 0.0 : Math.Sqrt(area / Math.PI) * 1.1;
+                double angle = k * 2.399963;
+                float x = centerX + (float)(Math.Cos(angle) * distance);
+                float y = centerY + (float)(Math.Sin(angle) * distance);
+                area += Math.PI * radius * radius; // the next unit goes around this one
+
+                if (body >= 0)
+                {
+                    if (!_bodies[body].Pinned)
+                    {
+                        _bodies[body].X = x;
+                        _bodies[body].Y = y;
+                    }
+                    continue;
+                }
+
+                var inside = new List<(int group, int body)>();
+                foreach (int child in _groups[group].Children)
+                    inside.Add((child, -1));
+                foreach (int member in _groups[group].Members)
+                {
+                    if (_innermostGroup[member] == group)
+                        inside.Add((-1, member));
+                }
+                Arrange(inside, x, y);
+            }
+        }
+
+        /// <summary>Number of groups declared with <see cref="SetGroups"/>.</summary>
+        public int GroupCount => _groups.Count;
+
+        private void ApplyGroupForces()
+        {
+            if (_groups.Count == 0)
+                return;
+
+            foreach (GroupState group in _groups)
+            {
+                float x = 0f, y = 0f;
+                foreach (int member in group.Members)
+                {
+                    x += _bodies[member].X;
+                    y += _bodies[member].Y;
+                }
+                group.CenterX = x / group.Members.Length;
+                group.CenterY = y / group.Members.Length;
+
+                float extent = 0f;
+                foreach (int member in group.Members)
+                {
+                    Body body = _bodies[member];
+                    float mx = body.X - group.CenterX;
+                    float my = body.Y - group.CenterY;
+                    extent = Math.Max(extent, (float)Math.Sqrt(mx * mx + my * my) + body.Size);
+                }
+                group.Extent = extent + ZonePadding + group.NestedLevels * ZonePaddingPerLevel;
+            }
+
+            // Cohesion: every member is pulled toward the center of each group containing it, gently inside the
+            // expected radius of the group and firmly beyond it.
+            foreach (GroupState group in _groups)
+            {
+                foreach (int member in group.Members)
+                {
+                    Body body = _bodies[member];
+                    float dx = group.CenterX - body.X;
+                    float dy = group.CenterY - body.Y;
+                    float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+                    if (distance < 0.01f)
+                        continue;
+                    float force = distance * GroupStrength + Math.Max(distance - group.Radius, 0f) * GroupBoundaryStrength;
+                    _forceX[member] += dx / distance * force;
+                    _forceY[member] += dy / distance * force;
+                }
+            }
+
+            // Separation: overlapping sibling groups push all their members apart.
+            SeparateSiblings(_rootGroups);
+            foreach (GroupState group in _groups)
+                SeparateSiblings(group.Children);
+
+            // A body never sits inside a zone it does not belong to: it is pushed out, or, when it is pinned
+            // (dragged by the user), the zone moves aside.
+            for (int i = 0; i < _bodies.Count; i++)
+            {
+                int inner = _innermostGroup[i];
+                for (int level = inner; ; level = _groups[level].Parent)
+                {
+                    // Zones next to the body at this level: the children of the group holding it (or the top-level
+                    // zones), except the one on its own path.
+                    List<int> zones = level >= 0 ? _groups[level].Children : _rootGroups;
+                    foreach (int other in zones)
+                    {
+                        if (!IsAncestorOrSelf(other, inner))
+                            RepelFromZone(i, _groups[other]);
+                    }
+                    if (level < 0)
+                        break;
+                }
+            }
+        }
+
+        private bool IsAncestorOrSelf(int group, int of)
+        {
+            for (int current = of; current >= 0; current = _groups[current].Parent)
+            {
+                if (current == group)
+                    return true;
+            }
+            return false;
+        }
+
+        private void RepelFromZone(int index, GroupState zone)
+        {
+            Body body = _bodies[index];
+            float dx = body.X - zone.CenterX;
+            float dy = body.Y - zone.CenterY;
+            float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (distance < 0.01f)
+            {
+                dx = 1f;
+                dy = 0.5f;
+                distance = 1.118f;
+            }
+            // A pinned body is kept out of the zone as drawn; a free one out of the room the zone should take (while
+            // zones are still mixed, their drawn extent covers everything).
+            float extent = body.Pinned ? zone.Extent : Math.Min(zone.Extent, zone.Radius + ZonePadding + zone.NestedLevels * ZonePaddingPerLevel);
+            float overlap = extent + body.Size + GroupGap * 0.5f - distance;
+            if (overlap <= 0f)
+                return;
+            float force = overlap * GroupPush * 2f;
+            float fx = dx / distance * force;
+            float fy = dy / distance * force;
+            _forceX[index] += fx;
+            _forceY[index] += fy;
+            if (!body.Pinned)
+                return;
+            // A pinned body (placed by the user) cannot leave: the whole zone moves aside instead.
+            foreach (int member in zone.Members)
+            {
+                _forceX[member] -= fx;
+                _forceY[member] -= fy;
+            }
+        }
+
+        private void SeparateSiblings(List<int> siblings)
+        {
+            for (int a = 0; a < siblings.Count; a++)
+            {
+                GroupState first = _groups[siblings[a]];
+                for (int b = a + 1; b < siblings.Count; b++)
+                {
+                    GroupState second = _groups[siblings[b]];
+                    float dx = first.CenterX - second.CenterX;
+                    float dy = first.CenterY - second.CenterY;
+                    float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+                    if (distance < 0.01f)
+                    {
+                        dx = 1f;
+                        dy = 0.3f;
+                        distance = 1.044f;
+                    }
+                    float overlap = first.Radius + second.Radius + GroupGap - distance;
+                    if (overlap <= 0f)
+                        continue;
+                    float force = overlap * GroupPush;
+                    float fx = dx / distance * force;
+                    float fy = dy / distance * force;
+                    // Every member gets the same push: both groups move away as a whole, whatever their size.
+                    foreach (int member in first.Members)
+                    {
+                        _forceX[member] += fx;
+                        _forceY[member] += fy;
+                    }
+                    foreach (int member in second.Members)
+                    {
+                        _forceX[member] -= fx;
+                        _forceY[member] -= fy;
+                    }
+                }
+            }
+        }
+
         /// <summary>Gravity actually applied (weaker for large graphs).</summary>
         public float EffectiveGravity => Gravity * _gravityScale;
 
@@ -260,7 +610,8 @@ namespace Constellation.Editor.Core
                 float dx = to.X - from.X;
                 float dy = to.Y - from.Y;
                 float distance = Math.Max((float)Math.Sqrt(dx * dx + dy * dy), 0.01f);
-                float force = (distance - _springLengths[k] - from.Size - to.Size) * SpringStrength;
+                float force = (distance - _springLengths[k] - from.Size - to.Size) * SpringStrength
+                    * (_springFactors?[k] ?? 1f);
                 float fx = dx / distance * force;
                 float fy = dy / distance * force;
                 _forceX[fromIndex] += fx;
@@ -268,6 +619,8 @@ namespace Constellation.Editor.Core
                 _forceX[toIndex] -= fx;
                 _forceY[toIndex] -= fy;
             }
+
+            ApplyGroupForces();
 
             float movement = 0f;
             int free = 0;

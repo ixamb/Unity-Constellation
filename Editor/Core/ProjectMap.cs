@@ -220,6 +220,28 @@ namespace Constellation.Editor.Core
             }
         }
 
+        /// <summary>
+        /// Folders shown open for a set of expanded item ids, parents before children (the invisible root excluded):
+        /// the zones drawn around their content.
+        /// </summary>
+        public List<Folder> GetOpenFolders(ICollection<string> expanded)
+        {
+            var folders = new List<Folder>();
+            CollectOpen(Root, expanded, folders);
+            return folders;
+        }
+
+        private static void CollectOpen(Folder folder, ICollection<string> expanded, List<Folder> folders)
+        {
+            foreach (Folder child in folder.Children)
+            {
+                if (!expanded.Contains(child.ItemId))
+                    continue;
+                folders.Add(child);
+                CollectOpen(child, expanded, folders);
+            }
+        }
+
         private Item CreateStar(Node node, Folder folder) => new(node.Id, ItemType.Star)
         {
             Node = node,

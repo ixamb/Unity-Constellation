@@ -21,12 +21,6 @@ namespace Constellation.Editor.Collectors
 
         public bool Collect(DependencyGraph graph, ScanScope scope, ProgressCallback progress)
         {
-            if (!ScanScopes.ReadsProjectSettings(scope))
-            {
-                progress?.Invoke("Skipped (Assets only)", 1f);
-                return true; // "Assets only": ProjectSettings/ and the build settings are not read
-            }
-
             NodeFactory nodes = new(graph, scope);
             UnityAssetNameResolver names = new();
             string[] files = Directory.Exists("ProjectSettings")

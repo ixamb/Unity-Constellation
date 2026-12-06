@@ -190,10 +190,7 @@ namespace Constellation.Editor.Index
             if (graph == null)
                 return Array.Empty<UnusedAsset>();
             var addressables = _snapshot.AddressableGuids;
-            // "Assets only" does not read the build settings: every scene then counts as a root.
-            bool scenesAreRoots = !ScanScopes.ReadsProjectSettings(_snapshot.Scope);
-            return _unusedAssets ??= UsageAnalysis.FindUnused(graph, node =>
-                UsageAnalysis.IsDefaultRoot(node, addressables) || (scenesAreRoots && node.Kind == NodeKind.Scene));
+            return _unusedAssets ??= UsageAnalysis.FindUnused(graph, node => UsageAnalysis.IsDefaultRoot(node, addressables));
         }
 
         // ---------- Cache ----------
@@ -218,6 +215,12 @@ namespace Constellation.Editor.Index
                 return;
             }
             LoadedFromCache = true;
+            if (!ScanScopes.IsSupported(_snapshot.Scope))
+            {
+                // Scanned with a scope that no longer exists ("Assets only"): usable, but incomplete.
+                _snapshot.Scope = ScanScopes.WithPluginsExcluded(ScanScope.Assets, ScanScopes.ExcludesPlugins(_snapshot.Scope));
+                RescanReason = "The index was made with an option that no longer exists.";
+            }
 
             // What changed while the index was not in memory (editor closed, version control update…).
             var (changed, deleted) = StampComparer.Compare(_snapshot.Stamps, ComputeStamps(_snapshot.Scope));

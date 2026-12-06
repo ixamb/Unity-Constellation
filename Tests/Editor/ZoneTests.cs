@@ -1,0 +1,305 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Constellation.Editor.Core;
+using Constellation.Editor.UI;
+using NUnit.Framework;
+
+namespace Constellation.Tests
+{
+    public class ZoneTests
+    {
+        /// <summary>Bodies of several groups, interleaved on the starting spiral, with links across groups.</summary>
+        private static ForceLayout BuildGroupedLayout(int groups, int perGroup, out List<LayoutGroup> declared, bool arrange = false)
+        {
+            var ids = new List<string>();
+            for (int i = 0; i < perGroup; i++)
+            {
+                for (int g = 0; g < groups; g++)
+                    ids.Add($"g{g}/n{i}");
+            }
+            var links = new List<(string, string)>();
+            for (int i = 0; i + 1 < ids.Count; i += 3)
+                links.Add((ids[i], ids[i + 1])); // across groups: they pull the groups together
+            var layout = new ForceLayout(ids, links, size: _ => 6f);
+            declared = Enumerable.Range(0, groups)
+                .Select(g => new LayoutGroup($"g{g}", null, ids.Where(id => id.StartsWith($"g{g}/", StringComparison.Ordinal)).ToList()))
+                .ToList();
+            layout.SetGroups(declared);
+            if (arrange)
+                layout.ArrangeByGroups();
+            return layout;
+        }
+
+        private static (float x, float y) Centroid(ForceLayout layout, IEnumerable<string> ids)
+        {
+            var bodies = ids.Select(layout.Get).ToList();
+            return (bodies.Average(b => b.X), bodies.Average(b => b.Y));
+        }
+
+        private static float Distance((float x, float y) a, (float x, float y) b) =>
+            (float)Math.Sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
+
+        [TestCase(3, 15, false)]
+        [TestCase(10, 30, false)]
+        [TestCase(10, 30, true)]
+        [TestCase(20, 5, true)]
+        public void Groups_SeparateInterleavedMembers(int groupCount, int perGroup, bool arrange)
+        {
+            ForceLayout layout = BuildGroupedLayout(groupCount, perGroup, out var groups, arrange);
+            layout.Settle(2000);
+
+            // Every body is closer to the center of its own group than to the center of any other group.
+            var centers = groups.ToDictionary(g => g.Id, g => Centroid(layout, g.Members));
+            int misplaced = 0;
+            foreach (LayoutGroup group in groups)
+            {
+                foreach (string id in group.Members)
+                {
+                    ForceLayout.Body body = layout.Get(id);
+                    float own = Distance((body.X, body.Y), centers[group.Id]);
+                    if (centers.Where(c => c.Key != group.Id).Any(c => Distance((body.X, body.Y), c.Value) < own))
+                        misplaced++;
+                }
+            }
+            Assert.AreEqual(0, misplaced, "bodies nearer another group's center");
+        }
+
+        [TestCase(4, 12, false)]
+        [TestCase(10, 30, true)]
+        public void Groups_OutlinesDoNotOverlap(int groupCount, int perGroup, bool arrange)
+        {
+            ForceLayout layout = BuildGroupedLayout(groupCount, perGroup, out var groups, arrange);
+            layout.Settle(2000);
+
+            // A body of a group must not fall inside the outline of another group.
+            var outlines = groups.ToDictionary(g => g.Id, g => ZoneOutline.Around(
+                g.Members.Select(id => layout.Get(id)).Select(b => (b.X, b.Y, b.Size + 4f)).ToList()));
+            int intruders = 0;
+            foreach (LayoutGroup group in groups)
+            {
+                foreach (LayoutGroup other in groups.Where(o => o != group))
+                    intruders += group.Members.Select(layout.Get).Count(b => ZoneOutline.Contains(outlines[other.Id], b.X, b.Y));
+            }
+            Assert.AreEqual(0, intruders);
+        }
+
+        [Test]
+        public void Groups_DirectMembersStayOutOfSubgroups()
+        {
+            // "UI" holds 8 bodies directly and a subgroup "UI/Menus" of 10 bodies.
+            var direct = Enumerable.Range(0, 8).Select(i => $"ui{i}").ToList();
+            var nested = Enumerable.Range(0, 10).Select(i => $"menu{i}").ToList();
+            var ids = direct.Zip(nested, (a, b) => new[] { a, b }).SelectMany(p => p).Concat(nested.Skip(direct.Count)).ToList();
+            var layout = new ForceLayout(ids, Array.Empty<(string, string)>(), size: _ => 6f);
+            layout.SetGroups(new[]
+            {
+                new LayoutGroup("UI", null, ids),
+                new LayoutGroup("UI/Menus", "UI", nested),
+            });
+            Assert.AreEqual(2, layout.GroupCount);
+            layout.Settle(2000);
+
+            var outline = ZoneOutline.Around(nested.Select(layout.Get).Select(b => (b.X, b.Y, b.Size + 4f)).ToList());
+            Assert.AreEqual(0, direct.Select(layout.Get).Count(b => ZoneOutline.Contains(outline, b.X, b.Y)));
+        }
+
+        [Test]
+        public void Groups_KeepTheUsualSpacing()
+        {
+            // Zones must not pack stars tighter than the plain layout (labels need room).
+            ForceLayout layout = BuildGroupedLayout(4, 12, out _, arrange: true);
+            layout.Settle(2000);
+            float nearest = layout.Bodies.Average(b => layout.Bodies.Where(o => o != b)
+                .Min(o => (float)Math.Sqrt((b.X - o.X) * (b.X - o.X) + (b.Y - o.Y) * (b.Y - o.Y))) - 12f);
+            Assert.Greater(nearest, 50f);
+        }
+
+        [Test]
+        public void Arrange_PutsEachGroupOnItsOwnPatch()
+        {
+            ForceLayout layout = BuildGroupedLayout(5, 8, out var groups, arrange: true);
+            var outlines = groups.ToDictionary(g => g.Id, g => ZoneOutline.Around(
+                g.Members.Select(layout.Get).Select(b => (b.X, b.Y, b.Size)).ToList()));
+            foreach (LayoutGroup group in groups)
+            {
+                foreach (LayoutGroup other in groups.Where(o => o != group))
+                    Assert.IsFalse(group.Members.Select(layout.Get).Any(b => ZoneOutline.Contains(outlines[other.Id], b.X, b.Y)));
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Groups_DraggedOutsiderDoesNotStayInsideAZone(bool nested)
+        {
+            // Zones "A" and "B" (or "Root/A" and "Root/B"); a body of B is dragged into the middle of A.
+            var a = Enumerable.Range(0, 12).Select(i => $"a{i}").ToList();
+            var b = Enumerable.Range(0, 12).Select(i => $"b{i}").ToList();
+            var ids = a.Concat(b).ToList();
+            var layout = new ForceLayout(ids, new[] { ("a0", "b0"), ("a3", "b5") }, size: _ => 6f);
+            var groups = new List<LayoutGroup>();
+            string parent = nested ? "Root" : null;
+            if (nested)
+                groups.Add(new LayoutGroup("Root", null, ids));
+            groups.Add(new LayoutGroup("A", parent, a));
+            groups.Add(new LayoutGroup("B", parent, b));
+            layout.SetGroups(groups);
+            layout.ArrangeByGroups();
+            layout.Settle(2000);
+
+            ForceLayout.Body dragged = layout.Get("b3");
+            (float x, float y) center = Centroid(layout, a);
+            dragged.Pinned = true; // as the view does while (and after) dragging
+            dragged.X = center.x;
+            dragged.Y = center.y;
+            layout.AlphaTarget = 0.12f;
+            layout.Reheat(0.12f);
+            for (int i = 0; i < 120; i++)
+                layout.Step();
+            layout.AlphaTarget = 0f;
+            layout.Settle(2000);
+
+            Assert.AreEqual((center.x, center.y), (dragged.X, dragged.Y), "a pinned body does not move: the zone does");
+            var outline = ZoneOutline.Around(a.Select(layout.Get).Select(body => (body.X, body.Y, body.Size + ForceLayout.ZonePadding)).ToList());
+            Assert.IsFalse(ZoneOutline.Contains(outline, dragged.X, dragged.Y), "the zone moved aside");
+        }
+
+        [Test]
+        public void Groups_StillCoolDown()
+        {
+            ForceLayout layout = BuildGroupedLayout(3, 10, out _);
+            for (int i = 0; i < 1000 && !layout.IsStill; i++)
+                layout.Step();
+            Assert.IsTrue(layout.IsStill);
+        }
+
+        [Test]
+        public void Groups_UnknownMembersAndParentsAreIgnored()
+        {
+            var layout = new ForceLayout(new[] { "a", "b" }, Array.Empty<(string, string)>());
+            layout.SetGroups(new[]
+            {
+                new LayoutGroup("empty", null, new[] { "nope" }),
+                new LayoutGroup("orphan", "missing", new[] { "a", "nope" }),
+            });
+            Assert.AreEqual(1, layout.GroupCount);
+            Assert.DoesNotThrow(() => layout.Settle(50));
+            layout.SetGroups(null);
+            Assert.AreEqual(0, layout.GroupCount);
+        }
+
+        [Test]
+        public void Outline_SurroundsTheCircles()
+        {
+            var circles = new List<(float x, float y, float radius)> { (0f, 0f, 5f), (100f, 0f, 5f), (50f, 80f, 10f), (50f, 30f, 2f) };
+            var outline = ZoneOutline.Around(circles);
+
+            foreach ((float x, float y, float radius) in circles)
+                Assert.IsTrue(ZoneOutline.Contains(outline, x, y), $"({x}, {y}) inside");
+            Assert.IsTrue(ZoneOutline.Contains(outline, -4f, 0f), "the padding of a circle is inside");
+            Assert.IsFalse(ZoneOutline.Contains(outline, -6f, 0f));
+            Assert.IsFalse(ZoneOutline.Contains(outline, 50f, 95f));
+            Assert.Less(outline.Count, circles.Count * 12, "inner points are dropped");
+        }
+
+        [Test]
+        public void Outline_OfOneCircleIsAPolygonAroundIt()
+        {
+            var outline = ZoneOutline.Around(new List<(float, float, float)> { (10f, 10f, 20f) });
+            Assert.AreEqual(12, outline.Count);
+            Assert.IsTrue(ZoneOutline.Contains(outline, 25f, 10f));
+            Assert.IsFalse(ZoneOutline.Contains(outline, 31f, 10f));
+        }
+
+        [TestCase("Game.UI.Menu", "Game.UI")]
+        [TestCase("Game.Menu+Item", "Game")]
+        [TestCase("Menu", "")]
+        [TestCase("Menu+Item", "")]
+        [TestCase(null, null)]
+        public void Namespaces_FromFullTypeNames(string fullName, string expected)
+        {
+            Assert.AreEqual(expected, CodeNamespaces.GetNamespace(fullName));
+        }
+
+        [Test]
+        public void Namespaces_BuildMapLevels()
+        {
+            var graph = new DependencyGraph();
+            Node menu = graph.AddOrGetNode("menu", "Assets/Scripts/Menu.cs", NodeKind.Script, null, true);
+            Node global = graph.AddOrGetNode("global", "Assets/Scripts/Global.cs", NodeKind.Script, null, true);
+            graph.AddOrGetNode("unknown", "Assets/Scripts/Unknown.cs", NodeKind.Script, null, true);
+            menu.ClassName = "Game.UI.Menu";
+            global.ClassName = "Global";
+
+            var map = new ProjectMap(graph, _ => true, null, CodeNamespaces.GetGroupPath);
+            Assert.AreSame(map.GetFolder("Game"), map.GetFolder("Game/UI").Parent);
+            Assert.AreEqual(1, map.GetFolder(CodeNamespaces.GlobalNamespace).TotalCount);
+            Assert.AreEqual(1, map.GetFolder(CodeNamespaces.Unresolved).TotalCount);
+            Assert.AreEqual("Game.UI", CodeNamespaces.FromGroupPath("Game/UI"));
+            Assert.AreEqual("Namespace Game.UI", MapModelBuilder.GetGroupTitle(map.GetFolder("Game/UI"), MapGrouping.Namespaces));
+        }
+
+        private static ProjectMap CreateFolderMap()
+        {
+            var graph = new DependencyGraph();
+            graph.AddOrGetNode("menu", "Assets/UI/Menus/Main.prefab", NodeKind.Prefab, null, true);
+            graph.AddOrGetNode("pause", "Assets/UI/Menus/Pause.prefab", NodeKind.Prefab, null, true);
+            graph.AddOrGetNode("hud", "Assets/UI/Hud.prefab", NodeKind.Prefab, null, true);
+            graph.AddOrGetNode("player", "Assets/Game/Player.prefab", NodeKind.Prefab, null, true);
+            graph.AddOrGetNode("enemy", "Assets/Game/Enemy.prefab", NodeKind.Prefab, null, true);
+            graph.AddEdge("hud", "player", EdgeKind.References);
+            return new ProjectMap(graph, n => n.InScope);
+        }
+
+        [Test]
+        public void Zones_ShownWhenEveryScriptIsInOneGroup()
+        {
+            // A single assembly (or namespace) holding every script: its zone must still be drawn.
+            var graph = new DependencyGraph();
+            graph.AddOrGetNode("a", "Assets/Scripts/A.cs", NodeKind.Script, null, true);
+            graph.AddOrGetNode("b", "Assets/Scripts/B.cs", NodeKind.Script, null, true);
+            var map = new ProjectMap(graph, _ => true, null, _ => "Assembly-CSharp");
+            (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string> { "dir:Assembly-CSharp" },
+                null, null, false, grouping: MapGrouping.Assemblies, zones: true);
+
+            Assert.AreEqual(1, model.Zones.Count);
+            Assert.AreEqual("Assembly-CSharp", model.Zones[0].Label);
+            CollectionAssert.AreEquivalent(new[] { "a", "b" }, model.Zones[0].MemberIds);
+            Assert.AreEqual(1, layout.GroupCount);
+        }
+
+        [Test]
+        public void OpenFolders_AreListedParentsFirst()
+        {
+            ProjectMap map = CreateFolderMap();
+            var open = map.GetOpenFolders(new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus", "dir:Assets/Game/Nope" });
+            CollectionAssert.AreEqual(new[] { "Assets", "Assets/UI", "Assets/UI/Menus" }, open.Select(f => f.Path));
+        }
+
+        [Test]
+        public void Zones_SurroundOpenFolders()
+        {
+            ProjectMap map = CreateFolderMap();
+            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" };
+            (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false, zones: true);
+
+            // "Assets" holds every item and is still outlined.
+            CollectionAssert.AreEqual(new[] { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" }, model.Zones.Select(z => z.Id));
+            MapZone assets = model.Zones[0];
+            MapZone ui = model.Zones[1];
+            MapZone menus = model.Zones[2];
+            Assert.AreEqual("UI", ui.Label);
+            Assert.AreEqual(model.Items.Count, assets.MemberIds.Count);
+            CollectionAssert.AreEquivalent(new[] { "menu", "pause", "hud" }, ui.MemberIds);
+            CollectionAssert.AreEquivalent(new[] { "menu", "pause" }, menus.MemberIds);
+            Assert.AreEqual((0, 2), (assets.Depth, assets.NestedLevels));
+            Assert.AreEqual((1, 1, "dir:Assets"), (ui.Depth, ui.NestedLevels, ui.ParentId));
+            Assert.AreEqual((2, 0, "dir:Assets/UI"), (menus.Depth, menus.NestedLevels, menus.ParentId));
+            Assert.AreEqual(3, layout.GroupCount);
+
+            (MapModel plain, ForceLayout plainLayout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false);
+            Assert.IsEmpty(plain.Zones);
+            Assert.AreEqual(0, plainLayout.GroupCount);
+        }
+    }
+}

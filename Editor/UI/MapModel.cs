@@ -5,6 +5,47 @@ using UnityEngine;
 
 namespace Constellation.Editor.UI
 {
+    /// <summary>How the project map organizes assets.</summary>
+    public enum MapGrouping
+    {
+        /// <summary>By folder (all assets).</summary>
+        Folders,
+
+        /// <summary>By assembly, then folder inside the assembly (scripts only).</summary>
+        Assemblies,
+
+        /// <summary>By namespace, one level per namespace part (scripts only).</summary>
+        Namespaces,
+    }
+
+    /// <summary>
+    /// An open group of the map (expanded folder, assembly or namespace), outlined around the items it contains.
+    /// </summary>
+    public sealed class MapZone
+    {
+        public string Id;
+        public string Label;
+        public Color Color;
+
+        /// <summary>Nesting level: 0 for a top-level zone.</summary>
+        public int Depth;
+
+        /// <summary>Enclosing zone, or null.</summary>
+        public string ParentId;
+
+        /// <summary>Ids of every item inside the zone (those of nested zones included).</summary>
+        public List<string> MemberIds = new();
+
+        /// <summary>Number of zones nested below this one, at the deepest (0: no subzone). Deeper zones get more padding.</summary>
+        public int NestedLevels;
+
+        /// <summary>Multi-line text shown when the zone is hovered.</summary>
+        public string Info;
+
+        /// <summary>Free payload for the code that built the model (e.g. a ProjectMap folder).</summary>
+        public object Tag;
+    }
+
     /// <summary>One thing drawn on a <see cref="StarMapView"/>: a star (asset) or a nebula (cluster of assets).</summary>
     public sealed class MapItem
     {
@@ -63,6 +104,9 @@ namespace Constellation.Editor.UI
     {
         public List<MapItem> Items = new();
         public List<MapLink> Links = new();
+
+        /// <summary>Zones drawn around open groups, parents before children; empty when zones are off.</summary>
+        public List<MapZone> Zones = new();
 
         /// <summary>Text shown when nothing is hovered.</summary>
         public string Summary;

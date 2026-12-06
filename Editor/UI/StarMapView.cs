@@ -31,6 +31,9 @@ namespace Constellation.Editor.UI
         private readonly Dictionary<string, MapItem> _items = new(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> _neighbors = new(StringComparer.Ordinal);
         private readonly IVisualElementScheduledItem _ticker;
+        private readonly Dictionary<string, Label> _zoneLabels = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<(float x, float y)>> _zoneOutlines = new(StringComparer.Ordinal);
+        private string _hoveredZoneId;
 
         private MapModel _model;
         private ForceLayout _simulation;
@@ -69,7 +72,7 @@ namespace Constellation.Editor.UI
             RegisterCallback<PointerDownEvent>(OnPointerDown);
             RegisterCallback<PointerMoveEvent>(OnPointerMove);
             RegisterCallback<PointerUpEvent>(OnPointerUp);
-            RegisterCallback<PointerLeaveEvent>(_ => SetHovered(null));
+            RegisterCallback<PointerLeaveEvent>(_ => SetHovered(null, null));
             RegisterCallback<WheelEvent>(OnWheel);
             RegisterCallback<KeyDownEvent>(OnKeyDown);
             RegisterCallback<GeometryChangedEvent>(_ =>
@@ -84,7 +87,11 @@ namespace Constellation.Editor.UI
             this.AddManipulator(new ContextualMenuManipulator(evt =>
             {
                 string hit = HitTest(evt.localMousePosition);
-                ContextMenuRequested?.Invoke(hit != null ? _items[hit] : null, evt.menu);
+                MapZone zone = hit == null ? HitTestZone(evt.localMousePosition) : null;
+                if (zone != null && ZoneContextMenuRequested != null)
+                    ZoneContextMenuRequested(zone, evt.menu);
+                else
+                    ContextMenuRequested?.Invoke(hit != null ? _items[hit] : null, evt.menu);
             }));
 
             _ticker = schedule.Execute(Tick).Every(16);
@@ -96,6 +103,12 @@ namespace Constellation.Editor.UI
 
         /// <summary>Right click: the item under the mouse (null on the background) and the menu to fill.</summary>
         public event Action<MapItem, DropdownMenu> ContextMenuRequested;
+
+        /// <summary>Double click in a zone, away from any item.</summary>
+        public event Action<MapZone> ZoneDoubleClicked;
+
+        /// <summary>Right click in a zone, away from any item.</summary>
+        public event Action<MapZone, DropdownMenu> ZoneContextMenuRequested;
 
         public MapModel Model => _model;
 
@@ -111,10 +124,20 @@ namespace Constellation.Editor.UI
             _neighbors.Clear();
             _labelLayer.Clear();
             _labels.Clear();
-            _hoveredId = _draggedId = null;
+            _zoneLabels.Clear();
+            _zoneOutlines.Clear();
+            _hoveredId = _draggedId = _hoveredZoneId = null;
 
             if (_model != null)
             {
+                foreach (MapZone zone in _model.Zones)
+                {
+                    Label zoneLabel = new(zone.Label) { pickingMode = PickingMode.Ignore };
+                    zoneLabel.AddToClassList("cst-graph-zone-label");
+                    zoneLabel.style.color = zone.Color;
+                    _labelLayer.Add(zoneLabel);
+                    _zoneLabels[zone.Id] = zoneLabel;
+                }
                 foreach (MapItem item in _model.Items)
                 {
                     _items[item.Id] = item;
@@ -178,8 +201,9 @@ namespace Constellation.Editor.UI
                 maxY = Math.Max(maxY, body.Y + extent);
             }
 
-            float width = Math.Max(maxX - minX, 1f) + 140f;
-            float height = Math.Max(maxY - minY, 1f) + 100f;
+            float margin = _model.Zones.Count > 0 ? 60f : 0f; // room for the outlines and names of the zones
+            float width = Math.Max(maxX - minX, 1f) + 140f + margin;
+            float height = Math.Max(maxY - minY, 1f) + 100f + margin;
             Vector2 size = contentRect.size;
             if (float.IsNaN(size.x) || size.x < 1f || size.y < 1f)
                 size = new Vector2(800f, 500f);
@@ -230,6 +254,24 @@ namespace Constellation.Editor.UI
             return bestStar ?? bestCluster;
         }
 
+        /// <summary>The innermost zone under a point, or null.</summary>
+        private MapZone HitTestZone(Vector2 screen)
+        {
+            if (_model == null)
+                return null;
+            MapZone best = null;
+            foreach (MapZone zone in _model.Zones)
+            {
+                if ((best == null || zone.Depth > best.Depth)
+                    && _zoneOutlines.TryGetValue(zone.Id, out var outline)
+                    && ZoneOutline.Contains(outline, screen.x, screen.y))
+                {
+                    best = zone;
+                }
+            }
+            return best;
+        }
+
         // ---------- Input ----------
 
         private void OnPointerDown(PointerDownEvent evt)
@@ -245,6 +287,16 @@ namespace Constellation.Editor.UI
                 ItemDoubleClicked?.Invoke(_items[hit]);
                 evt.StopPropagation();
                 return;
+            }
+            if (hit == null && evt.clickCount == 2)
+            {
+                MapZone zone = HitTestZone(position);
+                if (zone != null)
+                {
+                    ZoneDoubleClicked?.Invoke(zone);
+                    evt.StopPropagation();
+                    return;
+                }
             }
 
             _lastPointer = position;
@@ -288,7 +340,8 @@ namespace Constellation.Editor.UI
             }
             else
             {
-                SetHovered(HitTest(position));
+                string hit = HitTest(position);
+                SetHovered(hit, hit == null ? HitTestZone(position)?.Id : null);
             }
         }
 
@@ -324,11 +377,12 @@ namespace Constellation.Editor.UI
             }
         }
 
-        private void SetHovered(string id)
+        private void SetHovered(string id, string zoneId)
         {
-            if (id == _hoveredId)
+            if (id == _hoveredId && zoneId == _hoveredZoneId)
                 return;
             _hoveredId = id;
+            _hoveredZoneId = zoneId;
             UpdateInfo();
             Redraw();
         }
@@ -358,6 +412,7 @@ namespace Constellation.Editor.UI
 
         private void Redraw()
         {
+            UpdateZoneOutlines();
             MarkDirtyRepaint();
             UpdateLabels();
         }
@@ -395,6 +450,9 @@ namespace Constellation.Editor.UI
             if (_simulation == null)
                 return;
 
+            foreach (MapZone zone in _model.Zones) // parents first: nested zones are drawn over them
+                DrawZone(painter, zone);
+
             foreach (ForceLayout.Body body in _simulation.Bodies)
             {
                 if (_items[body.Id].IsCluster)
@@ -409,6 +467,66 @@ namespace Constellation.Editor.UI
                 if (!_items[body.Id].IsCluster)
                     DrawStar(painter, body, _items[body.Id]);
             }
+        }
+
+        // ---------- Zones ----------
+
+        /// <summary>
+        /// Screen outlines of the zones, around their members' circles plus a padding that grows with the number of
+        /// zones nested inside, so that each outline surrounds those of its subzones.
+        /// </summary>
+        private void UpdateZoneOutlines()
+        {
+            _zoneOutlines.Clear();
+            if (_simulation == null || _model == null || _model.Zones.Count == 0)
+                return;
+
+            var circles = new List<(float x, float y, float radius)>();
+            foreach (MapZone zone in _model.Zones)
+            {
+                float padding = Math.Max((ForceLayout.ZonePadding + zone.NestedLevels * ForceLayout.ZonePaddingPerLevel) * _zoom,
+                    5f + zone.NestedLevels * 4f);
+                circles.Clear();
+                foreach (string id in zone.MemberIds)
+                {
+                    ForceLayout.Body body = _simulation.Get(id);
+                    if (body == null || !_items.TryGetValue(id, out MapItem item))
+                        continue;
+                    Vector2 center = ToScreen(body);
+                    circles.Add((center.x, center.y, GetScreenRadius(item) + padding));
+                }
+                if (circles.Count > 0)
+                    _zoneOutlines[zone.Id] = ZoneOutline.Around(circles, circles.Count > 200 ? 8 : 12);
+            }
+        }
+
+        private bool IsZoneHighlighted(MapZone zone)
+        {
+            if (_hoveredZoneId != null)
+                return zone.Id == _hoveredZoneId;
+            return _hoveredId == null || zone.MemberIds.Contains(_hoveredId);
+        }
+
+        private void DrawZone(Painter2D painter, MapZone zone)
+        {
+            if (!_zoneOutlines.TryGetValue(zone.Id, out var outline) || outline.Count < 3)
+                return;
+
+            bool hovered = zone.Id == _hoveredZoneId;
+            bool highlighted = IsZoneHighlighted(zone);
+            painter.BeginPath();
+            painter.MoveTo(new Vector2(outline[0].x, outline[0].y));
+            for (int i = 1; i < outline.Count; i++)
+                painter.LineTo(new Vector2(outline[i].x, outline[i].y));
+            painter.ClosePath();
+
+            Color color = zone.Color;
+            painter.fillColor = new Color(color.r, color.g, color.b, hovered ? 0.1f : highlighted ? 0.045f : 0.02f);
+            painter.Fill();
+            painter.strokeColor = new Color(color.r, color.g, color.b, hovered ? 0.95f : highlighted ? 0.5f : 0.15f);
+            painter.lineWidth = hovered ? 2f : 1.2f;
+            painter.lineJoin = LineJoin.Round;
+            painter.Stroke();
         }
 
         private void DrawBackgroundStars(Painter2D painter, Vector2 size)
@@ -633,6 +751,32 @@ namespace Constellation.Editor.UI
             if (_simulation == null)
                 return;
 
+            foreach (MapZone zone in _model.Zones)
+            {
+                Label zoneLabel = _zoneLabels[zone.Id];
+                if (!_zoneOutlines.TryGetValue(zone.Id, out var outline) || outline.Count < 3)
+                {
+                    zoneLabel.style.display = DisplayStyle.None;
+                    continue;
+                }
+
+                // Name centered above the outline, like a tab.
+                float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue;
+                foreach ((float x, float y) in outline)
+                {
+                    minX = Math.Min(minX, x);
+                    maxX = Math.Max(maxX, x);
+                    minY = Math.Min(minY, y);
+                }
+                bool visible = maxX - minX >= 40f && IsZoneHighlighted(zone);
+                zoneLabel.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+                if (!visible)
+                    continue;
+                zoneLabel.style.left = (minX + maxX) * 0.5f - zone.Label.Length * 3.6f;
+                zoneLabel.style.top = minY - 17f;
+                zoneLabel.EnableInClassList("cst-graph-zone-label--hovered", zone.Id == _hoveredZoneId);
+            }
+
             bool showAllStars = _zoom >= 1.25f || _items.Count <= 25;
             foreach (ForceLayout.Body body in _simulation.Bodies)
             {
@@ -672,9 +816,10 @@ namespace Constellation.Editor.UI
                 _infoLabel.text = string.Empty;
                 return;
             }
+            MapZone zone = _hoveredZoneId != null ? _model.Zones.FirstOrDefault(z => z.Id == _hoveredZoneId) : null;
             _infoLabel.text = _hoveredId != null && _items.TryGetValue(_hoveredId, out MapItem item) && item.Info != null
                 ? item.Info
-                : _model.Summary;
+                : zone?.Info ?? _model.Summary;
         }
 
         private void BuildLegend()

@@ -28,7 +28,7 @@ namespace Constellation.Editor.Collectors
         public Node GetByPath(string path)
         {
             if (!ScanScopes.IsVisible(path, _scope))
-                return null; // outside the scope (e.g. a package asset in "Assets only" mode)
+                return null; // outside the scope (e.g. in an excluded Plugins folder)
             return AssetDependencyCollector.GetOrAddNode(_graph, path, AssetDependencyCollector.IsInScope(path, _scope), _nodesByPath);
         }
 

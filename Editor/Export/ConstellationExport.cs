@@ -107,7 +107,7 @@ namespace Constellation.Editor.Export
         /// Batch-mode entry point, e.g. for CI:
         /// <c>Unity -batchmode -quit -projectPath . -executeMethod Constellation.Export.ConstellationExport.ExportFromCommandLine
         /// -constellationOutput Exports/graph.json [-constellationFormat json|dot|mermaid|unused-csv]
-        /// [-constellationScope assets-only|assets|packages] [-constellationExcludePlugins] [-constellationCenter Assets/Scenes/Main.unity -constellationDepth 2]</c>
+        /// [-constellationScope assets|packages] [-constellationExcludePlugins] [-constellationCenter Assets/Scenes/Main.unity -constellationDepth 2]</c>
         /// </summary>
         public static void ExportFromCommandLine()
         {
@@ -155,20 +155,18 @@ namespace Constellation.Editor.Export
             }
         }
 
-        /// <summary>Same default as the window: strictly Assets/.</summary>
+        /// <summary>Same default as the window: Assets/.</summary>
         private static ScanScope ParseScope(string scope)
         {
             switch (scope?.ToLowerInvariant())
             {
                 case null:
-                case "assets-only":
-                    return ScanScope.AssetsOnly;
                 case "assets":
                     return ScanScope.Assets;
                 case "packages":
                     return ScanScope.AssetsAndPackages;
                 default:
-                    throw new ArgumentException($"Unknown scope '{scope}' (assets-only, assets, packages).");
+                    throw new ArgumentException($"Unknown scope '{scope}' (assets, packages).");
             }
         }
 

@@ -3,8 +3,9 @@ using System;
 namespace Constellation.Editor.Core
 {
     /// <summary>
-    /// Which part of the project is scanned: one of the three base scopes, optionally combined with
-    /// <see cref="ExcludePlugins"/> (e.g. <c>ScanScope.AssetsOnly | ScanScope.ExcludePlugins</c>).
+    /// Which part of the project is scanned: one of the base scopes, optionally combined with
+    /// <see cref="ExcludePlugins"/> (e.g. <c>ScanScope.Assets | ScanScope.ExcludePlugins</c>).
+    /// Values are stored in the cache: they must not change, and 2 (a former scope) must not be reused.
     /// </summary>
     public enum ScanScope
     {
@@ -16,12 +17,6 @@ namespace Constellation.Editor.Core
 
         /// <summary>Assets/ and every package under Packages/.</summary>
         AssetsAndPackages = 1,
-
-        /// <summary>
-        /// Strictly Assets/: nothing outside it is read or shown (no package assets, no project settings,
-        /// no build settings). Links leading outside Assets/ are dropped.
-        /// </summary>
-        AssetsOnly = 2,
 
         /// <summary>
         /// Modifier: "Plugins" / "Plugin" folders (third-party code, native libraries…) are neither read nor shown,
@@ -41,6 +36,10 @@ namespace Constellation.Editor.Core
 
         /// <summary>The base scope, without modifiers.</summary>
         public static ScanScope GetBase(ScanScope scope) => scope & ~Modifiers;
+
+        /// <summary>False for a scope that no longer exists (read from an old cache).</summary>
+        public static bool IsSupported(ScanScope scope) =>
+            GetBase(scope) == ScanScope.Assets || GetBase(scope) == ScanScope.AssetsAndPackages;
 
         public static bool ExcludesPlugins(ScanScope scope) => (scope & ScanScope.ExcludePlugins) != 0;
 
@@ -74,17 +73,13 @@ namespace Constellation.Editor.Core
         /// <summary>Assets that may appear in the graph at all (as scanned assets or as link targets).</summary>
         public static bool IsVisible(string path, ScanScope scope) =>
             !IsExcluded(path, scope)
-            && (GetBase(scope) == ScanScope.AssetsOnly ? IsUnderAssets(path) : IsUnderAssets(path) || IsUnderPackages(path));
-
-        /// <summary>Whether files outside Assets/ (ProjectSettings/, build settings) may be read.</summary>
-        public static bool ReadsProjectSettings(ScanScope scope) => GetBase(scope) != ScanScope.AssetsOnly;
+            && (IsUnderAssets(path) || IsUnderPackages(path));
 
         public static string GetLabel(ScanScope scope)
         {
             string label;
             switch (GetBase(scope))
             {
-                case ScanScope.AssetsOnly: label = "Assets only"; break;
                 case ScanScope.AssetsAndPackages: label = "Assets + Packages"; break;
                 default: label = "Assets (+ referenced packages & settings)"; break;
             }
