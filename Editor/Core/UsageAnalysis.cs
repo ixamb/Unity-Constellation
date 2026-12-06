@@ -50,7 +50,7 @@ namespace Constellation.Editor.Core
                 if (path.IndexOf(folder, StringComparison.Ordinal) >= 0)
                     return true;
             }
-            return RootExtensions.Contains(System.IO.Path.GetExtension(node.Path));
+            return RootExtensions.Contains(NodePaths.GetExtension(node.Path));
         }
 
         /// <summary>In-scope assets not reachable from any root, sorted by kind then path.</summary>

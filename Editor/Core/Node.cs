@@ -57,7 +57,7 @@ namespace Constellation.Editor.Core
         /// <summary>For scripts: full name of the class declared in the file, when it could be resolved.</summary>
         public string ClassName { get; internal set; }
 
-        public string Name => System.IO.Path.GetFileName(Path);
+        public string Name => NodePaths.GetFileName(Path);
 
         /// <summary>Updates an asset that was moved, re-imported as another type, deleted or restored.</summary>
         internal void Relocate(string path, NodeKind kind, string typeName, bool inScope)

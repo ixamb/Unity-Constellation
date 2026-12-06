@@ -536,7 +536,7 @@ namespace Constellation.Editor.UI
             {
                 GraphSlice slice = GetCurrentSlice();
                 if (slice != null)
-                    ConstellationExport.SaveWithDialog(slice, format, System.IO.Path.GetFileNameWithoutExtension(slice.Center.Path) + "-constellation");
+                    ConstellationExport.SaveWithDialog(slice, format, NodePaths.GetFileNameWithoutExtension(slice.Center.Path) + "-constellation");
             }, WhenTarget);
 
             void AddProject(string label, ExportFormat format) => menu.menu.AppendAction($"Whole project/{label}", _ =>

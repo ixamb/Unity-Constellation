@@ -37,7 +37,7 @@ namespace Constellation.Editor.Collectors
         /// <summary>When set, only the assets with these ids are read; otherwise every text asset in scope.</summary>
         public ICollection<string> OnlySourceIds { get; set; }
 
-        public static bool IsYamlCandidate(string path) => YamlExtensions.Contains(Path.GetExtension(path));
+        public static bool IsYamlCandidate(string path) => YamlExtensions.Contains(NodePaths.GetExtension(path));
 
         public bool Collect(DependencyGraph graph, ScanScope scope, ProgressCallback progress)
         {

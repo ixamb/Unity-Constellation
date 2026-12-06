@@ -11,7 +11,7 @@ namespace Constellation.Editor.Collectors
     {
         public static NodeKind Classify(string path, Type mainType)
         {
-            switch (Path.GetExtension(path ?? string.Empty).ToLowerInvariant())
+            switch (NodePaths.GetExtension(path).ToLowerInvariant())
             {
                 case ".unity": return NodeKind.Scene;
                 case ".prefab": return NodeKind.Prefab;

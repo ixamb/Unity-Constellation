@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Constellation.Editor.Core;
 
 namespace Constellation.Editor.Collectors.Code
 {
@@ -104,7 +105,7 @@ namespace Constellation.Editor.Collectors.Code
                 }).ToList();
             }
 
-            return _scenes.Where(scene => System.IO.Path.GetFileNameWithoutExtension(scene) == withoutExtension).ToList();
+            return _scenes.Where(scene => NodePaths.GetFileNameWithoutExtension(scene) == withoutExtension).ToList();
         }
 
         private static void Add(Dictionary<string, List<string>> map, string key, string value)

@@ -145,5 +145,27 @@ namespace Constellation.Tests
         {
             Assert.AreEqual(expected, AssetDependencyCollector.IsInScope(path, scope));
         }
+
+        [TestCase("Assets/Game/Player.prefab", "Player.prefab", ".prefab", "Player")]
+        [TestCase("Assets/Game/Archive.tar.gz", "Archive.tar.gz", ".gz", "Archive.tar")]
+        [TestCase("Assets/Game/README", "README", "", "README")]
+        [TestCase("(unresolved Resources.Load(\"Bosses/<Boss>|\"))", "(unresolved Resources.Load(\"Bosses/<Boss>|\"))", "", "(unresolved Resources.Load(\"Bosses/<Boss>|\"))")]
+        [TestCase("(missing guid)", "(missing guid)", "", "(missing guid)")]
+        public void NodePaths_NeverThrow(string path, string name, string extension, string withoutExtension)
+        {
+            Assert.AreEqual(name, NodePaths.GetFileName(path));
+            Assert.AreEqual(extension, NodePaths.GetExtension(path));
+            Assert.AreEqual(withoutExtension, NodePaths.GetFileNameWithoutExtension(path));
+        }
+
+        [Test]
+        public void UnusedAnalysis_AcceptsVirtualNodesWithIllegalCharacters()
+        {
+            var graph = new DependencyGraph();
+            graph.AddOrGetNode("script", "Assets/Scripts/Spawner.cs", NodeKind.Script, null, true);
+            graph.AddOrGetNode("unresolved:Resources:<x>", "(unresolved Resources.Load(\"<x>|\"))", NodeKind.Missing, null, false);
+            graph.AddEdge("script", "unresolved:Resources:<x>", EdgeKind.SoftReference);
+            Assert.DoesNotThrow(() => UsageAnalysis.FindUnused(graph, node => UsageAnalysis.IsDefaultRoot(node, null)));
+        }
     }
 }

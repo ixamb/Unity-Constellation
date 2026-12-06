@@ -28,7 +28,7 @@ namespace Constellation.Editor.Collectors.Code
                 return type;
 
             EnsureTypesByName();
-            string name = Path.GetFileNameWithoutExtension(script.Path);
+            string name = NodePaths.GetFileNameWithoutExtension(script.Path);
             return _typesByName.TryGetValue(name, out var candidates) && candidates.Count == 1 ? candidates[0] : null;
         }
 
