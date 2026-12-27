@@ -105,6 +105,7 @@ namespace Constellation.Editor.UI
                         model.Links.Select(l => (l.From, l.To)), LayerOf);
                     model.Rearranged = true;
                 }
+                BendLinks(model, layout);
             }
             return (model, layout);
             string NameOf(string id) => nodesById.TryGetValue(id, out Node node) ? node.Name : id;
@@ -120,6 +121,15 @@ namespace Constellation.Editor.UI
         {
             layout.Frozen = saved != null && saved.Count == layout.Bodies.Count && layout.Bodies.All(b => saved.ContainsKey(b.Id));
             return layout.Frozen;
+        }
+
+        /// <summary>Curves the links around the items where they are now. Only without physics: names have their room then.</summary>
+        public static void BendLinks(MapModel model, ForceLayout layout)
+        {
+            Dictionary<string, MapItem> itemsById = model.Items.ToDictionary(i => i.Id, StringComparer.Ordinal);
+            float[] bends = LinkCurves.Choose(layout, id => GetFootprint(model, itemsById[id]), model.Links.Select(l => (l.From, l.To)).ToList());
+            for (int i = 0; i < bends.Length; i++)
+                model.Links[i].Bend = bends[i];
         }
 
         private static void ReserveNames(MapModel model, Func<MapItem, bool> onLeft = null)
@@ -328,6 +338,7 @@ namespace Constellation.Editor.UI
                         model.Zones.Select(z => new LayoutGroup(z.Id, z.ParentId, z.MemberIds, GetZoneLabelSize(z.Label, z.AssemblyBadge).width)).ToList());
                     model.Rearranged = true;
                 }
+                BendLinks(model, layout);
                 return (model, layout);
             }
             int known = 0;

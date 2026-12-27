@@ -435,11 +435,17 @@ namespace Constellation.Editor.UI
             float bestDistance = float.MaxValue;
             foreach (MapLink link in _model.Links)
             {
-                if (!TryGetLinkSegment(link, out Vector2 start, out Vector2 tip))
+                if (!TryGetLinkCurve(link, out Vector2 start, out Vector2 control, out Vector2 tip))
                     continue;
-                Vector2 segment = tip - start;
-                float t = Mathf.Clamp01(Vector2.Dot(screen - start, segment) / segment.sqrMagnitude);
-                float distance = Vector2.Distance(screen, start + segment * t);
+                float distance = float.MaxValue;
+                int pieces = link.Bend == 0f ? 1 : CurvePieces;
+                for (int i = 0; i < pieces; i++)
+                {
+                    Vector2 from = PointOn(start, control, tip, (float)i / pieces);
+                    Vector2 piece = PointOn(start, control, tip, (i + 1f) / pieces) - from;
+                    float t = Mathf.Clamp01(Vector2.Dot(screen - from, piece) / Mathf.Max(piece.sqrMagnitude, 0.0001f));
+                    distance = Mathf.Min(distance, Vector2.Distance(screen, from + piece * t));
+                }
                 float reach = 4f + Mathf.Clamp(1f + Mathf.Log(link.Count, 2f) * 0.7f, 1f, 6f)
                               + ConstellationPalette.Split(link.Kinds & _model.VisibleKinds).Count() * 1.5f;
                 if (distance <= reach && distance < bestDistance)
@@ -451,10 +457,22 @@ namespace Constellation.Editor.UI
             return best;
         }
 
-        /// <summary>Visible part of a link on screen: from the edge of its source to the edge of its target.</summary>
-        private bool TryGetLinkSegment(MapLink link, out Vector2 start, out Vector2 tip)
+        /// <summary>Straight pieces a curve is cut into, to find the pointer on it.</summary>
+        private const int CurvePieces = 16;
+
+        private static Vector2 PointOn(Vector2 start, Vector2 control, Vector2 end, float t)
         {
-            start = tip = default;
+            (float x, float y) = LinkCurves.GetPoint(start.x, start.y, control.x, control.y, end.x, end.y, t);
+            return new Vector2(x, y);
+        }
+
+        /// <summary>
+        /// Visible part of a link on screen: from the edge of its source to the edge of its target, and the control point
+        /// of its curve (on the line when straight).
+        /// </summary>
+        private bool TryGetLinkCurve(MapLink link, out Vector2 start, out Vector2 control, out Vector2 tip)
+        {
+            start = control = tip = default;
             ForceLayout.Body from = _simulation.Get(link.From);
             ForceLayout.Body to = _simulation.Get(link.To);
             if (from == null || to == null)
@@ -464,13 +482,19 @@ namespace Constellation.Editor.UI
             float length = Vector2.Distance(a, b);
             if (length < 0.01f)
                 return false;
-            Vector2 direction = (b - a) / length;
-            float startOffset = GetScreenEdge(from, _items[link.From], direction);
-            float endOffset = GetScreenEdge(to, _items[link.To], direction) + 2f;
+            (float x, float y) = LinkCurves.GetControl(a.x, a.y, b.x, b.y, link.Bend);
+            control = new Vector2(x, y);
+            Vector2 leaving = (control - a).normalized;
+            Vector2 arriving = (b - control).normalized;
+            float startOffset = GetScreenEdge(from, _items[link.From], leaving);
+            float endOffset = GetScreenEdge(to, _items[link.To], arriving) + 2f;
             if (length <= startOffset + endOffset + 2f)
                 return false;
-            start = a + direction * startOffset;
-            tip = b - direction * endOffset;
+            start = a + leaving * startOffset;
+            tip = b - arriving * endOffset;
+            // Of the visible part: the middle of the whole link may be inside a large cluster.
+            (x, y) = LinkCurves.GetControl(start.x, start.y, tip.x, tip.y, link.Bend);
+            control = new Vector2(x, y);
             return true;
         }
 
@@ -585,6 +609,11 @@ namespace Constellation.Editor.UI
             }
             if (_simulation != null)
                 _simulation.AlphaTarget = 0f;
+            if (IsStatic && _draggedId != null && _dragMoved)
+            {
+                MapModelBuilder.BendLinks(_model, _simulation); // around the item where it is now
+                Redraw();
+            }
             _draggedId = null;
             _panning = false;
             if (this.HasPointerCapture(evt.pointerId))
@@ -851,20 +880,7 @@ namespace Constellation.Editor.UI
 
         private void DrawLink(Painter2D painter, MapLink link)
         {
-            ForceLayout.Body from = _simulation.Get(link.From);
-            ForceLayout.Body to = _simulation.Get(link.To);
-            if (from == null || to == null)
-                return;
-
-            Vector2 a = ToScreen(from);
-            Vector2 b = ToScreen(to);
-            Vector2 delta = b - a;
-            float length = delta.magnitude;
-            if (length < 0.01f)
-                return;
-            float startOffset = GetScreenEdge(from, _items[link.From], delta / length);
-            float endOffset = GetScreenEdge(to, _items[link.To], delta / length) + 2f;
-            if (length <= startOffset + endOffset + 2f)
+            if (!TryGetLinkCurve(link, out Vector2 start, out Vector2 control, out Vector2 tip))
                 return;
 
             bool onPath = _hoveredLink == null && _pathLinks.Contains(link);
@@ -905,10 +921,10 @@ namespace Constellation.Editor.UI
             float spacing = strandWidth + 1.2f;
             float band = (strands.Count - 1) * spacing; // total width of the strands
 
-            Vector2 direction = delta / length;
+            Vector2 direction = (tip - control).normalized; // at the arrowhead
             Vector2 normal = new(-direction.y, direction.x);
-            Vector2 start = a + direction * startOffset;
-            Vector2 tip = b - direction * endOffset;
+            Vector2 leaving = (control - start).normalized;
+            Vector2 startNormal = new(-leaving.y, leaving.x);
 
             // Arrowhead: long and wide enough to read, wider than the strands, outlined to stand out.
             float arrowLength = 9f + width * 1.6f + band * 0.4f;
@@ -925,13 +941,16 @@ namespace Constellation.Editor.UI
                 painter.lineWidth = band + strandWidth + 6f;
                 painter.BeginPath();
                 painter.MoveTo(start);
-                painter.LineTo(tip);
+                painter.QuadraticCurveTo(control, tip);
                 painter.Stroke();
             }
 
             for (int i = 0; i < strands.Count; i++)
             {
-                Vector2 offset = normal * (i * spacing - band * 0.5f);
+                float side = i * spacing - band * 0.5f;
+                Vector2 strandStart = start + startNormal * side;
+                Vector2 strandControl = control + (startNormal + normal) * (side * 0.5f);
+                Vector2 strandEnd = lineEnd + normal * side;
                 Color color = strands[i];
                 color.a = lineAlpha;
                 painter.strokeColor = color;
@@ -940,17 +959,20 @@ namespace Constellation.Editor.UI
                 if (link.Declared)
                 {
                     // Dashed: declared, not observed.
-                    float span = Vector2.Distance(start, lineEnd);
-                    for (float d = 0f; d < span; d += 10f)
+                    int dashes = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(start, lineEnd) / 10f));
+                    for (int dash = 0; dash < dashes; dash++)
                     {
-                        painter.MoveTo(start + offset + direction * d);
-                        painter.LineTo(start + offset + direction * Mathf.Min(d + 5f, span));
+                        painter.MoveTo(PointOn(strandStart, strandControl, strandEnd, (float)dash / dashes));
+                        painter.LineTo(PointOn(strandStart, strandControl, strandEnd, (dash + 0.5f) / dashes));
                     }
                 }
                 else
                 {
-                    painter.MoveTo(start + offset);
-                    painter.LineTo(lineEnd + offset);
+                    painter.MoveTo(strandStart);
+                    if (link.Bend == 0f)
+                        painter.LineTo(strandEnd);
+                    else
+                        painter.QuadraticCurveTo(strandControl, strandEnd);
                 }
                 painter.Stroke();
             }

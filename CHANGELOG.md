@@ -2,9 +2,10 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
-## [Unreleased]
+## [1.33.0] - 2026-12-28
 
 - Added: README and this changelog.
+- Changed: without physics, links curve around elements and their names.
 
 ## [1.32.0] - 2026-12-28
 
