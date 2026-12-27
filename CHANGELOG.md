@@ -2,6 +2,21 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.35.1] - 2026-12-28
+
+- Added: an icon, on the tabs of the windows and in the README.
+
+## [1.35.0] - 2026-12-28
+
+- Changed: the lists (Links, Impact, Path, Problems, Changes, Unused assets) have their own window, apart from the maps.
+- Changed: the gear of each window only opens the settings that concern it.
+- Changed: the arrow that unfolds a row in the lists is larger, and turns down when the row is open.
+
+## [1.34.0] - 2026-12-28
+
+- Changed: lists say in words how elements are linked, with an arrow for the direction, and name both ends in **Problems**,
+  **Changes** and **Impact**. Larger text and rows.
+
 ## [1.33.1] - 2026-12-28
 
 - Changed: **Window > Constellation** separates the visual views from the analyses.

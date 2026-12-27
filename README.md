@@ -1,3 +1,5 @@
+<img src="Documentation~/icon.png" alt="" width="96">
+
 # Constellation
 
 A Unity editor tool that maps the links between the assets, prefabs, scenes and code of a project: what uses what, what
@@ -39,7 +41,8 @@ The index then follows your changes. When a full scan is needed, the window says
 | **Changes** | What was added, removed or moved since a scan I kept as a reference? |
 | **Unused assets** | What can no root of the project reach (scenes in build, Resources, Addressables…)? |
 
-Switch between them with the first menu of the window. The **?** button at the bottom right of the maps lists their controls.
+The project map and the constellation share one window; the lists have their own. Switch views with the first menu of each
+window. The gear opens the settings of that window; **Window > Constellation > Settings** has them all. The **?** button at the bottom right of the maps lists their controls.
 
 ### Reading the maps
 
@@ -106,7 +109,7 @@ Unity -batchmode -quit -projectPath . \
 | `-constellationCenter <asset path>` | Export the neighbors of one asset instead of the whole project |
 | `-constellationDepth <n>` | Depth around that asset (2 by default) |
 
-The two scan options above work here too. The window has the same exports in its **Export** menu.
+The two scan options above work here too. The windows have the same exports in their **Export** menu.
 
 ## Limits
 

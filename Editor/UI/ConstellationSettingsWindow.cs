@@ -10,17 +10,32 @@ using UnityEngine.UIElements;
 
 namespace Constellation.Editor.UI
 {
+    /// <summary>Which settings are shown: those of the window they are opened from, or all of them (from the menu).</summary>
+    internal enum SettingsScope
+    {
+        All,
+        Maps,
+        Lists,
+    }
+
     /// <summary>
-    /// Settings of Constellation, opened from the gear of its window: one section per category; the plugin version
+    /// Settings of Constellation, opened from the gear of its windows: one section per category; the plugin version
     /// always closes the list.
     /// </summary>
     public sealed class ConstellationSettingsWindow : EditorWindow
     {
         [MenuItem("Window/Constellation/Settings", false, 2100)] // apart, below the views
-        public static void Open()
+        public static void Open() => Open(SettingsScope.All);
+
+        [SerializeField] private SettingsScope scope;
+
+        internal static void Open(SettingsScope scope)
         {
             ConstellationSettingsWindow window = GetWindow<ConstellationSettingsWindow>(utility: true, title: "Constellation Settings");
             window.minSize = new Vector2(480f, 200f);
+            window.scope = scope;
+            window.rootVisualElement.Clear(); // already open, maybe for the other window
+            window.CreateGUI();
             window.Show();
         }
 
@@ -139,6 +154,8 @@ namespace Constellation.Editor.UI
 
         private void CreateGUI()
         {
+            if (rootVisualElement.childCount > 0)
+                return; // built by Open already
             StyleSheet styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(ConstellationWindow.StyleSheetPath);
             if (styleSheet != null)
                 rootVisualElement.styleSheets.Add(styleSheet);
@@ -149,6 +166,7 @@ namespace Constellation.Editor.UI
 
             // ---------- Constellation & project map ----------
             VisualElement map = AddSection(sections, "Constellation & project map");
+            map.style.display = scope == SettingsScope.Lists ? DisplayStyle.None : DisplayStyle.Flex;
             EnumField nodeStyle = new("Node style", ConstellationSettings.NodeStyle)
             {
                 tooltip = "Circles: a star per asset, its name beside it.\n"
@@ -179,7 +197,8 @@ namespace Constellation.Editor.UI
             map.Add(physics);
 
             // ---------- Links list ----------
-            VisualElement links = AddSection(sections, "Links list");
+            VisualElement links = AddSection(sections, "Lists");
+            links.style.display = scope == SettingsScope.Maps ? DisplayStyle.None : DisplayStyle.Flex;
             Toggle details = new("Show link details")
             {
                 value = ConstellationSettings.ShowLinkDetails,
@@ -192,7 +211,8 @@ namespace Constellation.Editor.UI
             Toggle tags = new("Show link tags")
             {
                 value = ConstellationSettings.ShowLinkTags,
-                tooltip = "After each asset, how it is linked: \"instance\", \"variant of\", \"script\", \"inherits\", \"field\"…",
+                tooltip = "How elements are linked, in words: \"contains an instance of\", \"inherits from\", \"is looked up by\"… "
+                          + "Without them, only the arrow is shown: → uses, ← is used by.",
             };
             tags.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkTags = evt.newValue);
             links.Add(tags);
@@ -224,7 +244,7 @@ namespace Constellation.Editor.UI
             LoadRules();
 
             ConstellationSettings.Changed += OnChanged;
-            rootVisualElement.RegisterCallback<DetachFromPanelEvent>(_ => ConstellationSettings.Changed -= OnChanged);
+            sections.RegisterCallback<DetachFromPanelEvent>(_ => ConstellationSettings.Changed -= OnChanged);
 
             // ---------- About: always last ----------
             Label version = new($"Constellation {ConstellationSettings.PluginVersion}");
