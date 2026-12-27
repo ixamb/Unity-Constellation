@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Constellation.Editor.Core;
 using NUnit.Framework;
@@ -106,7 +107,7 @@ namespace Game
     /// <summary>On a delegate.</summary>
     public delegate void Changed(int value);
 }";
-            var types = CSharpDeclarationReader.Read(source).ToDictionary(t => t.Name);
+            Dictionary<string, DeclaredCodeType> types = CSharpDeclarationReader.Read(source).ToDictionary(t => t.Name);
             Assert.AreEqual("Hit points, see Health and TakeDamage; holds a List<int> of x.", types["Health"].Summary);
             Assert.AreEqual("Nested state.", types["State"].Summary);
             Assert.IsNull(types["NoDoc"].Summary);

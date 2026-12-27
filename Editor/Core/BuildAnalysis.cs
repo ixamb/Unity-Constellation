@@ -54,7 +54,7 @@ namespace Constellation.Editor.Core
         {
             _graph = graph;
             _scriptIsRuntime = scriptIsRuntime;
-            var queue = new Queue<string>();
+            Queue<string> queue = new Queue<string>();
             foreach ((string id, string reason) in roots)
             {
                 if (id == null || _rootReasons.ContainsKey(id) || !graph.TryGetNode(id, out _))
@@ -68,9 +68,8 @@ namespace Constellation.Editor.Core
                 string id = queue.Dequeue();
                 foreach (Edge edge in graph.GetOutgoing(id))
                 {
-                    if ((edge.Kinds & PullingKinds) == 0 || _parents.ContainsKey(edge.TargetId))
+                    if ((edge.Kinds & PullingKinds) == 0 || !_parents.TryAdd(edge.TargetId, id))
                         continue;
-                    _parents[edge.TargetId] = id;
                     queue.Enqueue(edge.TargetId);
                 }
             }
@@ -98,7 +97,7 @@ namespace Constellation.Editor.Core
                 return new BuildStatus(true, _rootReasons[node.Id]);
 
             // "scene in build Main.unity → Level.prefab → Player.prefab": from the root down to the asset's user.
-            var steps = new List<string>();
+            List<string> steps = new List<string>();
             string current = parent;
             while (_parents.TryGetValue(current, out string next) && next != null)
             {

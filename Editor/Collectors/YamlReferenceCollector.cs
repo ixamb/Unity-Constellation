@@ -45,7 +45,7 @@ namespace Constellation.Editor.Collectors
             BinaryFiles = 0;
             NodeFactory nodes = new(graph, scope);
             UnityAssetNameResolver names = new();
-            var sources = graph.Nodes
+            List<Node> sources = graph.Nodes
                 .Where(n => n.InScope && IsYamlCandidate(n.Path) && (OnlySourceIds == null || OnlySourceIds.Contains(n.Id)))
                 .ToList();
 

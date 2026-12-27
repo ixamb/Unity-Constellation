@@ -11,7 +11,7 @@ namespace Constellation.Tests.Tests.Editor
     {
         private static void AssertNoBoxOverlap(IEnumerable<ForceLayout.Body> bodies)
         {
-            var list = bodies.ToList();
+            List<ForceLayout.Body> list = bodies.ToList();
             for (int i = 0; i < list.Count; i++)
             {
                 for (int j = i + 1; j < list.Count; j++)
@@ -43,8 +43,8 @@ namespace Constellation.Tests.Tests.Editor
         public void Boxes_NeverOverlap()
         {
             Random random = new Random(3);
-            var ids = Enumerable.Range(0, 40).Select(i => "n" + i).ToList();
-            var links = Enumerable.Range(0, 60).Select(_ => (ids[random.Next(ids.Count)], ids[random.Next(ids.Count)])).ToList();
+            List<string> ids = Enumerable.Range(0, 40).Select(i => "n" + i).ToList();
+            List<(string, string)> links = Enumerable.Range(0, 60).Select(_ => (ids[random.Next(ids.Count)], ids[random.Next(ids.Count)])).ToList();
             ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f, box: id => (20f + id.Length * 12f, 9f));
             layout.Settle(3000);
             AssertNoBoxOverlap(layout.Bodies);
@@ -53,15 +53,15 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void Boxes_InZones_NeverOverlapNorCoverLabels()
         {
-            var ids = new List<string>();
-            var groups = new List<LayoutGroup>();
+            List<string> ids = new List<string>();
+            List<LayoutGroup> groups = new List<LayoutGroup>();
             foreach (string top in new[] { "UI", "Gameplay", "Audio" })
             {
-                var members = Enumerable.Range(0, 8).Select(i => $"{top}/Element{i}").ToList();
+                List<string> members = Enumerable.Range(0, 8).Select(i => $"{top}/Element{i}").ToList();
                 groups.Add(new LayoutGroup(top, null, members, 50f, 14f));
                 ids.AddRange(members);
             }
-            var links = Enumerable.Range(0, ids.Count - 1).Select(i => (ids[i], ids[i + 1])).ToList();
+            List<(string, string)> links = Enumerable.Range(0, ids.Count - 1).Select(i => (ids[i], ids[i + 1])).ToList();
             ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f, box: id => (id.Length * 3f + 7f, 9f));
             layout.SetGroups(groups);
             layout.ArrangeByGroups();
@@ -94,7 +94,7 @@ namespace Constellation.Tests.Tests.Editor
         public void ProjectMap_Boxes_ForAssetsOnly()
         {
             ProjectMap map = new ProjectMap(CreateGraph(), n => n.InScope);
-            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Game" };
+            HashSet<string> expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Game" };
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false,
                 nodeStyle: NodeStyle.Boxes);
             Assert.AreEqual(NodeStyle.Boxes, model.NodeStyle);

@@ -60,7 +60,7 @@ namespace Constellation.Editor.Collectors.Code
 
             // 1. Types declared in each script, read from the source.
             CodeTypeNodes.Unbind(graph);
-            var files = graph.Nodes
+            List<Node> files = graph.Nodes
                 .Where(n => n.InScope && !n.IsCodeType && n.Kind == NodeKind.Script && n.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(n => n.Path, StringComparer.Ordinal)
                 .ToList();
@@ -88,8 +88,8 @@ namespace Constellation.Editor.Collectors.Code
             CodeTypeNodes.UpdateCounts(graph);
 
             // 2. Compiled types: exact kind, Unity base class, and the links.
-            var types = graph.Nodes.Where(n => n.IsCodeType).OrderBy(n => n.Id, StringComparer.Ordinal).ToList();
-            var compiled = new List<(Node node, Type type)>();
+            List<Node> types = graph.Nodes.Where(n => n.IsCodeType).OrderBy(n => n.Id, StringComparer.Ordinal).ToList();
+            List<(Node node, Type type)> compiled = new List<(Node node, Type type)>();
             foreach (Node node in types)
             {
                 Type type = context.Index.FindType(node.ClassName);
@@ -183,7 +183,7 @@ namespace Constellation.Editor.Collectors.Code
 
             // Interfaces declared by this type (not those it gets from its base class or other interfaces).
             Type[] all = type.GetInterfaces();
-            var inherited = new HashSet<Type>(type.BaseType?.GetInterfaces() ?? Type.EmptyTypes);
+            HashSet<Type> inherited = new HashSet<Type>(type.BaseType?.GetInterfaces() ?? Type.EmptyTypes);
             foreach (Type implemented in all)
                 inherited.UnionWith(implemented.GetInterfaces());
             foreach (Type implemented in all.Where(i => !inherited.Contains(i)))

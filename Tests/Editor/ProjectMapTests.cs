@@ -56,8 +56,8 @@ namespace Constellation.Tests.Tests.Editor
 
             Assert.AreEqual(4, map.AssetCount);
             CollectionAssert.AreEqual(new[] { "Assets/Game" }, map.Root.Children.Select(f => f.Path));
-            var expanded = new HashSet<string> { "dir:Assets/Game", "dir:Assets/Game/Scenes" };
-            var visible = map.GetVisibleItems(expanded);
+            HashSet<string> expanded = new HashSet<string> { "dir:Assets/Game", "dir:Assets/Game/Scenes" };
+            List<ProjectMap.Item> visible = map.GetVisibleItems(expanded);
             CollectionAssert.AreEquivalent(new[] { "dir:Assets/Game/Prefabs", "dir:Assets/Game/PrefabsOld", "scene" }, visible.Select(i => i.Id));
             Assert.AreEqual(1, map.AggregateLinks(visible).Count, "links leaving the group are dropped");
             Assert.AreEqual("Assets/Game", map.GetOpenFolders(expanded)[0].Path, "no zone for the folders above");
@@ -71,12 +71,12 @@ namespace Constellation.Tests.Tests.Editor
         public void Collapsed_AggregatesLinksBetweenClusters()
         {
             ProjectMap map = CreateMap(CreateGraph());
-            var visible = map.GetVisibleItems(new HashSet<string> { "dir:Assets" });
+            List<ProjectMap.Item> visible = map.GetVisibleItems(new HashSet<string> { "dir:Assets" });
 
             CollectionAssert.AreEquivalent(new[] { "dir:Assets/Game", "dir:Assets/Scripts", "dir:" + ProjectMap.UnresolvedFolder },
                 visible.Select(i => i.Id));
 
-            var links = map.AggregateLinks(visible);
+            List<ProjectMap.Link> links = map.AggregateLinks(visible);
             Assert.AreEqual(2, links.Count, "scene→prefab links are internal to Game and dropped");
             ProjectMap.Link gameToScripts = links.Single(l => l.From == "dir:Assets/Game" && l.To == "dir:Assets/Scripts");
             Assert.AreEqual(2, gameToScripts.Count);
@@ -88,16 +88,16 @@ namespace Constellation.Tests.Tests.Editor
         public void Expanded_ShowsStarsAndSubfolders()
         {
             ProjectMap map = CreateMap(CreateGraph());
-            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Game", "dir:Assets/Game/Prefabs" };
-            var visible = map.GetVisibleItems(expanded);
-            var ids = visible.Select(i => i.Id).ToList();
+            HashSet<string> expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Game", "dir:Assets/Game/Prefabs" };
+            List<ProjectMap.Item> visible = map.GetVisibleItems(expanded);
+            List<string> ids = visible.Select(i => i.Id).ToList();
 
             CollectionAssert.Contains(ids, "player");
             CollectionAssert.Contains(ids, "enemy");
             CollectionAssert.Contains(ids, "dir:Assets/Game/Scenes");
             CollectionAssert.DoesNotContain(ids, "dir:Assets/Game");
 
-            var links = map.AggregateLinks(visible);
+            List<ProjectMap.Link> links = map.AggregateLinks(visible);
             Assert.IsTrue(links.Any(l => l.From == "dir:Assets/Game/Scenes" && l.To == "player" && l.Count == 1));
             Assert.AreEqual(2, links.Count(l => l.To == "dir:Assets/Scripts"));
 
@@ -110,8 +110,8 @@ namespace Constellation.Tests.Tests.Editor
         public void EdgeFilter_IsApplied()
         {
             ProjectMap map = CreateMap(CreateGraph());
-            var visible = map.GetVisibleItems(new HashSet<string> { "dir:Assets" });
-            var links = map.AggregateLinks(visible, edge => !edge.Has(EdgeKind.UsesScript));
+            List<ProjectMap.Item> visible = map.GetVisibleItems(new HashSet<string> { "dir:Assets" });
+            List<ProjectMap.Link> links = map.AggregateLinks(visible, edge => !edge.Has(EdgeKind.UsesScript));
             Assert.IsFalse(links.Any(l => l.To == "dir:Assets/Scripts"));
         }
 
@@ -125,8 +125,8 @@ namespace Constellation.Tests.Tests.Editor
             graph.AddEdge("m", "t3", EdgeKind.References);
             ProjectMap map = new ProjectMap(graph, n => true);
 
-            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Art" };
-            var visible = map.GetVisibleItems(expanded);
+            HashSet<string> expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Art" };
+            List<ProjectMap.Item> visible = map.GetVisibleItems(expanded);
             string textures = ProjectMap.GetKindGroupId(map.GetFolder("Assets/Art"), NodeKind.Texture);
             string materials = ProjectMap.GetKindGroupId(map.GetFolder("Assets/Art"), NodeKind.Material);
             CollectionAssert.AreEquivalent(new[] { materials, textures }, visible.Select(i => i.Id));
@@ -156,12 +156,6 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void Layout_IsDeterministic()
         {
-            ForceLayout Build()
-            {
-                ForceLayout layout = new ForceLayout(new[] { "x", "y", "z", "w" }, new[] { ("x", "y"), ("y", "z") });
-                layout.Settle(300);
-                return layout;
-            }
             ForceLayout first = Build();
             ForceLayout second = Build();
             foreach (ForceLayout.Body body in first.Bodies)
@@ -169,13 +163,22 @@ namespace Constellation.Tests.Tests.Editor
                 Assert.AreEqual(body.X, second.Get(body.Id).X);
                 Assert.AreEqual(body.Y, second.Get(body.Id).Y);
             }
+
+            return;
+
+            ForceLayout Build()
+            {
+                ForceLayout layout = new ForceLayout(new[] { "x", "y", "z", "w" }, new[] { ("x", "y"), ("y", "z") });
+                layout.Settle(300);
+                return layout;
+            }
         }
     
         [Test]
         public void CustomGrouping_BuildsClustersFromGroupPaths()
         {
             DependencyGraph graph = CreateGraph();
-            var assemblyOf = new Dictionary<string, string>
+            Dictionary<string, string> assemblyOf = new Dictionary<string, string>
             {
                 { "health", "Game.Runtime/Combat" },
                 { "old", "Game.Legacy" },
@@ -186,7 +189,7 @@ namespace Constellation.Tests.Tests.Editor
             CollectionAssert.AreEqual(new[] { "Game.Legacy", "Game.Runtime" }, map.Root.Children.Select(f => f.Path));
             Assert.AreEqual("Game.Runtime/Combat", map.GetFolderOf(graph.Nodes.First(n => n.Id == "health")).Path);
 
-            var collapsed = map.GetVisibleItems(new HashSet<string>());
+            List<ProjectMap.Item> collapsed = map.GetVisibleItems(new HashSet<string>());
             CollectionAssert.AreEquivalent(new[] { "dir:Game.Legacy", "dir:Game.Runtime" }, collapsed.Select(i => i.Id));
             Assert.AreEqual(0, map.AggregateLinks(collapsed).Count, "links to assets outside the map are ignored");
         }
@@ -213,8 +216,8 @@ namespace Constellation.Tests.Tests.Editor
         private static ForceLayout BuildStar(int leaves)
         {
             // One hub linked to every leaf, plus a few links between leaves: the crowded case.
-            var ids = new List<string> { "hub" };
-            var links = new List<(string, string)>();
+            List<string> ids = new List<string> { "hub" };
+            List<(string, string)> links = new List<(string, string)>();
             for (int i = 0; i < leaves; i++)
             {
                 ids.Add("n" + i);
@@ -252,7 +255,7 @@ namespace Constellation.Tests.Tests.Editor
             }
             Assert.IsTrue(layout.IsStill, "the simulation stops by itself");
 
-            var before = layout.Snapshot();
+            Dictionary<string, SavedPosition> before = layout.Snapshot();
             for (int i = 0; i < 100; i++)
                 Assert.AreEqual(0f, layout.Step(), "no trembling once still");
             foreach (ForceLayout.Body body in layout.Bodies)
@@ -265,7 +268,7 @@ namespace Constellation.Tests.Tests.Editor
             ForceLayout layout = BuildStar(150);
             while (!layout.IsStill)
                 layout.Step();
-            var before = layout.Snapshot();
+            Dictionary<string, SavedPosition> before = layout.Snapshot();
 
             // Drag one leaf by a few pixels over a few frames, as the view does, then release.
             ForceLayout.Body dragged = layout.Get("n10");
@@ -302,8 +305,8 @@ namespace Constellation.Tests.Tests.Editor
         public void Layout_RestoredLayoutStartsCool()
         {
             ForceLayout layout = BuildStar(50);
-            var saved = layout.Snapshot();
-            var ids = layout.Bodies.Select(b => b.Id).ToList();
+            Dictionary<string, SavedPosition> saved = layout.Snapshot();
+            List<string> ids = layout.Bodies.Select(b => b.Id).ToList();
             ForceLayout restored = new(ids, ids.Skip(1).Select(id => ("hub", id)),
                 initialPosition: id => (saved[id].X, saved[id].Y), pinnedId: "hub");
             restored.SetAlpha(0.1f);

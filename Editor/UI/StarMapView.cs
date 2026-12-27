@@ -328,6 +328,7 @@ namespace Constellation.Editor.UI
             {
                 float extentX = body.IsBox ? body.HalfWidth : _items[body.Id].IsCluster ? _items[body.Id].Radius : 0f;
                 float extentY = body.IsBox ? body.HalfHeight : _items[body.Id].IsCluster ? _items[body.Id].Radius : 0f;
+                extentX += Math.Abs(_items[body.Id].NameRoom);
                 minX = Math.Min(minX, body.X - extentX);
                 minY = Math.Min(minY, body.Y - extentY);
                 maxX = Math.Max(maxX, body.X + extentX);
@@ -362,7 +363,10 @@ namespace Constellation.Editor.UI
         private bool IsBoxed(MapItem item) => _model != null && _model.NodeStyle == NodeStyle.Boxes && !item.IsCluster;
 
         /// <summary>Below this zoom, boxes shrink with the map and their names are no longer written.</summary>
-        private const float MinBoxTextZoom = 0.5f;
+        private float MinBoxTextZoom => IsStatic ? StaticLayout.MinNameZoom : 0.5f;
+
+        /// <summary>No physics: items were placed with room for their names.</summary>
+        private bool IsStatic => _simulation != null && _simulation.Frozen;
 
         /// <summary>
         /// Screen scale of the boxes. Their names are written at the size of node labels, whatever the zoom, and the
@@ -479,7 +483,7 @@ namespace Constellation.Editor.UI
             foreach (MapZone zone in _model.Zones)
             {
                 if ((best == null || zone.Depth > best.Depth)
-                    && _zoneOutlines.TryGetValue(zone.Id, out var outline)
+                    && _zoneOutlines.TryGetValue(zone.Id, out List<(float x, float y)> outline)
                     && ZoneOutline.Contains(outline, screen.x, screen.y))
                 {
                     best = zone;
@@ -543,10 +547,13 @@ namespace Constellation.Editor.UI
                 Vector2 world = ToWorld(position);
                 body.X = world.x;
                 body.Y = world.y;
-                // Neighbors follow gently while dragging; everything cools down after the release.
-                _simulation.AlphaTarget = DragAlpha;
-                _simulation.Reheat(DragAlpha);
-                WakeUp();
+                if (!_simulation.Frozen)
+                {
+                    // Neighbors follow gently while dragging; everything cools down after the release.
+                    _simulation.AlphaTarget = DragAlpha;
+                    _simulation.Reheat(DragAlpha);
+                    WakeUp();
+                }
                 Redraw();
             }
             else if (_panning)
@@ -672,7 +679,7 @@ namespace Constellation.Editor.UI
 
         private bool IsHighlighted(string id) =>
             _hoveredLink != null ? id == _hoveredLink.From || id == _hoveredLink.To :
-            _hoveredId == null || id == _hoveredId || (_neighbors.TryGetValue(_hoveredId, out var set) && set.Contains(id))
+            _hoveredId == null || id == _hoveredId || (_neighbors.TryGetValue(_hoveredId, out HashSet<string> set) && set.Contains(id))
             || _pathNodes.Contains(id);
 
         private bool MatchesSearch(MapItem item) => _search.Length > 0 && _model.Matches(item, _search);
@@ -735,7 +742,7 @@ namespace Constellation.Editor.UI
             if (_simulation == null || _model == null || _model.Zones.Count == 0)
                 return;
 
-            var circles = new List<(float x, float y, float radius)>();
+            List<(float x, float y, float radius)> circles = new List<(float x, float y, float radius)>();
             foreach (MapZone zone in _model.Zones)
             {
                 float padding = Math.Max((ForceLayout.ZonePadding + zone.NestedLevels * ForceLayout.ZonePaddingPerLevel) * _zoom,
@@ -757,6 +764,8 @@ namespace Constellation.Editor.UI
                     }
                     Vector2 center = ToScreen(body);
                     circles.Add((center.x, center.y, GetScreenRadius(item) + padding));
+                    if (item.NameRoom != 0f) // the name is inside the outline too
+                        circles.Add((center.x + (item.NameRoom + Math.Sign(item.NameRoom) * item.Radius) * _zoom, center.y, padding));
                 }
                 if (circles.Count > 0)
                     _zoneOutlines[zone.Id] = ZoneOutline.Around(circles, circles.Count > 200 ? 8 : 12);
@@ -771,10 +780,10 @@ namespace Constellation.Editor.UI
         private void PlaceZoneLabels()
         {
             _zoneLabelRects.Clear();
-            var placed = new List<(float x, float y, float width, float height)>();
+            List<(float x, float y, float width, float height)> placed = new List<(float x, float y, float width, float height)>();
             foreach (MapZone zone in _model.Zones)
             {
-                if (!_zoneOutlines.TryGetValue(zone.Id, out var outline) || outline.Count < 3)
+                if (!_zoneOutlines.TryGetValue(zone.Id, out List<(float x, float y)> outline) || outline.Count < 3)
                     continue;
                 (float width, float height) = MapModelBuilder.GetZoneLabelSize(zone.Label, zone.AssemblyBadge);
                 (float x, float y) = ZoneOutline.PlaceTab(outline, width, height, placed);
@@ -799,7 +808,7 @@ namespace Constellation.Editor.UI
 
         private void DrawZone(Painter2D painter, MapZone zone)
         {
-            if (!_zoneOutlines.TryGetValue(zone.Id, out var outline) || outline.Count < 3)
+            if (!_zoneOutlines.TryGetValue(zone.Id, out List<(float x, float y)> outline) || outline.Count < 3)
                 return;
 
             bool hovered = zone.Id == _hoveredZoneId;
@@ -866,7 +875,7 @@ namespace Constellation.Editor.UI
             float arrowAlpha = !IsFocused ? 0.85f : touchesHover ? 1f : 0.08f;
 
             // One strand per kind of link, side by side, each in the color of its kind.
-            var strands = new List<Color>();
+            List<Color> strands = new List<Color>();
             if (link.Declared)
             {
                 strands.Add(ConstellationPalette.Assembly);
@@ -1166,6 +1175,12 @@ namespace Constellation.Editor.UI
         {
             painter.strokeColor = color;
             painter.lineWidth = lineWidth;
+            Side(new Vector2(rect.xMin, rect.yMin), new Vector2(rect.xMax, rect.yMin));
+            Side(new Vector2(rect.xMax, rect.yMin), new Vector2(rect.xMax, rect.yMax));
+            Side(new Vector2(rect.xMax, rect.yMax), new Vector2(rect.xMin, rect.yMax));
+            Side(new Vector2(rect.xMin, rect.yMax), new Vector2(rect.xMin, rect.yMin));
+            return;
+
             void Side(Vector2 from, Vector2 to)
             {
                 float length = Vector2.Distance(from, to);
@@ -1178,10 +1193,6 @@ namespace Constellation.Editor.UI
                     painter.Stroke();
                 }
             }
-            Side(new Vector2(rect.xMin, rect.yMin), new Vector2(rect.xMax, rect.yMin));
-            Side(new Vector2(rect.xMax, rect.yMin), new Vector2(rect.xMax, rect.yMax));
-            Side(new Vector2(rect.xMax, rect.yMax), new Vector2(rect.xMin, rect.yMax));
-            Side(new Vector2(rect.xMin, rect.yMax), new Vector2(rect.xMin, rect.yMin));
         }
 
         private bool IsMarkedNotInBuild(MapItem item) => _model.ShowBuildStatus && item.Build.Known && !item.Build.Included;
@@ -1277,7 +1288,7 @@ namespace Constellation.Editor.UI
                 zoneLabel.style.opacity = zone.Id == _hoveredZoneId ? 1f : IsZoneHighlighted(zone) ? 0.85f : 0.3f;
             }
 
-            bool showAllStars = _zoom >= 1.25f || _items.Count <= 25;
+            bool showAllStars = _zoom >= (IsStatic ? StaticLayout.MinNameZoom : 1.25f) || _items.Count <= 25;
             foreach (ForceLayout.Body body in _simulation.Bodies)
             {
                 MapItem item = _items[body.Id];
@@ -1318,6 +1329,10 @@ namespace Constellation.Editor.UI
                 bool visible = item.IsCluster
                     ? GetScreenRadius(item) >= 10f || _hoveredId == item.Id
                     : showAllStars || item.IsCenter || MatchesSearch(item) || (IsFocused && highlighted);
+                // Zoomed out, a name wider than its cluster would run over its neighbors.
+                if (IsStatic && item.IsCluster && !IsFocused && _zoom < StaticLayout.MinNameZoom
+                    && item.Label.Length * 6.4f > GetScreenRadius(item) * 2.5f)
+                    visible = false;
                 if (item.IsCluster && _hoveredLink != null && highlighted)
                     visible = true;
                 if (IsFocused && !highlighted)
@@ -1338,8 +1353,11 @@ namespace Constellation.Editor.UI
                 }
                 else
                 {
-                    label.style.left = position.x + radius + 4f;
+                    bool onLeft = item.NameRoom < 0f;
+                    label.style.left = position.x + (onLeft ? -radius - 4f : radius + 4f);
                     label.style.top = position.y - 8f;
+                    if (onLeft)
+                        label.style.translate = new Translate(Length.Percent(-100f), 0f);
                 }
             }
         }
@@ -1545,13 +1563,13 @@ namespace Constellation.Editor.UI
         /// <summary>Kinds of code types on the map, in a fixed order, with the color of the first one met.</summary>
         private List<(CodeTypeKind kind, Color color)> GetCodeKindsShown()
         {
-            var colors = new Dictionary<CodeTypeKind, Color>();
+            Dictionary<CodeTypeKind, Color> colors = new Dictionary<CodeTypeKind, Color>();
             foreach (MapItem item in _model.Items)
             {
                 if (item.Node?.IsCodeType == true && !colors.ContainsKey(item.Node.CodeType))
                     colors[item.Node.CodeType] = item.Color;
             }
-            var shown = new List<(CodeTypeKind, Color)>();
+            List<(CodeTypeKind, Color)> shown = new List<(CodeTypeKind, Color)>();
             foreach (CodeTypeKind kind in CodeTypeGlyph.Kinds)
             {
                 if (colors.TryGetValue(kind, out Color color))

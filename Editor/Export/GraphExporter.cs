@@ -13,7 +13,7 @@ namespace Constellation.Editor.Export
         public GraphSlice(IEnumerable<Node> nodes, IEnumerable<Edge> edges, string description, Node center = null)
         {
             Nodes = nodes.ToList();
-            var ids = new HashSet<string>(Nodes.Select(n => n.Id), StringComparer.Ordinal);
+            HashSet<string> ids = new HashSet<string>(Nodes.Select(n => n.Id), StringComparer.Ordinal);
             Edges = edges.Where(e => ids.Contains(e.SourceId) && ids.Contains(e.TargetId)).ToList();
             Description = description;
             Center = center;
@@ -116,7 +116,7 @@ namespace Constellation.Editor.Export
             dot.Append("  node [style=\"filled\", fontname=\"Helvetica\", fontsize=10, fontcolor=\"#101320\", color=\"#00000000\"];\n");
             dot.Append("  edge [fontname=\"Helvetica\", fontsize=8, fontcolor=\"#9AA3C0\", arrowsize=0.6];\n");
 
-            foreach ((string folder, var members) in GroupNodes(slice, options.GroupByFolder))
+            foreach ((string folder, List<Node> members) in GroupNodes(slice, options.GroupByFolder))
             {
                 string indent = "  ";
                 if (folder != null)
@@ -168,7 +168,7 @@ namespace Constellation.Editor.Export
             mermaid.Append("%% ").Append(Generator).Append(" — ").Append(slice.Description.Replace('\n', ' ')).Append('\n');
             mermaid.Append("flowchart LR\n");
 
-            foreach ((string folder, var members) in GroupNodes(slice, options.GroupByFolder))
+            foreach ((string folder, List<Node> members) in GroupNodes(slice, options.GroupByFolder))
             {
                 string indent = "  ";
                 if (folder != null)
@@ -197,7 +197,7 @@ namespace Constellation.Editor.Export
                     .Append(ids[edge.TargetId]).Append('\n');
             }
 
-            foreach (var group in slice.Nodes.GroupBy(n => n.Kind).OrderBy(g => g.Key))
+            foreach (IGrouping<NodeKind, Node> group in slice.Nodes.GroupBy(n => n.Kind).OrderBy(g => g.Key))
             {
                 string style = group.Key.ToString().ToLowerInvariant();
                 mermaid.Append("  classDef ").Append(style).Append(" fill:").Append(options.NodeColor(group.Key))
@@ -235,7 +235,7 @@ namespace Constellation.Editor.Export
 
         public static string GetShortLabel(EdgeKind kinds)
         {
-            var parts = new List<string>();
+            List<string> parts = new List<string>();
             if ((kinds & EdgeKind.PrefabVariant) != 0) parts.Add("variant");
             if ((kinds & EdgeKind.PrefabInstance) != 0) parts.Add("instance");
             if ((kinds & EdgeKind.UsesScript) != 0) parts.Add("script");

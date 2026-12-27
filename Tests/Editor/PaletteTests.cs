@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Constellation.Editor.Core;
 using Constellation.Editor.UI;
@@ -15,7 +16,7 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void EveryLinkKind_HasItsOwnColor()
         {
-            var colors = AllKinds.Select(k => (Color32)ConstellationPalette.GetKindColor(k)).ToList();
+            List<Color32> colors = AllKinds.Select(k => (Color32)ConstellationPalette.GetKindColor(k)).ToList();
             Assert.AreEqual(colors.Count, colors.Distinct().Count(), "two link kinds share a color");
             CollectionAssert.AreEquivalent(AllKinds, ConstellationPalette.KindsByPriority, "every kind has a priority");
         }
@@ -23,7 +24,7 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void Split_IsOrderedMostSpecificFirst()
         {
-            var kinds = ConstellationPalette.Split(EdgeKind.References | EdgeKind.PrefabInstance | EdgeKind.UsesScript).ToList();
+            List<EdgeKind> kinds = ConstellationPalette.Split(EdgeKind.References | EdgeKind.PrefabInstance | EdgeKind.UsesScript).ToList();
             CollectionAssert.AreEqual(new[] { EdgeKind.PrefabInstance, EdgeKind.UsesScript, EdgeKind.References }, kinds);
             Assert.AreEqual(ConstellationPalette.GetKindColor(EdgeKind.PrefabInstance),
                 ConstellationPalette.GetEdgeColor(EdgeKind.References | EdgeKind.PrefabInstance));

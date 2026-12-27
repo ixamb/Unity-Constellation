@@ -118,7 +118,7 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void Csv_QuotesWhenNeeded()
         {
-            var unused = new[]
+            UnusedAsset[] unused = new[]
             {
                 new UnusedAsset(new Node("a", "Assets/Old, unused.mat", NodeKind.Material, null, true), true),
                 new UnusedAsset(new Node("b", "Assets/Prop.prefab", NodeKind.Prefab, null, true), false),

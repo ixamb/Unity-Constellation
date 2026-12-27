@@ -57,14 +57,14 @@ namespace Constellation.Editor.Core
                     strings.Write(guid);
 
                 WriteCount(writer, snapshot.Stamps.Count);
-                foreach (var pair in snapshot.Stamps)
+                foreach (KeyValuePair<string, long> pair in snapshot.Stamps)
                 {
                     strings.Write(pair.Key);
                     writer.Write(pair.Value);
                 }
 
                 DependencyGraph graph = snapshot.Graph;
-                var indexOf = new Dictionary<string, int>(StringComparer.Ordinal);
+                Dictionary<string, int> indexOf = new Dictionary<string, int>(StringComparer.Ordinal);
                 WriteCount(writer, graph.NodeCount);
                 foreach (Node node in graph.Nodes)
                 {
@@ -279,9 +279,9 @@ namespace Constellation.Editor.Core
         public static (List<string> changed, List<string> deleted) Compare(
             IReadOnlyDictionary<string, long> before, IReadOnlyDictionary<string, long> now)
         {
-            var changed = new List<string>();
-            var deleted = new List<string>();
-            foreach (var pair in now)
+            List<string> changed = new List<string>();
+            List<string> deleted = new List<string>();
+            foreach (KeyValuePair<string, long> pair in now)
             {
                 if (!before.TryGetValue(pair.Key, out long stamp) || stamp != pair.Value)
                     changed.Add(pair.Key);

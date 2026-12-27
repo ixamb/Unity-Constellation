@@ -67,8 +67,8 @@ namespace Constellation.Editor.Collectors.Code
         public static List<SoftReferenceCall> Scan(string code)
         {
             string stripped = StripComments(code);
-            var lineStarts = GetLineStarts(stripped);
-            var calls = new List<SoftReferenceCall>();
+            List<int> lineStarts = GetLineStarts(stripped);
+            List<SoftReferenceCall> calls = new List<SoftReferenceCall>();
             foreach ((Regex pattern, SoftReferenceKind kind) in Patterns)
             {
                 foreach (Match match in pattern.Matches(stripped))
@@ -151,7 +151,7 @@ namespace Constellation.Editor.Collectors.Code
 
         private static List<int> GetLineStarts(string text)
         {
-            var starts = new List<int> { 0 };
+            List<int> starts = new List<int> { 0 };
             for (int i = 0; i < text.Length; i++)
             {
                 if (text[i] == '\n')

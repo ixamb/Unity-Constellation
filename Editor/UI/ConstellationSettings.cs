@@ -56,6 +56,13 @@ namespace Constellation.Editor.UI
             }
         }
 
+        /// <summary>Items attract and repel each other; without it they are placed once, on columns, and stay there.</summary>
+        public static bool Physics
+        {
+            get => GetBool("Physics", false);
+            set => SetBool("Physics", value, false);
+        }
+
         // ---------- Links list ----------
 
         /// <summary>True once the option was set (older versions kept it in the window preferences).</summary>

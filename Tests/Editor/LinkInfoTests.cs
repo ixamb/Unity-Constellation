@@ -24,7 +24,7 @@ namespace Constellation.Tests.Tests.Editor
         public void StarLink_ListsItsKindsAndDetails()
         {
             ProjectMap map = new ProjectMap(CreateGraph(), n => n.InScope);
-            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Game", "dir:Assets/Scripts" };
+            HashSet<string> expanded = new HashSet<string> { "dir:Assets", "dir:Assets/Game", "dir:Assets/Scripts" };
             (MapModel model, _) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false);
 
             MapLink link = model.Links.Single(l => l.From == "player");

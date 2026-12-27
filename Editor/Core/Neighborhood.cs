@@ -59,7 +59,7 @@ namespace Constellation.Editor.Core
             Neighborhood result = new(center);
             result.Add(center, 0, null);
 
-            var queue = new Queue<string>();
+            Queue<string> queue = new Queue<string>();
             queue.Enqueue(center.Id);
             while (queue.Count > 0)
             {
@@ -68,7 +68,7 @@ namespace Constellation.Editor.Core
                 if (depth >= maxDepth)
                     continue;
 
-                var side = result.GetSide(id);
+                LinkDirection? side = result.GetSide(id);
                 if (direction != NeighborhoodDirection.Dependents && side != LinkDirection.Dependents)
                     result.Expand(graph, id, depth, LinkDirection.Dependencies, edgeFilter, nodeFilter, maxNodes, queue);
                 if (direction != NeighborhoodDirection.Dependencies && side != LinkDirection.Dependencies)

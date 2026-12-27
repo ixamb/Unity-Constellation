@@ -65,7 +65,7 @@ namespace Constellation.Editor.Collectors.Yaml
         public static List<ExtractedReference> Extract(IReadOnlyList<YamlObject> objects, bool sourceIsPrefab, IAssetNameResolver names)
         {
             YamlReferenceExtractor extractor = new(objects, names);
-            var result = new List<ExtractedReference>();
+            List<ExtractedReference> result = new List<ExtractedReference>();
             foreach (YamlObject obj in objects)
                 extractor.ExtractFrom(obj, sourceIsPrefab, result);
             return result;

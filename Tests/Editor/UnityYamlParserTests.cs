@@ -154,7 +154,7 @@ Material:
         [Test]
         public void Parser_ReadsObjectsHeadersAndFields()
         {
-            var objects = UnityYamlParser.Parse(PlayerPrefab);
+            List<YamlObject> objects = UnityYamlParser.Parse(PlayerPrefab);
 
             Assert.AreEqual(6, objects.Count);
             YamlObject weapon = objects.Single(o => o.FileId == 11400002);
@@ -178,7 +178,7 @@ Material:
         [Test]
         public void Extractor_Prefab_GivesHierarchyComponentAndField()
         {
-            var result = Describe(Extract(PlayerPrefab, true));
+            List<string> result = Describe(Extract(PlayerPrefab, true));
 
             CollectionAssert.AreEquivalent(new[]
             {
@@ -193,7 +193,7 @@ Material:
         [Test]
         public void Extractor_Scene_GivesInstancesOverridesAndNestedPaths()
         {
-            var result = Describe(Extract(Scene, false));
+            List<string> result = Describe(Extract(Scene, false));
 
             CollectionAssert.AreEquivalent(new[]
             {
@@ -208,7 +208,7 @@ Material:
         [Test]
         public void Extractor_RootInstanceInPrefab_IsVariant()
         {
-            var references = Extract(Scene, true);
+            List<ExtractedReference> references = Extract(Scene, true);
             Assert.AreEqual(EdgeKind.PrefabVariant, references.First(r => r.TargetGuid == PlayerGuid).Kind);
             Assert.AreEqual(EdgeKind.PrefabInstance, references.First(r => r.TargetGuid == EnemyGuid && r.Kind != EdgeKind.References).Kind);
         }
@@ -216,7 +216,7 @@ Material:
         [Test]
         public void Extractor_Material_SkipsBuiltinGuidsAndKeepsListPaths()
         {
-            var references = Extract(Material, false);
+            List<ExtractedReference> references = Extract(Material, false);
 
             // The built-in shader GUID is filtered later by the collector, so the parser still reports it.
             ExtractedReference texture = references.Single(r => r.TargetGuid == TextureGuid);

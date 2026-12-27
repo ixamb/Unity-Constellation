@@ -35,8 +35,8 @@ namespace Constellation.Editor.Collectors.Code
         /// <param name="maxDepth">How deep nested serializable classes are followed.</param>
         public static List<FieldTypeReference> GetReferencedTypes(Type owner, int maxDepth = 4)
         {
-            var result = new List<FieldTypeReference>();
-            var visiting = new HashSet<Type> { owner };
+            List<FieldTypeReference> result = new List<FieldTypeReference>();
+            HashSet<Type> visiting = new HashSet<Type> { owner };
             Walk(owner, string.Empty, 0, maxDepth, visiting, result, declaredOnly: true);
             return result;
         }

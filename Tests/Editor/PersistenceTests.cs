@@ -135,9 +135,9 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void Stamps_FindChangedAddedAndDeleted()
         {
-            var before = new Dictionary<string, long> { { "Assets/a", 1 }, { "Assets/b", 2 }, { "Assets/c", 3 } };
-            var now = new Dictionary<string, long> { { "Assets/a", 1 }, { "Assets/b", 5 }, { "Assets/d", 4 } };
-            var (changed, deleted) = StampComparer.Compare(before, now);
+            Dictionary<string, long> before = new Dictionary<string, long> { { "Assets/a", 1 }, { "Assets/b", 2 }, { "Assets/c", 3 } };
+            Dictionary<string, long> now = new Dictionary<string, long> { { "Assets/a", 1 }, { "Assets/b", 5 }, { "Assets/d", 4 } };
+            (List<string> changed, List<string> deleted) = StampComparer.Compare(before, now);
             CollectionAssert.AreEqual(new[] { "Assets/b", "Assets/d" }, changed);
             CollectionAssert.AreEqual(new[] { "Assets/c" }, deleted);
         }
@@ -208,7 +208,7 @@ namespace Constellation.Tests.Tests.Editor
                 stream.Position = 0;
                 copy = LayoutStore.Read(stream);
             }
-            var map = copy.Get("map");
+            IReadOnlyDictionary<string, SavedPosition> map = copy.Get("map");
             Assert.AreEqual(2f, map["a"].Y);
             Assert.IsTrue(map["a"].Pinned);
             Assert.AreEqual(LayoutStore.MaxLayouts, copy.Count);

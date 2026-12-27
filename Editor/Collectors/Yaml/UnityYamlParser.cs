@@ -103,7 +103,7 @@ namespace Constellation.Editor.Collectors.Yaml
 
         public static List<YamlObject> Parse(TextReader reader)
         {
-            var objects = new List<YamlObject>();
+            List<YamlObject> objects = new List<YamlObject>();
             ParseState state = new();
             string line;
             while ((line = reader.ReadLine()) != null)

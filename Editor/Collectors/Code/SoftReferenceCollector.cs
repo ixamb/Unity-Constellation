@@ -27,10 +27,10 @@ namespace Constellation.Editor.Collectors.Code
             NodeFactory nodes = new(graph, scope);
             // Every project path is known to the resolver, so that a name matching a package asset is not reported
             // as unresolved; targets outside the scope are then simply not added (see NodeFactory.GetByPath).
-            var allPaths = AssetDatabase.GetAllAssetPaths().Where(AssetDependencyCollector.IsProjectAsset).ToList();
+            List<string> allPaths = AssetDatabase.GetAllAssetPaths().Where(AssetDependencyCollector.IsProjectAsset).ToList();
             SoftReferenceResolver resolver = new(allPaths, ReadAddressables(allPaths));
 
-            var scripts = graph.Nodes
+            List<Node> scripts = graph.Nodes
                 .Where(n => n.InScope && n.Kind == NodeKind.Script && n.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
@@ -54,7 +54,7 @@ namespace Constellation.Editor.Collectors.Code
                 foreach (SoftReferenceCall call in SoftReferenceScanner.Scan(code))
                 {
                     LinkDetail detail = LinkDetail.FromText(EdgeKind.SoftReference, $"{script.Name}:{call.Line} {call}");
-                    var targets = resolver.Resolve(call);
+                    List<string> targets = resolver.Resolve(call);
                     if (targets.Count == 0)
                     {
                         Node unresolved = nodes.GetVirtual($"unresolved:{call.Kind}:{call.Argument}",
@@ -79,7 +79,7 @@ namespace Constellation.Editor.Collectors.Code
         /// <summary>Reads Addressables groups as text, so the Addressables package is not required.</summary>
         private List<(string address, string path)> ReadAddressables(List<string> allPaths)
         {
-            var entries = new List<(string, string)>();
+            List<(string, string)> entries = new List<(string, string)>();
             foreach (string groupPath in allPaths.Where(p =>
                          p.Contains("/AddressableAssetsData/AssetGroups/") && p.EndsWith(".asset", StringComparison.Ordinal)))
             {

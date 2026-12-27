@@ -82,8 +82,11 @@ namespace Constellation.Editor.Core
         /// <summary>Cooling per step: from 1 to <see cref="AlphaMin"/> in about 400 steps.</summary>
         public float AlphaDecay = 1f - (float)Math.Pow(AlphaMin, 1.0 / 400);
 
+        /// <summary>No simulation at all: bodies stay where they are put (see <see cref="StaticLayout"/>).</summary>
+        public bool Frozen { get; set; }
+
         /// <summary>True when the simulation has cooled down: nothing moves anymore.</summary>
-        public bool IsStill => Alpha < AlphaMin && AlphaTarget < AlphaMin;
+        public bool IsStill => Frozen || Alpha < AlphaMin && AlphaTarget < AlphaMin;
 
         /// <summary>Raises the temperature to at least <paramref name="alpha"/> (e.g. after a change).</summary>
         public void Reheat(float alpha) => Alpha = Math.Max(Alpha, Math.Min(alpha, 1f));
@@ -198,7 +201,7 @@ namespace Constellation.Editor.Core
             Func<string, float> size = null, Func<string, (float x, float y)?> initialPosition = null, string pinnedId = null,
             Func<string, (float halfWidth, float halfHeight)?> box = null)
         {
-            var indexOf = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<string, int> indexOf = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < ids.Count; i++)
             {
                 Body body = new(ids[i]) { Size = size?.Invoke(ids[i]) ?? 0f };
@@ -210,7 +213,7 @@ namespace Constellation.Editor.Core
                     // Radius of the disc of the same area: the room the box takes, for the sizes of groups.
                     body.Size = (float)Math.Sqrt(4.0 * body.HalfWidth * body.HalfHeight / Math.PI);
                 }
-                var start = initialPosition?.Invoke(ids[i]);
+                (float x, float y)? start = initialPosition?.Invoke(ids[i]);
                 if (start.HasValue)
                 {
                     body.X = start.Value.x;
@@ -268,7 +271,7 @@ namespace Constellation.Editor.Core
             int count = _bodies.Count;
             _gravityScale = count > CrowdThreshold ? (float)Math.Sqrt((double)CrowdThreshold / count) : 1f;
 
-            var degree = new int[count];
+            int[] degree = new int[count];
             foreach ((int from, int to) in _springs)
             {
                 degree[from]++;
@@ -303,12 +306,12 @@ namespace Constellation.Editor.Core
             if (groups == null)
                 return;
 
-            var indexOfBody = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<string, int> indexOfBody = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < _bodies.Count; i++)
                 indexOfBody[_bodies[i].Id] = i;
 
             List<LayoutGroup> declared = groups.Where(g => g != null).ToList();
-            var indexOfGroup = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<string, int> indexOfGroup = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (LayoutGroup group in declared)
             {
                 int[] members = group.Members
@@ -342,7 +345,7 @@ namespace Constellation.Editor.Core
                 });
             }
 
-            var depth = new int[_groups.Count];
+            int[] depth = new int[_groups.Count];
             for (int g = 0; g < declared.Count; g++)
             {
                 LayoutGroup group = declared[g];
@@ -397,7 +400,7 @@ namespace Constellation.Editor.Core
         {
             foreach (GroupState group in _groups)
                 group.LabelPlaced = false; // placed again at the top of the group
-            var units = new List<(int group, int body)>();
+            List<(int group, int body)> units = new List<(int group, int body)>();
             for (int g = 0; g < _groups.Count; g++)
             {
                 if (_groups[g].Parent < 0)
@@ -457,7 +460,7 @@ namespace Constellation.Editor.Core
                     continue;
                 }
 
-                var inside = new List<(int group, int body)>();
+                List<(int group, int body)> inside = new List<(int group, int body)>();
                 foreach (int child in _groups[group].Children)
                     inside.Add((child, -1));
                 foreach (int member in _groups[group].Members)
@@ -1012,7 +1015,7 @@ namespace Constellation.Editor.Core
             Array.Clear(_shiftY, 0, count);
             _boundsStamp++;
 
-            var units = new List<int>(); // >= 0: a group; < 0: ~body
+            List<int> units = new List<int>(); // >= 0: a group; < 0: ~body
             ResolveLevel(-1, units, weight);
             for (int g = 0; g < _groups.Count; g++)
             {
@@ -1188,7 +1191,7 @@ namespace Constellation.Editor.Core
         /// <summary>Current positions and pins, to save or to carry over to the next layout.</summary>
         public Dictionary<string, SavedPosition> Snapshot()
         {
-            var positions = new Dictionary<string, SavedPosition>(StringComparer.Ordinal);
+            Dictionary<string, SavedPosition> positions = new Dictionary<string, SavedPosition>(StringComparer.Ordinal);
             foreach (Body body in _bodies)
                 positions[body.Id] = new SavedPosition(body.X, body.Y, body.Pinned);
             return positions;
@@ -1330,17 +1333,17 @@ namespace Constellation.Editor.Core
             Body center = Get(neighborhood.Center.Id);
             center.X = center.Y = 0f;
 
-            var groups = neighborhood.Nodes
+            IOrderedEnumerable<IGrouping<(LinkDirection? side, int depth), Node>> groups = neighborhood.Nodes
                 .Where(n => n.Id != neighborhood.Center.Id)
                 .GroupBy(n => (side: neighborhood.GetSide(n.Id), depth: neighborhood.GetDepth(n.Id)))
                 .OrderBy(g => g.Key.depth);
 
             // Each ring is at least one spring further than the previous one on its side, and large enough
             // for its members to be MinSpacing apart along the arc.
-            var lastRadius = new Dictionary<LinkDirection?, float>();
-            foreach (var group in groups)
+            Dictionary<LinkDirection?, float> lastRadius = new Dictionary<LinkDirection?, float>();
+            foreach (IGrouping<(LinkDirection? side, int depth), Node> group in groups)
             {
-                var members = group.OrderBy(n => n.Kind).ThenBy(n => n.Path, StringComparer.Ordinal).ToList();
+                List<Node> members = group.OrderBy(n => n.Kind).ThenBy(n => n.Path, StringComparer.Ordinal).ToList();
                 double baseAngle = group.Key.side == LinkDirection.Dependents ? Math.PI : 0.0;
                 double spread = Math.Min(Math.PI * 0.85, 0.35 * members.Count);
                 float previous = lastRadius.TryGetValue(group.Key.side, out float r) ? r : 0f;

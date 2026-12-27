@@ -188,7 +188,7 @@ namespace Constellation.Editor.Core
         /// </summary>
         public List<Item> GetVisibleItems(ICollection<string> expanded)
         {
-            var items = new List<Item>();
+            List<Item> items = new List<Item>();
             Visit(Root, expanded, items);
             return items;
         }
@@ -221,7 +221,7 @@ namespace Constellation.Editor.Core
                 return;
             }
 
-            foreach (var group in folder.Assets.GroupBy(n => n.Kind).OrderBy(g => g.Key))
+            foreach (IGrouping<NodeKind, Node> group in folder.Assets.GroupBy(n => n.Kind).OrderBy(g => g.Key))
             {
                 string id = GetKindGroupId(folder, group.Key);
                 if (expanded.Contains(id))
@@ -249,7 +249,7 @@ namespace Constellation.Editor.Core
         /// </summary>
         public List<Folder> GetOpenFolders(ICollection<string> expanded)
         {
-            var folders = new List<Folder>();
+            List<Folder> folders = new List<Folder>();
             CollectOpen(Root, expanded, folders);
             return folders;
         }
@@ -298,18 +298,10 @@ namespace Constellation.Editor.Core
         /// <summary>Links between visible items; links inside one item are dropped, parallel ones are merged.</summary>
         public List<Link> AggregateLinks(IEnumerable<Item> visibleItems, Func<Edge, bool> edgeFilter = null)
         {
-            var visibleIds = new HashSet<string>(visibleItems.Select(i => i.Id), StringComparer.Ordinal);
-            var itemOfNode = new Dictionary<string, string>(StringComparer.Ordinal);
-            string ItemOf(string nodeId)
-            {
-                if (itemOfNode.TryGetValue(nodeId, out string cached))
-                    return cached;
-                string result = Graph.TryGetNode(nodeId, out Node node) ? GetItemIdOf(node, visibleIds) : null;
-                itemOfNode[nodeId] = result;
-                return result;
-            }
+            HashSet<string> visibleIds = new HashSet<string>(visibleItems.Select(i => i.Id), StringComparer.Ordinal);
+            Dictionary<string, string> itemOfNode = new Dictionary<string, string>(StringComparer.Ordinal);
 
-            var links = new Dictionary<(string, string), Link>();
+            Dictionary<(string, string), Link> links = new Dictionary<(string, string), Link>();
             foreach (Edge edge in Graph.Edges)
             {
                 if (edgeFilter != null && !edgeFilter(edge))
@@ -327,6 +319,15 @@ namespace Constellation.Editor.Core
                     link.Samples.Add(edge);
             }
             return links.Values.ToList();
+
+            string ItemOf(string nodeId)
+            {
+                if (itemOfNode.TryGetValue(nodeId, out string cached))
+                    return cached;
+                string result = Graph.TryGetNode(nodeId, out Node node) ? GetItemIdOf(node, visibleIds) : null;
+                itemOfNode[nodeId] = result;
+                return result;
+            }
         }
 
         private Folder GetOrCreateFolder(string path)

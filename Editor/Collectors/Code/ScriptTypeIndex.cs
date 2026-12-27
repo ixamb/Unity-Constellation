@@ -29,7 +29,7 @@ namespace Constellation.Editor.Collectors.Code
 
             EnsureTypesByName();
             string name = NodePaths.GetFileNameWithoutExtension(script.Path);
-            return _typesByName.TryGetValue(name, out var candidates) && candidates.Count == 1 ? candidates[0] : null;
+            return _typesByName.TryGetValue(name, out List<Type> candidates) && candidates.Count == 1 ? candidates[0] : null;
         }
 
         /// <summary>GUID of the script that declares <paramref name="type"/>, or null (framework or unmapped type).</summary>
@@ -45,7 +45,7 @@ namespace Constellation.Editor.Collectors.Code
                 return cached;
 
             string shortName = ShortName(type);
-            var candidates = AssetDatabase.FindAssets(shortName + " t:MonoScript")
+            List<string> candidates = AssetDatabase.FindAssets(shortName + " t:MonoScript")
                 .Where(guid => Path.GetFileNameWithoutExtension(AssetDatabase.GUIDToAssetPath(guid)) == shortName)
                 .ToList();
 
@@ -72,8 +72,8 @@ namespace Constellation.Editor.Collectors.Code
                 _typesByFullName = new Dictionary<string, Type>(StringComparer.Ordinal);
                 foreach (Type type in GetProjectTypes())
                 {
-                    if (type.FullName != null && !_typesByFullName.ContainsKey(type.FullName))
-                        _typesByFullName[type.FullName] = type;
+                    if (type.FullName != null)
+                        _typesByFullName.TryAdd(type.FullName, type);
                 }
             }
             return _typesByFullName.TryGetValue(fullName, out Type found) ? found : null;
@@ -140,7 +140,7 @@ namespace Constellation.Editor.Collectors.Code
                     if (type.IsNested)
                         continue;
                     string shortName = ShortName(type);
-                    if (!_typesByName.TryGetValue(shortName, out var list))
+                    if (!_typesByName.TryGetValue(shortName, out List<Type> list))
                         _typesByName[shortName] = list = new List<Type>();
                     list.Add(type);
                 }

@@ -53,8 +53,8 @@ namespace Constellation.Editor.Collectors.Code
         /// <param name="isProjectClass">Classes worth a link (those of the project's scripts).</param>
         public static List<CodeUsage> Scan(Type type, Func<Type, bool> isProjectClass)
         {
-            var usages = new List<CodeUsage>();
-            var seen = new HashSet<(Type, EdgeKind, string)>();
+            List<CodeUsage> usages = new List<CodeUsage>();
+            HashSet<(Type, EdgeKind, string)> seen = new HashSet<(Type, EdgeKind, string)>();
             foreach (Type declaring in SelfAndNested(type))
             {
                 foreach (MethodBase method in declaring.GetMethods(AllDeclared).Cast<MethodBase>().Concat(declaring.GetConstructors(AllDeclared)))
@@ -82,8 +82,8 @@ namespace Constellation.Editor.Collectors.Code
         /// </param>
         public static List<CodeUsage> ScanOwnCode(Type type, Func<Type, Type> projectTypeOf)
         {
-            var usages = new List<CodeUsage>();
-            var seen = new HashSet<(Type, EdgeKind, string)>();
+            List<CodeUsage> usages = new List<CodeUsage>();
+            HashSet<(Type, EdgeKind, string)> seen = new HashSet<(Type, EdgeKind, string)>();
             foreach (Type declaring in SelfAndGenerated(type))
             {
                 foreach (MethodBase method in declaring.GetMethods(AllDeclared).Cast<MethodBase>().Concat(declaring.GetConstructors(AllDeclared)))
@@ -204,7 +204,7 @@ namespace Constellation.Editor.Collectors.Code
                 {
                     int token = BitConverter.ToInt32(il, position);
                     MemberInfo member = Resolve(module, token, typeArguments, methodArguments);
-                    foreach (var usage in Classify(opCode, member, ref lastToken))
+                    foreach ((Type, EdgeKind, string) usage in Classify(opCode, member, ref lastToken))
                         yield return usage;
                 }
                 position += operandSize;
@@ -213,7 +213,7 @@ namespace Constellation.Editor.Collectors.Code
 
         private static IEnumerable<(Type, EdgeKind, string)> Classify(OpCode opCode, MemberInfo member, ref Type lastToken)
         {
-            var found = new List<(Type, EdgeKind, string)>();
+            List<(Type, EdgeKind, string)> found = new List<(Type, EdgeKind, string)>();
             switch (member)
             {
                 case Type token when opCode == OpCodes.Ldtoken:
@@ -363,7 +363,7 @@ namespace Constellation.Editor.Collectors.Code
         {
             if (_opCodes != null)
                 return;
-            var opCodes = new Dictionary<short, OpCode>();
+            Dictionary<short, OpCode> opCodes = new Dictionary<short, OpCode>();
             foreach (FieldInfo field in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
             {
                 if (field.GetValue(null) is OpCode opCode)

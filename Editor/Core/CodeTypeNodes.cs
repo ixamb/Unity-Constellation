@@ -25,7 +25,7 @@ namespace Constellation.Editor.Core
         /// </summary>
         public static List<Node> Declare(DependencyGraph graph, Node file, IEnumerable<DeclaredCodeType> types)
         {
-            var nodes = new List<Node>();
+            List<Node> nodes = new List<Node>();
             string fileName = NodePaths.GetFileNameWithoutExtension(file.Path);
             foreach (DeclaredCodeType type in types)
             {
@@ -70,7 +70,7 @@ namespace Constellation.Editor.Core
         /// <summary>Counts, on files and on types, how many types each script file declares.</summary>
         public static void UpdateCounts(DependencyGraph graph)
         {
-            var countOfPath = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<string, int> countOfPath = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (Node node in graph.Nodes)
             {
                 if (node.IsCodeType)

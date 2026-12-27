@@ -13,7 +13,7 @@ namespace Constellation.Editor.UI
     {
         public static void Open()
         {
-            var window = GetWindow<ConstellationSettingsWindow>(utility: true, title: "Constellation Settings");
+            ConstellationSettingsWindow window = GetWindow<ConstellationSettingsWindow>(utility: true, title: "Constellation Settings");
             window.minSize = new Vector2(340f, 200f);
             window.Show();
         }
@@ -47,6 +47,17 @@ namespace Constellation.Editor.UI
             };
             highlight.RegisterValueChangedCallback(evt => ConstellationSettings.HighlightTrigger = (HighlightTrigger)evt.newValue);
             map.Add(highlight);
+
+            Toggle physics = new("Physics")
+            {
+                value = ConstellationSettings.Physics,
+                tooltip = "On: items attract and repel each other until the map settles.\n"
+                          + "Off: items are placed at once, in columns, with room for their names; nothing moves by itself. "
+                          + "Best for large projects, where the simulation slows the editor down.\n"
+                          + "Each mode keeps its own layouts.",
+            };
+            physics.RegisterValueChangedCallback(evt => ConstellationSettings.Physics = evt.newValue);
+            map.Add(physics);
 
             // ---------- Links list ----------
             VisualElement links = AddSection(sections, "Links list");
@@ -84,16 +95,6 @@ namespace Constellation.Editor.UI
             summaries.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkSummaries = evt.newValue);
             links.Add(summaries);
 
-            // Kept in sync when a setting changes elsewhere (another window, a script).
-            void OnChanged()
-            {
-                nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
-                highlight.SetValueWithoutNotify(ConstellationSettings.HighlightTrigger);
-                details.SetValueWithoutNotify(ConstellationSettings.ShowLinkDetails);
-                tags.SetValueWithoutNotify(ConstellationSettings.ShowLinkTags);
-                counts.SetValueWithoutNotify(ConstellationSettings.ShowLinkCounts);
-                summaries.SetValueWithoutNotify(ConstellationSettings.ShowLinkSummaries);
-            }
             ConstellationSettings.Changed += OnChanged;
             rootVisualElement.RegisterCallback<DetachFromPanelEvent>(_ => ConstellationSettings.Changed -= OnChanged);
 
@@ -101,6 +102,19 @@ namespace Constellation.Editor.UI
             Label version = new($"Constellation {ConstellationSettings.PluginVersion}");
             version.AddToClassList("cst-settings-version");
             rootVisualElement.Add(version);
+            return;
+
+            // Kept in sync when a setting changes elsewhere (another window, a script).
+            void OnChanged()
+            {
+                nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
+                highlight.SetValueWithoutNotify(ConstellationSettings.HighlightTrigger);
+                physics.SetValueWithoutNotify(ConstellationSettings.Physics);
+                details.SetValueWithoutNotify(ConstellationSettings.ShowLinkDetails);
+                tags.SetValueWithoutNotify(ConstellationSettings.ShowLinkTags);
+                counts.SetValueWithoutNotify(ConstellationSettings.ShowLinkCounts);
+                summaries.SetValueWithoutNotify(ConstellationSettings.ShowLinkSummaries);
+            }
         }
 
         private static VisualElement AddSection(VisualElement parent, string title)

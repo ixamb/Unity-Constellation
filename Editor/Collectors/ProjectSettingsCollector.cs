@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Constellation.Editor.Collectors.Yaml;
@@ -46,7 +47,7 @@ namespace Constellation.Editor.Collectors
                 if (objects == null)
                     continue;
 
-                var references = YamlReferenceExtractor.Extract(objects, false, names);
+                List<ExtractedReference> references = YamlReferenceExtractor.Extract(objects, false, names);
                 if (references.Count == 0 && path != BuildSettingsId)
                     continue;
 
@@ -66,7 +67,7 @@ namespace Constellation.Editor.Collectors
 
         private static void AddBuildScenes(DependencyGraph graph, NodeFactory nodes)
         {
-            var scenes = EditorBuildSettings.scenes;
+            EditorBuildSettingsScene[] scenes = EditorBuildSettings.scenes;
             if (scenes.Length == 0)
                 return;
 

@@ -22,17 +22,17 @@ namespace Game
         /// <summary>Player.prefab uses Player.cs (as Unity records it); Player.cs declares four types.</summary>
         private static DependencyGraph CreateGraph(out Node file)
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             graph.AddOrGetNode("prefab", "Assets/Prefabs/Player.prefab", NodeKind.Prefab, null, true);
             file = graph.AddOrGetNode("file", "Assets/Scripts/Player.cs", NodeKind.Script, "MonoScript", true);
             graph.AddOrGetNode("tools", "Assets/Scripts/Tools.cs", NodeKind.Script, "MonoScript", true);
             graph.AddEdge("prefab", "file", EdgeKind.UsesScript, new LinkDetail(EdgeKind.UsesScript, "Player", "Player", null));
 
-            var declared = CSharpDeclarationReader.Read(PlayerSource);
+            List<DeclaredCodeType> declared = CSharpDeclarationReader.Read(PlayerSource);
             file.ClassName = CodeTypeNodes.ChooseMain(file, declared, "Game.Player").FullName;
             CodeTypeNodes.Declare(graph, file, declared);
             graph.TryGetNode("tools", out Node tools);
-            var toolTypes = CSharpDeclarationReader.Read("static class Tools { }");
+            List<DeclaredCodeType> toolTypes = CSharpDeclarationReader.Read("static class Tools { }");
             tools.ClassName = CodeTypeNodes.ChooseMain(tools, toolTypes, null).FullName;
             CodeTypeNodes.Declare(graph, tools, toolTypes);
             CodeTypeNodes.UpdateCounts(graph);
@@ -43,7 +43,7 @@ namespace Game
         public void Declare_MakesOneNodePerType()
         {
             DependencyGraph graph = CreateGraph(out Node file);
-            var types = CodeTypeNodes.GetTypes(graph, file).OrderBy(n => n.Id).ToList();
+            List<Node> types = CodeTypeNodes.GetTypes(graph, file).OrderBy(n => n.Id).ToList();
             CollectionAssert.AreEqual(
                 new[] { "type:Game.IDamageable", "type:Game.Player", "type:Game.Player+Stats", "type:Game.PlayerState" },
                 types.Select(t => t.Id));
@@ -80,7 +80,7 @@ namespace Game
         [Test]
         public void PartialType_IsOneNodeNamedAfterItsFile()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             Node a = graph.AddOrGetNode("a", "Assets/Game.Network.cs", NodeKind.Script, null, true);
             Node b = graph.AddOrGetNode("b", "Assets/Game.cs", NodeKind.Script, null, true);
             Node c = graph.AddOrGetNode("c", "Assets/Game.Save.cs", NodeKind.Script, null, true);
@@ -97,17 +97,17 @@ namespace Game
         {
             DependencyGraph graph = CreateGraph(out _);
             CodeTypeNodes.Bind(graph);
-            var map = new ProjectMap(graph, n => n.InScope && !n.IsFileWithTypes);
+            ProjectMap map = new ProjectMap(graph, n => n.InScope && !n.IsFileWithTypes);
 
-            var scripts = map.GetFolder("Assets/Scripts");
+            ProjectMap.Folder scripts = map.GetFolder("Assets/Scripts");
             CollectionAssert.AreEqual(new[] { "Tools" }, scripts.Assets.Select(n => n.Name), "a file's only type sits in the folder");
             CollectionAssert.AreEqual(new[] { "Assets/Scripts/Player.cs" }, scripts.Children.Select(f => f.Path));
             Assert.AreEqual("Player.cs", scripts.Children[0].Name);
             Assert.AreEqual(4, scripts.Children[0].TotalCount);
 
             // Collapsed, the file is one cluster: the prefab's link goes to it.
-            var items = map.GetVisibleItems(new HashSet<string> { "dir:Assets", "dir:Assets/Scripts", "dir:Assets/Prefabs" });
-            var links = map.AggregateLinks(items);
+            List<ProjectMap.Item> items = map.GetVisibleItems(new HashSet<string> { "dir:Assets", "dir:Assets/Scripts", "dir:Assets/Prefabs" });
+            List<ProjectMap.Link> links = map.AggregateLinks(items);
             Assert.AreEqual(("prefab", "dir:Assets/Scripts/Player.cs"), (links.Single().From, links.Single().To));
         }
 
@@ -119,7 +119,7 @@ namespace Game
             graph.AddOrGetNode("scene", "Assets/Main.unity", NodeKind.Scene, null, true);
             graph.AddEdge("scene", "prefab", EdgeKind.PrefabInstance);
 
-            var unused = UsageAnalysis.FindUnused(graph, n => n.Id == "scene").Select(u => u.Node.Id).ToList();
+            List<string> unused = UsageAnalysis.FindUnused(graph, n => n.Id == "scene").Select(u => u.Node.Id).ToList();
             CollectionAssert.AreEquivalent(new[] { "type:Tools" }, unused,
                 "Player is used by the prefab, so its file and the other types of the file are; the Tools file is not listed, its type is");
         }
@@ -127,7 +127,7 @@ namespace Game
         [Test]
         public void MoveEdges_MergesIntoExistingLinksAndDropsSelfLinks()
         {
-            var graph = new DependencyGraph();
+            DependencyGraph graph = new DependencyGraph();
             foreach (string id in new[] { "a", "b", "c" })
                 graph.AddOrGetNode(id, "Assets/" + id, NodeKind.Other, null, true);
             graph.AddEdge("a", "b", EdgeKind.References | EdgeKind.FieldType);
@@ -143,7 +143,7 @@ namespace Game
         [Test]
         public void Serializer_KeepsCodeTypes()
         {
-            var snapshot = new IndexSnapshot();
+            IndexSnapshot snapshot = new IndexSnapshot();
             DependencyGraph graph = CreateGraph(out Node file);
             CodeTypeNodes.Bind(graph);
             foreach (Node node in graph.Nodes)
@@ -160,7 +160,7 @@ namespace Game
                 snapshot.Graph.AddEdge(edge.SourceId, edge.TargetId, edge.Kinds);
 
             IndexSnapshot read;
-            using (var stream = new MemoryStream())
+            using (MemoryStream stream = new MemoryStream())
             {
                 IndexSerializer.Write(stream, snapshot);
                 stream.Position = 0;
@@ -217,7 +217,7 @@ namespace Game
             StringAssert.DoesNotContain("Wheel", local.Summary);
             CollectionAssert.Contains(local.Controls, ("Double-click", "recenter on it"));
 
-            var map = new ProjectMap(graph, n => n.InScope && !n.IsFileWithTypes);
+            ProjectMap map = new ProjectMap(graph, n => n.InScope && !n.IsFileWithTypes);
             MapModel project = MapModelBuilder.FromProjectMap(map, new HashSet<string>(), null, null, false).model;
             StringAssert.DoesNotContain("Wheel", project.Summary);
             CollectionAssert.Contains(project.Controls, ("Right-click", "menu"));

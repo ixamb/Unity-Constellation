@@ -62,7 +62,7 @@ namespace Constellation.Editor.Collectors.Code
             switch (call.Kind)
             {
                 case SoftReferenceKind.ResourcesPath:
-                    return _resources.TryGetValue(argument.TrimStart('/'), out var exact) ? exact.ToList() : new List<string>();
+                    return _resources.TryGetValue(argument.TrimStart('/'), out List<string> exact) ? exact.ToList() : new List<string>();
 
                 case SoftReferenceKind.ResourcesFolder:
                 {
@@ -82,7 +82,7 @@ namespace Constellation.Editor.Collectors.Code
                     return _paths.Contains(argument) ? new List<string> { argument } : new List<string>();
 
                 case SoftReferenceKind.AddressableKey:
-                    return _addresses.TryGetValue(argument, out var entries) ? entries.ToList() : new List<string>();
+                    return _addresses.TryGetValue(argument, out List<string> entries) ? entries.ToList() : new List<string>();
 
                 default:
                     return new List<string>();
@@ -110,7 +110,7 @@ namespace Constellation.Editor.Collectors.Code
 
         private static void Add(Dictionary<string, List<string>> map, string key, string value)
         {
-            if (!map.TryGetValue(key, out var list))
+            if (!map.TryGetValue(key, out List<string> list))
                 map[key] = list = new List<string>();
             list.Add(value);
         }
@@ -125,7 +125,7 @@ namespace Constellation.Editor.Collectors.Code
         /// <summary>Entries of one AddressableAssetGroup file as (asset GUID, address).</summary>
         public static List<(string guid, string address)> ParseGroup(string groupYaml)
         {
-            var entries = new List<(string, string)>();
+            List<(string, string)> entries = new List<(string, string)>();
             foreach (Match match in EntryPattern.Matches(groupYaml))
             {
                 string address = match.Groups[2].Value;

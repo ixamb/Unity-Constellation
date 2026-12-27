@@ -32,7 +32,7 @@ namespace Constellation.Editor.Collectors
         {
             _nodesByPath.Clear();
 
-            var paths = new List<string>();
+            List<string> paths = new List<string>();
             foreach (string path in OnlyPaths ?? (IEnumerable<string>)AssetDatabase.GetAllAssetPaths())
             {
                 if (IsInScope(path, scope) && !AssetDatabase.IsValidFolder(path))

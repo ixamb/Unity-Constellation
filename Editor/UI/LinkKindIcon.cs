@@ -43,7 +43,6 @@ namespace Constellation.Editor.UI
             if (size <= 0f)
                 return;
             Vector2 origin = rect.center - new Vector2(size, size) * 0.5f;
-            Vector2 P(float x, float y) => origin + new Vector2(x, y) * size;
 
             Painter2D painter = context.painter2D;
             painter.strokeColor = _color;
@@ -51,39 +50,6 @@ namespace Constellation.Editor.UI
             painter.lineWidth = Mathf.Max(1f, size * 0.12f);
             painter.lineCap = LineCap.Round;
             painter.lineJoin = LineJoin.Round;
-
-            void Line(params Vector2[] points)
-            {
-                painter.BeginPath();
-                painter.MoveTo(points[0]);
-                for (int i = 1; i < points.Length; i++)
-                    painter.LineTo(points[i]);
-                painter.Stroke();
-            }
-
-            void Shape(bool fill, params Vector2[] points)
-            {
-                painter.BeginPath();
-                painter.MoveTo(points[0]);
-                for (int i = 1; i < points.Length; i++)
-                    painter.LineTo(points[i]);
-                painter.ClosePath();
-                if (fill)
-                    painter.Fill();
-                else
-                    painter.Stroke();
-            }
-
-            void Circle(float x, float y, float radius, bool fill)
-            {
-                painter.BeginPath();
-                painter.Arc(P(x, y), radius * size, Angle.Degrees(0f), Angle.Degrees(360f));
-                painter.ClosePath();
-                if (fill)
-                    painter.Fill();
-                else
-                    painter.Stroke();
-            }
 
             switch (Kind)
             {
@@ -162,6 +128,43 @@ namespace Constellation.Editor.UI
                 default: // plain link
                     Line(P(0.1f, 0.5f), P(0.9f, 0.5f));
                     break;
+            }
+
+            return;
+
+            Vector2 P(float x, float y) => origin + new Vector2(x, y) * size;
+
+            void Line(params Vector2[] points)
+            {
+                painter.BeginPath();
+                painter.MoveTo(points[0]);
+                for (int i = 1; i < points.Length; i++)
+                    painter.LineTo(points[i]);
+                painter.Stroke();
+            }
+
+            void Shape(bool fill, params Vector2[] points)
+            {
+                painter.BeginPath();
+                painter.MoveTo(points[0]);
+                for (int i = 1; i < points.Length; i++)
+                    painter.LineTo(points[i]);
+                painter.ClosePath();
+                if (fill)
+                    painter.Fill();
+                else
+                    painter.Stroke();
+            }
+
+            void Circle(float x, float y, float radius, bool fill)
+            {
+                painter.BeginPath();
+                painter.Arc(P(x, y), radius * size, Angle.Degrees(0f), Angle.Degrees(360f));
+                painter.ClosePath();
+                if (fill)
+                    painter.Fill();
+                else
+                    painter.Stroke();
             }
         }
     }

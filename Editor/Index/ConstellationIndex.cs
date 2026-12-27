@@ -192,7 +192,7 @@ namespace Constellation.Editor.Index
             DependencyGraph graph = Graph;
             if (graph == null)
                 return Array.Empty<UnusedAsset>();
-            var addressables = _snapshot.AddressableGuids;
+            HashSet<string> addressables = _snapshot.AddressableGuids;
             return _unusedAssets ??= UsageAnalysis.FindUnused(graph, node => UsageAnalysis.IsDefaultRoot(node, addressables));
         }
 
@@ -218,7 +218,7 @@ namespace Constellation.Editor.Index
             if (_buildAnalysis != null)
                 return _buildAnalysis;
 
-            var roots = new List<(string id, string reason)>();
+            List<(string id, string reason)> roots = new List<(string id, string reason)>();
             foreach (EditorBuildSettingsScene scene in EditorBuildSettings.scenes)
             {
                 if (scene.enabled)
@@ -281,7 +281,7 @@ namespace Constellation.Editor.Index
             }
 
             // What changed while the index was not in memory (editor closed, version control update…).
-            var (changed, deleted) = StampComparer.Compare(_snapshot.Stamps, ComputeStamps(_snapshot.Scope));
+            (List<string> changed, List<string> deleted) = StampComparer.Compare(_snapshot.Stamps, ComputeStamps(_snapshot.Scope));
             PendingChanged.UnionWith(changed);
             PendingDeleted.UnionWith(deleted);
             if (ScanScopes.GetBase(_snapshot.Scope) == ScanScope.AssetsAndPackages && _snapshot.PackagesStamp != ComputePackagesStamp())
@@ -338,7 +338,7 @@ namespace Constellation.Editor.Index
 
         private static Dictionary<string, long> ComputeStamps(ScanScope scope)
         {
-            var stamps = new Dictionary<string, long>(StringComparer.Ordinal);
+            Dictionary<string, long> stamps = new Dictionary<string, long>(StringComparer.Ordinal);
             foreach (string path in AssetDatabase.GetAllAssetPaths())
             {
                 if (!path.StartsWith("Assets/", StringComparison.Ordinal) || ScanScopes.IsExcluded(path, scope))
@@ -445,8 +445,8 @@ namespace Constellation.Editor.Index
                 return false;
 
             Stopwatch stopwatch = Stopwatch.StartNew();
-            var changed = PendingChanged.OrderBy(p => p, StringComparer.Ordinal).ToList();
-            var deleted = PendingDeleted.OrderBy(p => p, StringComparer.Ordinal).ToList();
+            List<string> changed = PendingChanged.OrderBy(p => p, StringComparer.Ordinal).ToList();
+            List<string> deleted = PendingDeleted.OrderBy(p => p, StringComparer.Ordinal).ToList();
             PendingChanged.Clear();
             PendingDeleted.Clear();
             _settingsChanged = false;
@@ -461,8 +461,8 @@ namespace Constellation.Editor.Index
             try
             {
                 // 1. Changed, added and moved assets: update the node, forget what it referenced.
-                var sources = new List<string>();
-                var sourceIds = new HashSet<string>(StringComparer.Ordinal);
+                List<string> sources = new List<string>();
+                HashSet<string> sourceIds = new HashSet<string>(StringComparer.Ordinal);
                 for (int i = 0; i < changed.Count; i++)
                 {
                     string path = changed[i];
@@ -504,7 +504,7 @@ namespace Constellation.Editor.Index
                 }
 
                 // 2. Deleted assets: they disappear, or become "missing" if something still references them.
-                var nodesByPath = new Dictionary<string, Node>(StringComparer.Ordinal);
+                Dictionary<string, Node> nodesByPath = new Dictionary<string, Node>(StringComparer.Ordinal);
                 foreach (Node node in graph.Nodes)
                 {
                     if (!node.IsCodeType) // code types share the path of their script file
@@ -523,7 +523,7 @@ namespace Constellation.Editor.Index
                 }
 
                 // 3. Collect the changed assets again.
-                var collectors = new List<IGraphCollector>
+                List<IGraphCollector> collectors = new List<IGraphCollector>
                 {
                     new AssetDependencyCollector { OnlyPaths = sources },
                     new YamlReferenceCollector { OnlySourceIds = sourceIds },

@@ -64,8 +64,8 @@ namespace Constellation.Tests.Tests.Editor
             Neighborhood hood = Neighborhood.Extract(CreateChain(), "center", 3, NeighborhoodDirection.Both);
             (MapModel model, _) = MapModelBuilder.FromNeighborhood(hood);
 
-            var nodes = new HashSet<string>();
-            var links = new HashSet<MapLink>();
+            HashSet<string> nodes = new HashSet<string>();
+            HashSet<MapLink> links = new HashSet<MapLink>();
             model.CollectPathToCenter("d", nodes, links);
             CollectionAssert.AreEquivalent(new[] { "d", "c", "b", "center" }, nodes);
             CollectionAssert.AreEquivalent(new[] { "c→d", "b→c", "center→b" }, links.Select(l => $"{l.From}→{l.To}"));
@@ -91,8 +91,8 @@ namespace Constellation.Tests.Tests.Editor
             graph.AddEdge("a", "leaf", EdgeKind.References);
             graph.AddEdge("b", "leaf", EdgeKind.References);
             (MapModel model, _) = MapModelBuilder.FromNeighborhood(Neighborhood.Extract(graph, "center", 2, NeighborhoodDirection.Both));
-            var nodes = new HashSet<string>();
-            var links = new HashSet<MapLink>();
+            HashSet<string> nodes = new HashSet<string>();
+            HashSet<MapLink> links = new HashSet<MapLink>();
             model.CollectPathToCenter("leaf", nodes, links);
             CollectionAssert.AreEquivalent(new[] { "leaf", "a", "b", "center" }, nodes);
             Assert.AreEqual(4, links.Count);
@@ -125,7 +125,6 @@ namespace Constellation.Tests.Tests.Editor
         {
             DependencyGraph graph = CreateProject();
             BuildAnalysis build = new BuildAnalysis(graph, new[] { ("main", "scene in build"), ("icon", "Resources folder") });
-            BuildStatus Status(string id) => build.GetStatus(graph.TryGetNode(id, out Node node) ? node : null);
 
             Assert.AreEqual((true, "scene in build"), (Status("main").Included, Status("main").Reason));
             Assert.AreEqual("used by scene in build Main.unity", Status("level").Reason);
@@ -135,6 +134,9 @@ namespace Constellation.Tests.Tests.Editor
             Assert.IsFalse(Status("old").Included, "only referenced by editor code");
             Assert.IsFalse(Status("loaded").Included, "a soft reference does not pull an asset in");
             Assert.IsFalse(Status("settings").Known);
+            return;
+
+            BuildStatus Status(string id) => build.GetStatus(graph.TryGetNode(id, out Node node) ? node : null);
         }
 
         [Test]

@@ -13,7 +13,7 @@ namespace Constellation.Editor.Core
         /// <param name="samples">Points taken around each circle: more is rounder.</param>
         public static List<(float x, float y)> Around(IReadOnlyList<(float x, float y, float radius)> circles, int samples = 12)
         {
-            var points = new List<(float x, float y)>(circles.Count * samples);
+            List<(float x, float y)> points = new List<(float x, float y)>(circles.Count * samples);
             foreach ((float x, float y, float radius) in circles)
             {
                 for (int i = 0; i < samples; i++)
@@ -32,7 +32,7 @@ namespace Constellation.Editor.Core
                 return new List<(float x, float y)>(points);
 
             points.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
-            var hull = new (float x, float y)[points.Count * 2];
+            (float x, float y)[] hull = new (float x, float y)[points.Count * 2];
             int count = 0;
             for (int i = 0; i < points.Count; i++)
             {
@@ -47,7 +47,7 @@ namespace Constellation.Editor.Core
                 hull[count++] = points[i];
             }
 
-            var result = new List<(float x, float y)>(count - 1);
+            List<(float x, float y)> result = new List<(float x, float y)>(count - 1);
             for (int i = 0; i < count - 1; i++)
                 result.Add(hull[i]);
             return result;
@@ -104,22 +104,6 @@ namespace Constellation.Editor.Core
             if (low > high)
                 low = high = (minX + maxX) * 0.5f;
 
-            (float x, float y) Tab(float centerX)
-            {
-                float top = TopAt(outline, centerX) ?? topY;
-                return (centerX - width * 0.5f, top - height * 0.5f);
-            }
-            bool Free((float x, float y) tab)
-            {
-                foreach ((float x, float y, float w, float h) other in placed)
-                {
-                    if (tab.x < other.x + other.w + margin && other.x < tab.x + width + margin
-                        && tab.y < other.y + other.h + margin && other.y < tab.y + height + margin)
-                        return false;
-                }
-                return true;
-            }
-
             float start = Math.Max(low, Math.Min(high, topX));
             (float x, float y) first = Tab(start);
             if (Free(first))
@@ -139,6 +123,23 @@ namespace Constellation.Editor.Core
                     break;
             }
             return first;
+
+            (float x, float y) Tab(float centerX)
+            {
+                float top = TopAt(outline, centerX) ?? topY;
+                return (centerX - width * 0.5f, top - height * 0.5f);
+            }
+
+            bool Free((float x, float y) tab)
+            {
+                foreach ((float x, float y, float w, float h) other in placed)
+                {
+                    if (tab.x < other.x + other.w + margin && other.x < tab.x + width + margin
+                                                           && tab.y < other.y + other.h + margin && other.y < tab.y + height + margin)
+                        return false;
+                }
+                return true;
+            }
         }
 
         private static float Cross((float x, float y) o, (float x, float y) a, (float x, float y) b) =>

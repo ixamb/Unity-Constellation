@@ -120,6 +120,12 @@ namespace Constellation.Editor.UI
 
         public bool IsCluster;
 
+        /// <summary>
+        /// Without physics: width kept for the name beside a star, in world units; negative when the name is on its
+        /// left. 0 when the layout does not keep room for it.
+        /// </summary>
+        public float NameRoom;
+
         /// <summary>The asset of a star; null for clusters.</summary>
         public Node Node;
 
@@ -189,6 +195,9 @@ namespace Constellation.Editor.UI
     /// <summary>What a <see cref="StarMapView"/> displays, independent of where it comes from.</summary>
     public sealed class MapModel
     {
+        /// <summary>Without physics: the positions were computed anew, instead of being those saved.</summary>
+        public bool Rearranged;
+
         public List<MapItem> Items = new();
         public List<MapLink> Links = new();
 
@@ -222,17 +231,17 @@ namespace Constellation.Editor.UI
         /// </summary>
         public void CollectPathToCenter(string id, ISet<string> nodes, ISet<MapLink> links)
         {
-            var itemsById = new Dictionary<string, MapItem>(StringComparer.Ordinal);
+            Dictionary<string, MapItem> itemsById = new Dictionary<string, MapItem>(StringComparer.Ordinal);
             foreach (MapItem item in Items)
                 itemsById[item.Id] = item;
             if (!itemsById.TryGetValue(id, out MapItem start) || start.Depth < 1)
                 return;
 
-            var frontier = new List<MapItem> { start };
+            List<MapItem> frontier = new List<MapItem> { start };
             nodes.Add(start.Id);
             while (frontier.Count > 0)
             {
-                var next = new List<MapItem>();
+                List<MapItem> next = new List<MapItem>();
                 foreach (MapLink link in Links)
                 {
                     foreach (MapItem item in frontier)

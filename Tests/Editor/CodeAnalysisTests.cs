@@ -33,7 +33,7 @@ class Spawner : MonoBehaviour
         [Test]
         public void Scanner_FindsLiteralCallsWithLines_AndSkipsComments()
         {
-            var calls = SoftReferenceScanner.Scan(Code).Select(c => $"{c.Line}|{c.Kind}|{c}").ToList();
+            List<string> calls = SoftReferenceScanner.Scan(Code).Select(c => $"{c.Line}|{c.Kind}|{c}").ToList();
 
             CollectionAssert.AreEqual(new[]
             {
@@ -120,7 +120,7 @@ class Spawner : MonoBehaviour
     m_Address: 'hero'
     m_ReadOnly: 0
 ";
-            var entries = AddressablesCatalog.ParseGroup(group);
+            List<(string guid, string address)> entries = AddressablesCatalog.ParseGroup(group);
             CollectionAssert.AreEqual(new[]
             {
                 ("abcdefabcdefabcdefabcdefabcdef12", "Assets/Prefabs/Hero.prefab"),
@@ -165,7 +165,7 @@ class Spawner : MonoBehaviour
         [Test]
         public void Walker_ListsSerializedFieldTypes()
         {
-            var references = SerializedTypeWalker.GetReferencedTypes(typeof(WalkerOwner))
+            List<string> references = SerializedTypeWalker.GetReferencedTypes(typeof(WalkerOwner))
                 .Select(r => r.ToString())
                 .ToList();
 
@@ -185,7 +185,7 @@ class Spawner : MonoBehaviour
         [Test]
         public void Walker_StopsOnRecursiveSerializableTypes()
         {
-            var references = SerializedTypeWalker.GetReferencedTypes(typeof(WalkerOwner)).Select(r => r.Path).ToList();
+            List<string> references = SerializedTypeWalker.GetReferencedTypes(typeof(WalkerOwner)).Select(r => r.Path).ToList();
             Assert.Contains("settings.recursive", references);
             Assert.IsFalse(references.Any(p => p.StartsWith("settings.recursive.")), "a type being walked is not walked again");
         }
@@ -220,7 +220,7 @@ class Spawner : MonoBehaviour
         public void Usage_FindsUnreachableAssets()
         {
             DependencyGraph graph = CreateUsageGraph();
-            var unused = UsageAnalysis.FindUnused(graph, n => UsageAnalysis.IsDefaultRoot(n, null));
+            List<UnusedAsset> unused = UsageAnalysis.FindUnused(graph, n => UsageAnalysis.IsDefaultRoot(n, null));
 
             CollectionAssert.AreEquivalent(new[] { "islandA", "islandB", "orphan", "inspected" }, unused.Select(u => u.Node.Id));
             Assert.IsTrue(unused.Single(u => u.Node.Id == "orphan").IsOrphan);
@@ -232,8 +232,6 @@ class Spawner : MonoBehaviour
         [Test]
         public void Usage_DefaultRoots()
         {
-            Node Make(string path, NodeKind kind = NodeKind.Other) => new Node(path, path, kind, null, true);
-
             Assert.IsTrue(UsageAnalysis.IsDefaultRoot(Make("ProjectSettings/GraphicsSettings.asset", NodeKind.Settings), null));
             Assert.IsTrue(UsageAnalysis.IsDefaultRoot(Make("Assets/Resources/Boss.prefab"), null));
             Assert.IsTrue(UsageAnalysis.IsDefaultRoot(Make("Assets/Tools/Editor/Window.cs"), null));
@@ -241,6 +239,9 @@ class Spawner : MonoBehaviour
             Assert.IsTrue(UsageAnalysis.IsDefaultRoot(Make("Assets/Prefabs/Hero.prefab"), new HashSet<string> { "Assets/Prefabs/Hero.prefab" }));
             Assert.IsFalse(UsageAnalysis.IsDefaultRoot(Make("Assets/Prefabs/Hero.prefab"), null));
             Assert.IsFalse(UsageAnalysis.IsDefaultRoot(Make("Assets/EditorArt/Icon.png"), null));
+            return;
+
+            Node Make(string path, NodeKind kind = NodeKind.Other) => new Node(path, path, kind, null, true);
         }
     }
 }

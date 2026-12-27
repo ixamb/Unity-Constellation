@@ -253,7 +253,7 @@ namespace Constellation.Editor.UI
             DependencyGraph graph = ConstellationIndex.Graph;
             if (graph == null || !graph.TryGetNode(id, out Node node) || !node.IsFileWithTypes)
                 return id;
-            var types = CodeTypeNodes.GetTypes(graph, node).Take(2).ToList();
+            List<Node> types = CodeTypeNodes.GetTypes(graph, node).Take(2).ToList();
             return types.Count == 1 ? types[0].Id : id;
         }
 
@@ -331,21 +331,6 @@ namespace Constellation.Editor.UI
             };
             pluginsToggle.AddToClassList("cst-toolbar-checkbox");
 
-            // Changing the scope rescans right away (if the project was already scanned). If the user cancels
-            // the scan, the checkboxes go back to the scope of the index actually shown.
-            void OnScopeChanged()
-            {
-                if (ConstellationIndex.Graph != null && ConstellationIndex.Scope != CurrentScope
-                    && !ConstellationIndex.Rebuild(CurrentScope))
-                {
-                    ScanScope indexed = ConstellationIndex.Scope;
-                    includePackages = ScanScopes.GetBase(indexed) == ScanScope.AssetsAndPackages;
-                    excludePlugins = ScanScopes.ExcludesPlugins(indexed);
-                    packagesToggle.SetValueWithoutNotify(includePackages);
-                    pluginsToggle.SetValueWithoutNotify(excludePlugins);
-                }
-                Refresh();
-            }
             packagesToggle.RegisterValueChangedCallback(evt =>
             {
                 includePackages = evt.newValue;
@@ -400,6 +385,23 @@ namespace Constellation.Editor.UI
             rootVisualElement.Add(_statusLabel);
 
             Refresh();
+            return;
+
+            // Changing the scope rescans right away (if the project was already scanned). If the user cancels
+            // the scan, the checkboxes go back to the scope of the index actually shown.
+            void OnScopeChanged()
+            {
+                if (ConstellationIndex.Graph != null && ConstellationIndex.Scope != CurrentScope
+                                                     && !ConstellationIndex.Rebuild(CurrentScope))
+                {
+                    ScanScope indexed = ConstellationIndex.Scope;
+                    includePackages = ScanScopes.GetBase(indexed) == ScanScope.AssetsAndPackages;
+                    excludePlugins = ScanScopes.ExcludesPlugins(indexed);
+                    packagesToggle.SetValueWithoutNotify(includePackages);
+                    pluginsToggle.SetValueWithoutNotify(excludePlugins);
+                }
+                Refresh();
+            }
         }
 
         private void LoadPreferences()
@@ -532,18 +534,19 @@ namespace Constellation.Editor.UI
 
             if (view == View.Constellation)
             {
-                string key = ConstellationLayouts.GetCenterKey(target.Id);
+                string key = ConstellationLayouts.GetCenterKey(target.Id) + PhysicsLayoutSuffix;
                 bool sameCenter = key == _shownLayoutKey && !_resetLayoutRequested;
                 SaveShownLayout();
-                var saved = _resetLayoutRequested ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
+                bool physics = ConstellationSettings.Physics;
+                IReadOnlyDictionary<string, SavedPosition> saved = _resetLayoutRequested || (_restyleRequested && !physics) ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
                 ScriptAssemblies assemblies = GetScriptAssemblies();
                 BuildAnalysis build = ConstellationIndex.GetBuildAnalysis(assemblies.IsRuntime);
                 (MapModel model, ForceLayout layout) = MapModelBuilder.FromNeighborhood(BuildNeighborhood(graph, target), saved,
-                    assemblies.GetAssembly, ConstellationSettings.NodeStyle, build != null ? build.GetStatus : null);
+                    assemblies.GetAssembly, ConstellationSettings.NodeStyle, build != null ? build.GetStatus : null, physics);
                 model.ShowBuildStatus = showBuildStatus;
                 ApplyRestyle(layout);
                 model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
-                _graphView.SetModel(model, layout, keepCamera: sameCenter);
+                _graphView.SetModel(model, layout, keepCamera: sameCenter && !model.Rearranged);
                 _shownLayoutKey = key;
                 _resetLayoutRequested = false;
                 ShowGraph(true);
@@ -575,22 +578,6 @@ namespace Constellation.Editor.UI
         private ToolbarMenu CreateExportMenu()
         {
             ToolbarMenu menu = new() { text = "Export" };
-            DropdownMenuAction.Status WhenTarget(DropdownMenuAction _) =>
-                ConstellationIndex.Graph != null && ConstellationIndex.Graph.TryGetNode(targetGuid, out Node _)
-                    ? DropdownMenuAction.Status.Normal
-                    : DropdownMenuAction.Status.Disabled;
-            DropdownMenuAction.Status WhenIndexed(DropdownMenuAction _) =>
-                ConstellationIndex.Graph != null ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled;
-
-            void AddCurrent(string label, ExportFormat format) => menu.menu.AppendAction($"Current constellation/{label}", _ =>
-            {
-                GraphSlice slice = GetCurrentSlice();
-                if (slice != null)
-                    ConstellationExport.SaveWithDialog(slice, format, NodePaths.GetFileNameWithoutExtension(slice.Center.Path) + "-constellation");
-            }, WhenTarget);
-
-            void AddProject(string label, ExportFormat format) => menu.menu.AppendAction($"Whole project/{label}", _ =>
-                ConstellationExport.SaveWithDialog(GraphSlice.FromGraph(ConstellationIndex.Graph), format, "project-constellation"), WhenIndexed);
 
             AddCurrent("JSON…", ExportFormat.Json);
             AddCurrent("Graphviz (.dot)…", ExportFormat.Dot);
@@ -608,6 +595,24 @@ namespace Constellation.Editor.UI
 
             menu.menu.AppendAction("Unused assets (.csv)…", _ => ConstellationExport.SaveUnusedCsvWithDialog(), WhenIndexed);
             return menu;
+
+            DropdownMenuAction.Status WhenTarget(DropdownMenuAction _) =>
+                ConstellationIndex.Graph != null && ConstellationIndex.Graph.TryGetNode(targetGuid, out Node _)
+                    ? DropdownMenuAction.Status.Normal
+                    : DropdownMenuAction.Status.Disabled;
+
+            DropdownMenuAction.Status WhenIndexed(DropdownMenuAction _) =>
+                ConstellationIndex.Graph != null ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled;
+
+            void AddCurrent(string label, ExportFormat format) => menu.menu.AppendAction($"Current constellation/{label}", _ =>
+            {
+                GraphSlice slice = GetCurrentSlice();
+                if (slice != null)
+                    ConstellationExport.SaveWithDialog(slice, format, NodePaths.GetFileNameWithoutExtension(slice.Center.Path) + "-constellation");
+            }, WhenTarget);
+
+            void AddProject(string label, ExportFormat format) => menu.menu.AppendAction($"Whole project/{label}", _ =>
+                ConstellationExport.SaveWithDialog(GraphSlice.FromGraph(ConstellationIndex.Graph), format, "project-constellation"), WhenIndexed);
         }
 
         /// <summary>Gear at the end of the toolbar: opens the settings window.</summary>
@@ -740,7 +745,6 @@ namespace Constellation.Editor.UI
                 if (size <= 0f)
                     return;
                 Vector2 origin = rect.center - new Vector2(size, size) * 0.5f;
-                Vector2 P(float x, float y) => origin + new Vector2(x, y) * size;
                 Painter2D painter = context.painter2D;
                 painter.strokeColor = new Color(0.88f, 0.9f, 0.96f, 0.95f);
                 painter.fillColor = painter.strokeColor;
@@ -758,6 +762,8 @@ namespace Constellation.Editor.UI
                 painter.BeginPath();
                 painter.Arc(P(0.5f, 0.5f), size * 0.13f, Angle.Degrees(0f), Angle.Degrees(360f));
                 painter.Fill();
+                return;
+                Vector2 P(float x, float y) => origin + new Vector2(x, y) * size;
             };
             frame.Add(icon);
             group.Add(frame);
@@ -781,9 +787,6 @@ namespace Constellation.Editor.UI
             _constellationControls.Add(_depthMenu);
 
             _directionMenu = new ToolbarMenu();
-            void AddDirection(string label, NeighborhoodDirection value) =>
-                _directionMenu.menu.AppendAction(label, _ => { graphDirection = value; Refresh(); },
-                    _ => graphDirection == value ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             AddDirection("Both ways", NeighborhoodDirection.Both);
             AddDirection("Dependencies only", NeighborhoodDirection.Dependencies);
             AddDirection("Referenced by only", NeighborhoodDirection.Dependents);
@@ -869,6 +872,10 @@ namespace Constellation.Editor.UI
             toolbar.Add(searchField);
 
             return toolbar;
+
+            void AddDirection(string label, NeighborhoodDirection value) =>
+                _directionMenu.menu.AppendAction(label, _ => { graphDirection = value; Refresh(); },
+                    _ => graphDirection == value ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
         }
 
         // ---------- Project map ----------
@@ -893,7 +900,10 @@ namespace Constellation.Editor.UI
         /// <summary>A map limited to one group has its own layout: the whole map finds its positions back.</summary>
         private string MapLayoutKey => (mapGrouping == MapGrouping.Assemblies ? ConstellationLayouts.ProjectMapKey + ":assemblies"
             : mapGrouping == MapGrouping.Namespaces ? ConstellationLayouts.ProjectMapKey + ":namespaces"
-            : ConstellationLayouts.ProjectMapKey) + (string.IsNullOrEmpty(mapOnly) ? string.Empty : ":only:" + mapOnly);
+            : ConstellationLayouts.ProjectMapKey) + (string.IsNullOrEmpty(mapOnly) ? string.Empty : ":only:" + mapOnly) + PhysicsLayoutSuffix;
+
+        /// <summary>Layouts with and without physics are saved apart: switching back finds the other one unchanged.</summary>
+        private static string PhysicsLayoutSuffix => ConstellationSettings.Physics ? string.Empty : ":static";
 
         private ScriptAssemblies GetScriptAssemblies()
         {
@@ -910,7 +920,7 @@ namespace Constellation.Editor.UI
             if (_projectMap == null || _projectMapRevision != ConstellationIndex.Revision || _projectMapHiddenKinds != hiddenKinds
                 || _projectMapGrouping != mapGrouping || _projectMapOnly != mapOnly)
             {
-                var unusedIds = ConstellationIndex.GetUnusedAssets().Select(u => u.Node.Id).ToList();
+                List<string> unusedIds = ConstellationIndex.GetUnusedAssets().Select(u => u.Node.Id).ToList();
                 int hidden = hiddenKinds;
                 if (mapGrouping == MapGrouping.Assemblies)
                 {
@@ -981,7 +991,8 @@ namespace Constellation.Editor.UI
             string layoutKey = MapLayoutKey;
             bool sameMap = _shownLayoutKey == layoutKey && !_resetLayoutRequested;
             SaveShownLayout();
-            var previous = _resetLayoutRequested ? null
+            bool physics = ConstellationSettings.Physics;
+            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || (!physics && (_restyleRequested || _arrangeZonesRequested)) ? null
                 : sameMap ? _graphView.GetLayout()
                 : ConstellationLayouts.Get(layoutKey);
             ScriptAssemblies assemblies = GetScriptAssemblies();
@@ -989,7 +1000,8 @@ namespace Constellation.Editor.UI
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string>(ExpandedItems),
                 edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0, previous, highlightUnused,
                 assemblies.GetAssembly, mapGrouping, byAssembly && showAssemblyReferences ? assemblies.References : null,
-                zones: showZones, nodeStyle: ConstellationSettings.NodeStyle, assemblyFolders: assemblies.DefinitionFolders);
+                zones: showZones, nodeStyle: ConstellationSettings.NodeStyle, assemblyFolders: assemblies.DefinitionFolders,
+                physics: physics);
             ApplyRestyle(layout);
             model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
             bool arranged = _arrangeZonesRequested && layout.GroupCount > 0;
@@ -999,7 +1011,7 @@ namespace Constellation.Editor.UI
                 layout.SetAlpha(1f);
             }
             _arrangeZonesRequested = false;
-            _graphView.SetModel(model, layout, keepCamera: sameMap && previous.Count > 0 && !arranged);
+            _graphView.SetModel(model, layout, keepCamera: sameMap && previous?.Count > 0 && !arranged && !model.Rearranged);
             _shownLayoutKey = layoutKey;
             _resetLayoutRequested = false;
             ShowGraph(true);
@@ -1030,6 +1042,9 @@ namespace Constellation.Editor.UI
         private void Collapse(ProjectMap.Folder folder)
         {
             string path = folder.Path;
+            SetExpanded(ExpandedItems.Where(id => !IsInside(id)).ToList());
+            return;
+
             bool IsInside(string id)
             {
                 string itemPath = id.StartsWith(ProjectMap.FolderPrefix, System.StringComparison.Ordinal)
@@ -1039,7 +1054,6 @@ namespace Constellation.Editor.UI
                         : null;
                 return itemPath != null && (itemPath == path || itemPath.StartsWith(path + "/", System.StringComparison.Ordinal));
             }
-            SetExpanded(ExpandedItems.Where(id => !IsInside(id)).ToList());
         }
 
         /// <summary>Opens every visible folder cluster, smallest first, while the map stays readable.</summary>
@@ -1049,8 +1063,8 @@ namespace Constellation.Editor.UI
             if (graph == null)
                 return;
             ProjectMap map = GetProjectMap(graph);
-            var expanded = new HashSet<string>(ExpandedItems);
-            var candidates = map.GetVisibleItems(expanded)
+            HashSet<string> expanded = new HashSet<string>(ExpandedItems);
+            List<ProjectMap.Item> candidates = map.GetVisibleItems(expanded)
                 .Where(i => i.Type == ProjectMap.ItemType.Folder)
                 .OrderBy(i => i.Count)
                 .ToList();
@@ -1199,12 +1213,12 @@ namespace Constellation.Editor.UI
 
         private void BuildUnusedView()
         {
-            var unused = ConstellationIndex.GetUnusedAssets();
+            IReadOnlyList<UnusedAsset> unused = ConstellationIndex.GetUnusedAssets();
             AddMessage($"{unused.Count} assets are not reachable from the project roots: project settings and scenes in build, "
                 + "Resources, Addressables, Editor/Tests folders, plugins and assembly definitions. "
                 + "Assets used only from code (GetComponent, AddComponent, constants…) can appear here: check before deleting.");
 
-            foreach (var group in unused.GroupBy(u => u.Node.Kind))
+            foreach (IGrouping<NodeKind, UnusedAsset> group in unused.GroupBy(u => u.Node.Kind))
             {
                 Foldout section = new() { text = $"{group.Key} ({group.Count()})", value = true };
                 section.AddToClassList("cst-section");
@@ -1337,7 +1351,7 @@ namespace Constellation.Editor.UI
         /// <summary>Adds one row per neighbor of <paramref name="id"/>. Returns false if there is none.</summary>
         private bool AddChildren(VisualElement container, string id, LinkDirection direction, Ancestry chain)
         {
-            var neighbors = GetNeighbors(id, direction);
+            List<(Node node, Edge edge)> neighbors = GetNeighbors(id, direction);
             foreach ((Node node, Edge edge) in neighbors.Take(MaxChildrenShown))
                 container.Add(CreateRow(node, edge, direction, chain));
 
@@ -1546,7 +1560,7 @@ namespace Constellation.Editor.UI
         private static List<(Node node, Edge edge)> GetNeighbors(string id, LinkDirection direction)
         {
             DependencyGraph graph = ConstellationIndex.Graph;
-            var result = new List<(Node, Edge)>();
+            List<(Node, Edge)> result = new List<(Node, Edge)>();
             foreach (Edge edge in graph.GetEdges(id, direction))
             {
                 if (graph.TryGetNode(edge.OtherEnd(direction), out Node node))

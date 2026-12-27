@@ -56,8 +56,8 @@ namespace Constellation.Editor.Core
         /// <summary>In-scope assets not reachable from any root, sorted by kind then path.</summary>
         public static List<UnusedAsset> FindUnused(DependencyGraph graph, Func<Node, bool> isRoot)
         {
-            var reached = new HashSet<string>(StringComparer.Ordinal);
-            var queue = new Queue<string>();
+            HashSet<string> reached = new HashSet<string>(StringComparer.Ordinal);
+            Queue<string> queue = new Queue<string>();
             foreach (Node node in graph.Nodes)
             {
                 if (isRoot(node) && reached.Add(node.Id))

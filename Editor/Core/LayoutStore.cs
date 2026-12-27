@@ -45,7 +45,7 @@ namespace Constellation.Editor.Core
 
         public IReadOnlyDictionary<string, SavedPosition> Get(string key)
         {
-            if (key == null || !_layouts.TryGetValue(key, out var layout))
+            if (key == null || !_layouts.TryGetValue(key, out (long lastUse, Dictionary<string, SavedPosition> positions) layout))
                 return null;
             _layouts[key] = (++_clock, layout.positions);
             return layout.positions;
@@ -53,8 +53,8 @@ namespace Constellation.Editor.Core
 
         public void Set(string key, IEnumerable<KeyValuePair<string, SavedPosition>> positions)
         {
-            var copy = new Dictionary<string, SavedPosition>(StringComparer.Ordinal);
-            foreach (var pair in positions.Take(MaxPositions))
+            Dictionary<string, SavedPosition> copy = new Dictionary<string, SavedPosition>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, SavedPosition> pair in positions.Take(MaxPositions))
                 copy[pair.Key] = pair.Value;
             _layouts[key] = (++_clock, copy);
 
@@ -71,11 +71,11 @@ namespace Constellation.Editor.Core
                 writer.Write(Magic);
                 writer.Write(FormatVersion);
                 writer.Write(_layouts.Count);
-                foreach (var pair in _layouts.OrderBy(p => p.Value.lastUse))
+                foreach (KeyValuePair<string, (long lastUse, Dictionary<string, SavedPosition> positions)> pair in _layouts.OrderBy(p => p.Value.lastUse))
                 {
                     writer.Write(pair.Key);
                     writer.Write(pair.Value.positions.Count);
-                    foreach (var position in pair.Value.positions)
+                    foreach (KeyValuePair<string, SavedPosition> position in pair.Value.positions)
                     {
                         writer.Write(position.Key);
                         writer.Write(position.Value.X);
@@ -101,7 +101,7 @@ namespace Constellation.Editor.Core
                     {
                         string key = reader.ReadString();
                         int positionCount = reader.ReadInt32();
-                        var positions = new Dictionary<string, SavedPosition>(StringComparer.Ordinal);
+                        Dictionary<string, SavedPosition> positions = new Dictionary<string, SavedPosition>(StringComparer.Ordinal);
                         for (int p = 0; p < positionCount; p++)
                             positions[reader.ReadString()] = new SavedPosition(reader.ReadSingle(), reader.ReadSingle(), reader.ReadBoolean());
                         store._layouts[key] = (++store._clock, positions);

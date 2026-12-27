@@ -12,13 +12,13 @@ namespace Constellation.Tests.Tests.Editor
         /// <summary>Bodies of several groups, interleaved on the starting spiral, with links across groups.</summary>
         private static ForceLayout BuildGroupedLayout(int groups, int perGroup, out List<LayoutGroup> declared, bool arrange = false)
         {
-            var ids = new List<string>();
+            List<string> ids = new List<string>();
             for (int i = 0; i < perGroup; i++)
             {
                 for (int g = 0; g < groups; g++)
                     ids.Add($"g{g}/n{i}");
             }
-            var links = new List<(string, string)>();
+            List<(string, string)> links = new List<(string, string)>();
             for (int i = 0; i + 1 < ids.Count; i += 3)
                 links.Add((ids[i], ids[i + 1])); // across groups: they pull the groups together
             ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f);
@@ -33,7 +33,7 @@ namespace Constellation.Tests.Tests.Editor
 
         private static (float x, float y) Centroid(ForceLayout layout, IEnumerable<string> ids)
         {
-            var bodies = ids.Select(layout.Get).ToList();
+            List<ForceLayout.Body> bodies = ids.Select(layout.Get).ToList();
             return (bodies.Average(b => b.X), bodies.Average(b => b.Y));
         }
 
@@ -46,11 +46,11 @@ namespace Constellation.Tests.Tests.Editor
         [TestCase(20, 5, true)]
         public void Groups_SeparateInterleavedMembers(int groupCount, int perGroup, bool arrange)
         {
-            ForceLayout layout = BuildGroupedLayout(groupCount, perGroup, out var groups, arrange);
+            ForceLayout layout = BuildGroupedLayout(groupCount, perGroup, out List<LayoutGroup> groups, arrange);
             layout.Settle(2000);
 
             // Every body is closer to the center of its own group than to the center of any other group.
-            var centers = groups.ToDictionary(g => g.Id, g => Centroid(layout, g.Members));
+            Dictionary<string, (float x, float y)> centers = groups.ToDictionary(g => g.Id, g => Centroid(layout, g.Members));
             int misplaced = 0;
             foreach (LayoutGroup group in groups)
             {
@@ -69,11 +69,11 @@ namespace Constellation.Tests.Tests.Editor
         [TestCase(10, 30, true)]
         public void Groups_OutlinesDoNotOverlap(int groupCount, int perGroup, bool arrange)
         {
-            ForceLayout layout = BuildGroupedLayout(groupCount, perGroup, out var groups, arrange);
+            ForceLayout layout = BuildGroupedLayout(groupCount, perGroup, out List<LayoutGroup> groups, arrange);
             layout.Settle(2000);
 
             // A body of a group must not fall inside the outline of another group.
-            var outlines = groups.ToDictionary(g => g.Id, g => ZoneOutline.Around(
+            Dictionary<string, List<(float x, float y)>> outlines = groups.ToDictionary(g => g.Id, g => ZoneOutline.Around(
                 g.Members.Select(id => layout.Get(id)).Select(b => (b.X, b.Y, b.Size + 4f)).ToList()));
             int intruders = 0;
             foreach (LayoutGroup group in groups)
@@ -88,9 +88,9 @@ namespace Constellation.Tests.Tests.Editor
         public void Groups_DirectMembersStayOutOfSubgroups()
         {
             // "UI" holds 8 bodies directly and a subgroup "UI/Menus" of 10 bodies.
-            var direct = Enumerable.Range(0, 8).Select(i => $"ui{i}").ToList();
-            var nested = Enumerable.Range(0, 10).Select(i => $"menu{i}").ToList();
-            var ids = direct.Zip(nested, (a, b) => new[] { a, b }).SelectMany(p => p).Concat(nested.Skip(direct.Count)).ToList();
+            List<string> direct = Enumerable.Range(0, 8).Select(i => $"ui{i}").ToList();
+            List<string> nested = Enumerable.Range(0, 10).Select(i => $"menu{i}").ToList();
+            List<string> ids = direct.Zip(nested, (a, b) => new[] { a, b }).SelectMany(p => p).Concat(nested.Skip(direct.Count)).ToList();
             ForceLayout layout = new ForceLayout(ids, Array.Empty<(string, string)>(), size: _ => 6f);
             layout.SetGroups(new[]
             {
@@ -100,7 +100,7 @@ namespace Constellation.Tests.Tests.Editor
             Assert.AreEqual(2, layout.GroupCount);
             layout.Settle(2000);
 
-            var outline = ZoneOutline.Around(nested.Select(layout.Get).Select(b => (b.X, b.Y, b.Size + 4f)).ToList());
+            List<(float x, float y)> outline = ZoneOutline.Around(nested.Select(layout.Get).Select(b => (b.X, b.Y, b.Size + 4f)).ToList());
             Assert.AreEqual(0, direct.Select(layout.Get).Count(b => ZoneOutline.Contains(outline, b.X, b.Y)));
         }
 
@@ -118,8 +118,8 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void Arrange_PutsEachGroupOnItsOwnPatch()
         {
-            ForceLayout layout = BuildGroupedLayout(5, 8, out var groups, arrange: true);
-            var outlines = groups.ToDictionary(g => g.Id, g => ZoneOutline.Around(
+            ForceLayout layout = BuildGroupedLayout(5, 8, out List<LayoutGroup> groups, arrange: true);
+            Dictionary<string, List<(float x, float y)>> outlines = groups.ToDictionary(g => g.Id, g => ZoneOutline.Around(
                 g.Members.Select(layout.Get).Select(b => (b.X, b.Y, b.Size)).ToList()));
             foreach (LayoutGroup group in groups)
             {
@@ -133,11 +133,11 @@ namespace Constellation.Tests.Tests.Editor
         public void Groups_DraggedOutsiderDoesNotStayInsideAZone(bool nested)
         {
             // Zones "A" and "B" (or "Root/A" and "Root/B"); a body of B is dragged into the middle of A.
-            var a = Enumerable.Range(0, 12).Select(i => $"a{i}").ToList();
-            var b = Enumerable.Range(0, 12).Select(i => $"b{i}").ToList();
-            var ids = a.Concat(b).ToList();
+            List<string> a = Enumerable.Range(0, 12).Select(i => $"a{i}").ToList();
+            List<string> b = Enumerable.Range(0, 12).Select(i => $"b{i}").ToList();
+            List<string> ids = a.Concat(b).ToList();
             ForceLayout layout = new ForceLayout(ids, new[] { ("a0", "b0"), ("a3", "b5") }, size: _ => 6f);
-            var groups = new List<LayoutGroup>();
+            List<LayoutGroup> groups = new List<LayoutGroup>();
             string parent = nested ? "Root" : null;
             if (nested)
                 groups.Add(new LayoutGroup("Root", null, ids));
@@ -160,7 +160,7 @@ namespace Constellation.Tests.Tests.Editor
             layout.Settle(2000);
 
             Assert.AreEqual((center.x, center.y), (dragged.X, dragged.Y), "a pinned body does not move: the zone does");
-            var outline = ZoneOutline.Around(a.Select(layout.Get).Select(body => (body.X, body.Y, body.Size + ForceLayout.ZonePadding)).ToList());
+            List<(float x, float y)> outline = ZoneOutline.Around(a.Select(layout.Get).Select(body => (body.X, body.Y, body.Size + ForceLayout.ZonePadding)).ToList());
             Assert.IsFalse(ZoneOutline.Contains(outline, dragged.X, dragged.Y), "the zone moved aside");
         }
 
@@ -194,16 +194,16 @@ namespace Constellation.Tests.Tests.Editor
         {
             // Two top-level zones, each with two subzones, each with a subzone: outlines are padded per nested level,
             // as the view draws them; sibling outlines must not cross.
-            var groups = new List<LayoutGroup>();
-            var ids = new List<string>();
-            var levels = new Dictionary<string, int>();
+            List<LayoutGroup> groups = new List<LayoutGroup>();
+            List<string> ids = new List<string>();
+            Dictionary<string, int> levels = new Dictionary<string, int>();
             foreach (string top in new[] { "A", "B" })
             {
-                var topMembers = new List<string>();
+                List<string> topMembers = new List<string>();
                 foreach (string middle in new[] { "1", "2" })
                 {
-                    var middleMembers = Enumerable.Range(0, 6).Select(i => $"{top}{middle}/n{i}").ToList();
-                    var deepMembers = Enumerable.Range(0, 5).Select(i => $"{top}{middle}x/n{i}").ToList();
+                    List<string> middleMembers = Enumerable.Range(0, 6).Select(i => $"{top}{middle}/n{i}").ToList();
+                    List<string> deepMembers = Enumerable.Range(0, 5).Select(i => $"{top}{middle}x/n{i}").ToList();
                     groups.Add(new LayoutGroup($"{top}/{middle}/x", $"{top}/{middle}", deepMembers));
                     groups.Add(new LayoutGroup($"{top}/{middle}", top, middleMembers.Concat(deepMembers).ToList()));
                     levels[$"{top}/{middle}/x"] = 0;
@@ -215,7 +215,7 @@ namespace Constellation.Tests.Tests.Editor
                 levels[top] = 2;
                 ids.AddRange(topMembers);
             }
-            var links = crossLinks
+            List<(string, string)> links = crossLinks
                 ? Enumerable.Range(0, ids.Count / 2).Select(i => (ids[i], ids[ids.Count - 1 - i])).ToList()
                 : new List<(string, string)>();
             ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f);
@@ -223,19 +223,10 @@ namespace Constellation.Tests.Tests.Editor
             layout.ArrangeByGroups();
             layout.Settle(3000);
 
-            var byId = groups.ToDictionary(g => g.Id);
-            var outlines = groups.ToDictionary(g => g.Id, g => ZoneOutline.Around(g.Members.Select(layout.Get)
+            Dictionary<string, LayoutGroup> byId = groups.ToDictionary(g => g.Id);
+            Dictionary<string, List<(float x, float y)>> outlines = groups.ToDictionary(g => g.Id, g => ZoneOutline.Around(g.Members.Select(layout.Get)
                 .Select(b => (b.X, b.Y, b.Size + ForceLayout.ZonePadding + levels[g.Id] * ForceLayout.ZonePaddingPerLevel)).ToList()));
-            bool IsAncestor(string ancestor, string of)
-            {
-                for (string current = of; current != null; current = byId[current].ParentId)
-                {
-                    if (current == ancestor)
-                        return true;
-                }
-                return false;
-            }
-            var overlaps = new List<string>();
+            List<string> overlaps = new List<string>();
             foreach (LayoutGroup first in groups)
             {
                 foreach (LayoutGroup second in groups)
@@ -246,6 +237,17 @@ namespace Constellation.Tests.Tests.Editor
                 }
             }
             CollectionAssert.IsEmpty(overlaps);
+            return;
+
+            bool IsAncestor(string ancestor, string of)
+            {
+                for (string current = of; current != null; current = byId[current].ParentId)
+                {
+                    if (current == ancestor)
+                        return true;
+                }
+                return false;
+            }
         }
 
         /// <summary>
@@ -259,15 +261,72 @@ namespace Constellation.Tests.Tests.Editor
         /// <param name="growth">How much wider the map got from the first settling to the end (1: same width).</param>
         internal static List<string> FindDeepOverlaps(int seed, int steps, Action<ForceLayout, List<LayoutGroup>> reopen, out float growth)
         {
-            var random = new Random(seed);
-            var groups = new List<LayoutGroup>();
-            var ids = new List<string>();
-            var depthOf = new Dictionary<string, int>();
-            var parentOf = new Dictionary<string, string>();
+            Random random = new Random(seed);
+            List<LayoutGroup> groups = new List<LayoutGroup>();
+            List<string> ids = new List<string>();
+            Dictionary<string, int> depthOf = new Dictionary<string, int>();
+            Dictionary<string, string> parentOf = new Dictionary<string, string>();
+
+            for (int top = 0; top < 3; top++)
+                Build($"T{top}", null, 1);
+
+            List<(string, string)> links = new List<(string, string)>();
+            for (int i = 0; i < ids.Count; i++)
+                links.Add((ids[i], ids[random.Next(ids.Count)]));
+            ForceLayout layout = new ForceLayout(ids, links, size: _ => 4f + (float)random.NextDouble() * 6f);
+            layout.SetGroups(groups);
+            layout.ArrangeByGroups();
+            layout.Settle(steps);
+            float before = Span();
+            if (reopen != null)
+            {
+                reopen(layout, groups);
+                for (int i = 0; i < steps && !layout.IsStill; i++)
+                    layout.Step();
+            }
+            growth = Span() / Math.Max(before, 1f);
+
+            Dictionary<string, int> nestedLevels = groups.ToDictionary(g => g.Id, g => 0);
+            foreach (LayoutGroup group in groups)
+            {
+                int levels = 0;
+                for (string p = group.ParentId; p != null; p = parentOf[p])
+                    nestedLevels[p] = Math.Max(nestedLevels[p], ++levels);
+            }
+
+            Dictionary<string, List<(float x, float y)>> outlines = new Dictionary<string, List<(float x, float y)>>();
+            foreach (LayoutGroup group in groups)
+            {
+                float padding = ForceLayout.ZonePadding + nestedLevels[group.Id] * ForceLayout.ZonePaddingPerLevel;
+                List<(float X, float Y, float)> circles = group.Members.Select(layout.Get).Select(b => (b.X, b.Y, b.Size + padding)).ToList();
+                foreach (LayoutGroup owner in groups.Where(o => IsAncestor(group.Id, o.Id)))
+                {
+                    if (!layout.TryGetGroupLabel(owner.Id, out float x, out float y, out float hw, out float hh))
+                        continue;
+                    float labelPadding = 4f + (depthOf[owner.Id] - depthOf[group.Id]) * ForceLayout.ZonePaddingPerLevel;
+                    circles.Add((x - hw, y - hh, labelPadding));
+                    circles.Add((x + hw, y - hh, labelPadding));
+                    circles.Add((x - hw, y + hh, labelPadding));
+                    circles.Add((x + hw, y + hh, labelPadding));
+                }
+                outlines[group.Id] = ZoneOutline.Around(circles);
+            }
+
+            List<string> overlaps = new List<string>();
+            foreach (LayoutGroup first in groups)
+            {
+                foreach (LayoutGroup second in groups)
+                {
+                    if (string.CompareOrdinal(first.Id, second.Id) < 0 && !IsAncestor(first.Id, second.Id) && !IsAncestor(second.Id, first.Id)
+                        && Overlap(outlines[first.Id], outlines[second.Id]))
+                        overlaps.Add($"{first.Id} × {second.Id}");
+                }
+            }
+            return overlaps;
 
             List<string> Build(string id, string parent, int depth)
             {
-                var members = new List<string>();
+                List<string> members = new List<string>();
                 int direct = depth == 0 ? 0 : random.Next(depth >= 4 ? 1 : 0, 5);
                 for (int i = 0; i < direct; i++)
                     members.Add($"{id}/n{i}");
@@ -288,37 +347,13 @@ namespace Constellation.Tests.Tests.Editor
                 }
                 return members;
             }
-            for (int top = 0; top < 3; top++)
-                Build($"T{top}", null, 1);
 
-            var links = new List<(string, string)>();
-            for (int i = 0; i < ids.Count; i++)
-                links.Add((ids[i], ids[random.Next(ids.Count)]));
-            ForceLayout layout = new ForceLayout(ids, links, size: _ => 4f + (float)random.NextDouble() * 6f);
-            layout.SetGroups(groups);
-            layout.ArrangeByGroups();
-            layout.Settle(steps);
             float Span()
             {
                 (float minX, float minY, float maxX, float maxY) = layout.GetBounds();
                 return Math.Max(maxX - minX, maxY - minY);
             }
-            float before = Span();
-            if (reopen != null)
-            {
-                reopen(layout, groups);
-                for (int i = 0; i < steps && !layout.IsStill; i++)
-                    layout.Step();
-            }
-            growth = Span() / Math.Max(before, 1f);
 
-            var nestedLevels = groups.ToDictionary(g => g.Id, g => 0);
-            foreach (LayoutGroup group in groups)
-            {
-                int levels = 0;
-                for (string p = group.ParentId; p != null; p = parentOf[p])
-                    nestedLevels[p] = Math.Max(nestedLevels[p], ++levels);
-            }
             bool IsAncestor(string ancestor, string of)
             {
                 for (string current = of; current != null; current = parentOf[current])
@@ -328,42 +363,12 @@ namespace Constellation.Tests.Tests.Editor
                 }
                 return false;
             }
-
-            var outlines = new Dictionary<string, List<(float x, float y)>>();
-            foreach (LayoutGroup group in groups)
-            {
-                float padding = ForceLayout.ZonePadding + nestedLevels[group.Id] * ForceLayout.ZonePaddingPerLevel;
-                var circles = group.Members.Select(layout.Get).Select(b => (b.X, b.Y, b.Size + padding)).ToList();
-                foreach (LayoutGroup owner in groups.Where(o => IsAncestor(group.Id, o.Id)))
-                {
-                    if (!layout.TryGetGroupLabel(owner.Id, out float x, out float y, out float hw, out float hh))
-                        continue;
-                    float labelPadding = 4f + (depthOf[owner.Id] - depthOf[group.Id]) * ForceLayout.ZonePaddingPerLevel;
-                    circles.Add((x - hw, y - hh, labelPadding));
-                    circles.Add((x + hw, y - hh, labelPadding));
-                    circles.Add((x - hw, y + hh, labelPadding));
-                    circles.Add((x + hw, y + hh, labelPadding));
-                }
-                outlines[group.Id] = ZoneOutline.Around(circles);
-            }
-
-            var overlaps = new List<string>();
-            foreach (LayoutGroup first in groups)
-            {
-                foreach (LayoutGroup second in groups)
-                {
-                    if (string.CompareOrdinal(first.Id, second.Id) < 0 && !IsAncestor(first.Id, second.Id) && !IsAncestor(second.Id, first.Id)
-                        && Overlap(outlines[first.Id], outlines[second.Id]))
-                        overlaps.Add($"{first.Id} × {second.Id}");
-                }
-            }
-            return overlaps;
         }
 
         [Test]
         public void Groups_DeepTrees_OutlinesDoNotOverlap()
         {
-            var failures = new List<string>();
+            List<string> failures = new List<string>();
             for (int seed = 1; seed <= 8; seed++)
             {
                 List<string> overlaps = FindDeepOverlaps(seed);
@@ -383,13 +388,13 @@ namespace Constellation.Tests.Tests.Editor
         [TestCase(4)]
         public void Groups_DeepTrees_WithPinnedBodies_StayPut_WhenReopened(int pins)
         {
-            var failures = new List<string>();
+            List<string> failures = new List<string>();
             for (int seed = 1; seed <= 8; seed++)
             {
                 List<string> overlaps = FindDeepOverlaps(seed, 3000, (layout, groups) =>
                 {
                     // A body dragged near a sibling zone and left pinned there, as a user does.
-                    var random = new Random(seed);
+                    Random random = new Random(seed);
                     foreach (LayoutGroup group in groups.Where(g => g.Id.Count(c => c == '/') >= 2).Take(pins))
                     {
                         LayoutGroup sibling = groups.FirstOrDefault(g => g.ParentId == group.ParentId && g.Id != group.Id);
@@ -417,19 +422,19 @@ namespace Constellation.Tests.Tests.Editor
             // Zones of very different sizes, nested, with links across: their forces must cancel out, or the whole
             // map slides away while the user holds a node (the simulation then stays warm).
             Random random = new Random(3);
-            var ids = new List<string>();
-            var groups = new List<LayoutGroup>();
+            List<string> ids = new List<string>();
+            List<LayoutGroup> groups = new List<LayoutGroup>();
             int[] sizes = { 40, 5, 18, 2, 60, 9 };
             for (int g = 0; g < sizes.Length; g++)
             {
-                var members = Enumerable.Range(0, sizes[g]).Select(i => $"g{g}/n{i}").ToList();
-                var nested = members.Take(members.Count / 3).ToList();
+                List<string> members = Enumerable.Range(0, sizes[g]).Select(i => $"g{g}/n{i}").ToList();
+                List<string> nested = members.Take(members.Count / 3).ToList();
                 if (nested.Count > 0)
                     groups.Add(new LayoutGroup($"g{g}/sub", $"g{g}", nested));
                 groups.Add(new LayoutGroup($"g{g}", null, members));
                 ids.AddRange(members);
             }
-            var links = Enumerable.Range(0, ids.Count).Select(i => (ids[i], ids[random.Next(ids.Count)])).ToList();
+            List<(string, string)> links = Enumerable.Range(0, ids.Count).Select(i => (ids[i], ids[random.Next(ids.Count)])).ToList();
             ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f);
             layout.SetGroups(groups);
             layout.ArrangeByGroups();
@@ -438,7 +443,7 @@ namespace Constellation.Tests.Tests.Editor
 
             ForceLayout.Body held = layout.Get("g4/n7");
             held.Pinned = pinned;
-            var others = layout.Bodies.Where(b => b != held).ToList();
+            List<ForceLayout.Body> others = layout.Bodies.Where(b => b != held).ToList();
             (float x, float y) before = (others.Average(b => b.X), others.Average(b => b.Y));
             layout.AlphaTarget = 0.12f; // as while dragging
             layout.Reheat(0.12f);
@@ -462,18 +467,18 @@ namespace Constellation.Tests.Tests.Editor
 
         private static (ForceLayout layout, List<LayoutGroup> groups) BuildLabelledLayout(int seed, int nestedCount)
         {
-            var ids = new List<string>();
-            var groups = new List<LayoutGroup>();
+            List<string> ids = new List<string>();
+            List<LayoutGroup> groups = new List<LayoutGroup>();
             Random random = new Random(seed);
             foreach (string top in new[] { "UI", "Gameplay" })
             {
-                var members = Enumerable.Range(0, 14).Select(i => $"{top}/n{i}").ToList();
-                var nested = members.Skip(seed % 5).Take(nestedCount).ToList();
+                List<string> members = Enumerable.Range(0, 14).Select(i => $"{top}/n{i}").ToList();
+                List<string> nested = members.Skip(seed % 5).Take(nestedCount).ToList();
                 groups.Add(new LayoutGroup(top, null, members, 60f, 18f));
                 groups.Add(new LayoutGroup(top + "/Sub", top, nested, 45f, 18f));
                 ids.AddRange(members);
             }
-            var links = Enumerable.Range(0, ids.Count).Select(i => (ids[i], ids[random.Next(ids.Count)])).ToList();
+            List<(string, string)> links = Enumerable.Range(0, ids.Count).Select(i => (ids[i], ids[random.Next(ids.Count)])).ToList();
             ForceLayout layout = new ForceLayout(ids, links, size: _ => 6f);
             layout.SetGroups(groups);
             layout.ArrangeByGroups();
@@ -488,7 +493,7 @@ namespace Constellation.Tests.Tests.Editor
             foreach (LayoutGroup group in groups)
             {
                 Assert.IsTrue(layout.TryGetGroupLabel(group.Id, out float x, out float y, out float halfWidth, out float halfHeight));
-                var members = group.Members.Select(layout.Get).ToList();
+                List<ForceLayout.Body> members = group.Members.Select(layout.Get).ToList();
 
                 // Nothing overlaps the label.
                 foreach (ForceLayout.Body body in layout.Bodies)
@@ -527,7 +532,7 @@ namespace Constellation.Tests.Tests.Editor
             foreach (LayoutGroup child in groups.Where(g => g.ParentId != null))
             {
                 // The subzone as drawn: its members with the outline padding, and its own label.
-                var members = child.Members.Select(layout.Get).ToList();
+                List<ForceLayout.Body> members = child.Members.Select(layout.Get).ToList();
                 float pad = ForceLayout.ZonePadding;
                 float minX = members.Min(b => b.X - b.Size - pad), maxX = members.Max(b => b.X + b.Size + pad);
                 float minY = members.Min(b => b.Y - b.Size - pad), maxY = members.Max(b => b.Y + b.Size + pad);
@@ -544,7 +549,7 @@ namespace Constellation.Tests.Tests.Editor
         public void Labels_OfNestedZonesDoNotOverlap()
         {
             (ForceLayout layout, List<LayoutGroup> groups) = BuildLabelledLayout();
-            var boxes = groups.Select(g =>
+            List<(string Id, float x, float y, float w, float h)> boxes = groups.Select(g =>
             {
                 layout.TryGetGroupLabel(g.Id, out float x, out float y, out float w, out float h);
                 return (g.Id, x, y, w, h);
@@ -609,8 +614,8 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void Outline_SurroundsTheCircles()
         {
-            var circles = new List<(float x, float y, float radius)> { (0f, 0f, 5f), (100f, 0f, 5f), (50f, 80f, 10f), (50f, 30f, 2f) };
-            var outline = ZoneOutline.Around(circles);
+            List<(float x, float y, float radius)> circles = new List<(float x, float y, float radius)> { (0f, 0f, 5f), (100f, 0f, 5f), (50f, 80f, 10f), (50f, 30f, 2f) };
+            List<(float x, float y)> outline = ZoneOutline.Around(circles);
 
             foreach ((float x, float y, float radius) in circles)
                 Assert.IsTrue(ZoneOutline.Contains(outline, x, y), $"({x}, {y}) inside");
@@ -624,10 +629,10 @@ namespace Constellation.Tests.Tests.Editor
         public void Tab_StraddlesTheTopEdge_AndSlidesOffTheTabsAlreadyPlaced()
         {
             // A wide zone; its parent's outline 12 px further out, as nested outlines are drawn.
-            var inner = ZoneOutline.Around(new List<(float, float, float)> { (0f, 100f, 20f), (300f, 140f, 20f) });
-            var outer = ZoneOutline.Around(new List<(float, float, float)> { (0f, 100f, 32f), (300f, 140f, 32f) });
+            List<(float x, float y)> inner = ZoneOutline.Around(new List<(float, float, float)> { (0f, 100f, 20f), (300f, 140f, 20f) });
+            List<(float x, float y)> outer = ZoneOutline.Around(new List<(float, float, float)> { (0f, 100f, 32f), (300f, 140f, 32f) });
 
-            var placed = new List<(float x, float y, float width, float height)>();
+            List<(float x, float y, float width, float height)> placed = new List<(float x, float y, float width, float height)>();
             (float x, float y) parent = ZoneOutline.PlaceTab(outer, 60f, 14f, placed);
             float parentTop = ZoneOutline.TopAt(outer, parent.x + 30f).Value;
             Assert.AreEqual(parentTop, parent.y + 7f, 0.01f, "centered on the edge");
@@ -644,8 +649,8 @@ namespace Constellation.Tests.Tests.Editor
         public void AssemblyFolders_AreMarked_WhenGroupedByFolder()
         {
             ProjectMap map = CreateFolderMap();
-            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" };
-            var asmdefs = new Dictionary<string, string> { ["Assets/UI"] = "Game.UI" };
+            HashSet<string> expanded = new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" };
+            Dictionary<string, string> asmdefs = new Dictionary<string, string> { ["Assets/UI"] = "Game.UI" };
             MapModel model = MapModelBuilder.FromProjectMap(map, expanded, null, null, false, zones: true, assemblyFolders: asmdefs).model;
             CollectionAssert.AreEqual(new string[] { null, "Game.UI", null }, model.Zones.Select(z => z.Assembly));
             StringAssert.Contains("Assembly definition: Game.UI", model.Zones[1].Info);
@@ -668,7 +673,7 @@ namespace Constellation.Tests.Tests.Editor
         public void ZoneNames_TakeNoRoomInTheLayout()
         {
             ProjectMap map = CreateFolderMap();
-            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" };
+            HashSet<string> expanded = new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" };
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false, zones: true);
             Assert.IsNotEmpty(model.Zones);
             Assert.IsFalse(model.Zones.Any(z => layout.TryGetGroupLabel(z.Id, out _, out _, out _, out _)));
@@ -677,7 +682,7 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void Outline_OfOneCircleIsAPolygonAroundIt()
         {
-            var outline = ZoneOutline.Around(new List<(float, float, float)> { (10f, 10f, 20f) });
+            List<(float x, float y)> outline = ZoneOutline.Around(new List<(float, float, float)> { (10f, 10f, 20f) });
             Assert.AreEqual(12, outline.Count);
             Assert.IsTrue(ZoneOutline.Contains(outline, 25f, 10f));
             Assert.IsFalse(ZoneOutline.Contains(outline, 31f, 10f));
@@ -717,9 +722,9 @@ namespace Constellation.Tests.Tests.Editor
         /// </summary>
         internal static List<string> FindClusterCollisions(int seed, int folders)
         {
-            var random = new Random(seed);
+            Random random = new Random(seed);
             DependencyGraph graph = new DependencyGraph();
-            var ids = new List<string>();
+            List<string> ids = new List<string>();
             for (int f = 0; f < folders; f++)
             {
                 int count = random.Next(3) == 0 ? random.Next(80, 400) : random.Next(1, 30);
@@ -732,13 +737,13 @@ namespace Constellation.Tests.Tests.Editor
             }
             for (int k = 0; k < ids.Count / 4; k++)
                 graph.AddEdge(ids[random.Next(ids.Count)], ids[random.Next(ids.Count)], EdgeKind.References);
-            var map = new ProjectMap(graph, n => n.InScope);
+            ProjectMap map = new ProjectMap(graph, n => n.InScope);
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string> { "dir:Assets" }, null, null, false);
             while (!layout.IsStill)
                 layout.Step();
 
-            var clusters = model.Items.Where(i => i.IsCluster).ToList();
-            var collisions = new List<string>();
+            List<MapItem> clusters = model.Items.Where(i => i.IsCluster).ToList();
+            List<string> collisions = new List<string>();
             for (int a = 0; a < clusters.Count; a++)
             {
                 for (int b = a + 1; b < clusters.Count; b++)
@@ -756,7 +761,7 @@ namespace Constellation.Tests.Tests.Editor
         [Test]
         public void Clusters_ManyAndLarge_DoNotCollide()
         {
-            var failures = new List<string>();
+            List<string> failures = new List<string>();
             foreach (int seed in new[] { 1, 2, 3 })
             {
                 List<string> collisions = FindClusterCollisions(seed, 40);
@@ -799,7 +804,7 @@ namespace Constellation.Tests.Tests.Editor
         public void OpenFolders_AreListedParentsFirst()
         {
             ProjectMap map = CreateFolderMap();
-            var open = map.GetOpenFolders(new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus", "dir:Assets/Game/Nope" });
+            List<ProjectMap.Folder> open = map.GetOpenFolders(new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus", "dir:Assets/Game/Nope" });
             CollectionAssert.AreEqual(new[] { "Assets", "Assets/UI", "Assets/UI/Menus" }, open.Select(f => f.Path));
         }
 
@@ -807,7 +812,7 @@ namespace Constellation.Tests.Tests.Editor
         public void Zones_SurroundOpenFolders()
         {
             ProjectMap map = CreateFolderMap();
-            var expanded = new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" };
+            HashSet<string> expanded = new HashSet<string> { "dir:Assets", "dir:Assets/UI", "dir:Assets/UI/Menus" };
             (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false, zones: true);
 
             // "Assets" holds every item and is still outlined.

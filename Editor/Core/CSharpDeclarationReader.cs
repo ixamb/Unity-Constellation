@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Constellation.Editor.Core
 {
@@ -67,12 +68,12 @@ namespace Constellation.Editor.Core
 
         public static List<DeclaredCodeType> Read(string source)
         {
-            var result = new List<DeclaredCodeType>();
-            var byFullName = new Dictionary<string, DeclaredCodeType>(StringComparer.Ordinal);
-            var docs = new Dictionary<int, string>();
+            List<DeclaredCodeType> result = new List<DeclaredCodeType>();
+            Dictionary<string, DeclaredCodeType> byFullName = new Dictionary<string, DeclaredCodeType>(StringComparer.Ordinal);
+            Dictionary<int, string> docs = new Dictionary<int, string>();
             List<string> tokens = Tokenize(source ?? string.Empty, docs);
 
-            var stack = new List<Scope>();
+            List<Scope> stack = new List<Scope>();
             string fileNamespace = null;
             Scope pending = null;
 
@@ -238,7 +239,7 @@ namespace Constellation.Editor.Core
         /// <summary>Plain text of the &lt;summary&gt; of a doc comment: references by their short name, tags removed.</summary>
         internal static string ExtractSummary(string doc)
         {
-            var match = SummaryTag.Match(doc);
+            Match match = SummaryTag.Match(doc);
             if (!match.Success)
                 return null;
             string text = ReferenceTag.Replace(match.Groups[1].Value, m => ShortName(m.Groups[1].Value));
@@ -310,7 +311,7 @@ namespace Constellation.Editor.Core
         /// <summary>"&lt;T, U&gt;" at <paramref name="start"/>: the parameter names (variance keywords and attributes skipped).</summary>
         private static List<string> ReadTypeParameters(List<string> tokens, int start)
         {
-            var names = new List<string>();
+            List<string> names = new List<string>();
             if (start >= tokens.Count || tokens[start] != "<")
                 return names;
             string last = null;
@@ -387,7 +388,7 @@ namespace Constellation.Editor.Core
         internal static List<string> Tokenize(string text, Dictionary<int, string> docs)
         {
             StringBuilder doc = null;
-            var tokens = new List<string>();
+            List<string> tokens = new List<string>();
             int i = 0;
             bool lineStart = true;
             while (i < text.Length)

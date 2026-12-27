@@ -93,11 +93,11 @@ namespace Constellation.Editor.Core
 
         /// <summary>Edges whose source is <paramref name="id"/> (its dependencies).</summary>
         public IReadOnlyList<Edge> GetOutgoing(string id) =>
-            id != null && _outgoing.TryGetValue(id, out var list) ? list : NoEdges;
+            id != null && _outgoing.TryGetValue(id, out List<Edge> list) ? list : NoEdges;
 
         /// <summary>Edges whose target is <paramref name="id"/> (its dependents).</summary>
         public IReadOnlyList<Edge> GetIncoming(string id) =>
-            id != null && _incoming.TryGetValue(id, out var list) ? list : NoEdges;
+            id != null && _incoming.TryGetValue(id, out List<Edge> list) ? list : NoEdges;
 
         public IReadOnlyList<Edge> GetEdges(string id, LinkDirection direction) =>
             direction == LinkDirection.Dependencies ? GetOutgoing(id) : GetIncoming(id);
@@ -121,7 +121,7 @@ namespace Constellation.Editor.Core
         /// </summary>
         public int RemoveKinds(EdgeKind kinds, string sourceId = null)
         {
-            var candidates = sourceId != null ? new List<Edge>(GetOutgoing(sourceId)) : new List<Edge>(_edges.Values);
+            List<Edge> candidates = sourceId != null ? new List<Edge>(GetOutgoing(sourceId)) : new List<Edge>(_edges.Values);
             int deleted = 0;
             foreach (Edge edge in candidates)
             {
@@ -185,7 +185,7 @@ namespace Constellation.Editor.Core
         /// <summary>Removes the nodes without any link that <paramref name="canRemove"/> accepts. Returns how many.</summary>
         public int RemoveDetachedNodes(Func<Node, bool> canRemove)
         {
-            var detached = new List<string>();
+            List<string> detached = new List<string>();
             foreach (Node node in _nodes.Values)
             {
                 if (GetOutgoing(node.Id).Count == 0 && GetIncoming(node.Id).Count == 0 && canRemove(node))
@@ -198,7 +198,7 @@ namespace Constellation.Editor.Core
 
         private static List<Edge> GetOrCreate(Dictionary<string, List<Edge>> map, string key)
         {
-            if (!map.TryGetValue(key, out var list))
+            if (!map.TryGetValue(key, out List<Edge> list))
             {
                 list = new List<Edge>();
                 map.Add(key, list);
