@@ -27,6 +27,7 @@ namespace Constellation.Editor.UI
             Map,
             Impact,
             Path,
+            Problems,
         }
 
         /// <summary>"Expand one level" stops before the map shows more items than this.</summary>
@@ -168,6 +169,15 @@ namespace Constellation.Editor.UI
             window.SetView(View.Map);
         }
 
+        [MenuItem("Window/Constellation/Problems")]
+        private static void OpenProblems()
+        {
+            ConstellationWindow window = Open();
+            if (ConstellationIndex.Graph == null)
+                ConstellationIndex.Rebuild(window.CurrentScope);
+            window.SetView(View.Problems);
+        }
+
         [MenuItem("Assets/Constellation/Show Links", false, 2000)]
         private static void ShowLinksForSelection()
         {
@@ -226,7 +236,7 @@ namespace Constellation.Editor.UI
             targetGuid = ResolveTarget(guid);
             if (showView.HasValue)
                 view = showView.Value;
-            else if (view == View.Unused || view == View.Map)
+            else if (view == View.Unused || view == View.Map || view == View.Problems)
                 view = View.Links;
             if (scanIfNeeded && ConstellationIndex.Graph == null)
                 ConstellationIndex.Rebuild(CurrentScope); // raises Changed, which refreshes
@@ -315,6 +325,8 @@ namespace Constellation.Editor.UI
                 _ => view == View.Impact ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _viewMenu.menu.AppendAction("Path between two elements", _ => SetView(View.Path),
                 _ => view == View.Path ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _viewMenu.menu.AppendAction("Problems", _ => SetView(View.Problems),
+                _ => view == View.Problems ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _viewMenu.menu.AppendAction("Unused assets", _ => SetView(View.Unused),
                 _ => view == View.Unused ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             toolbar.Add(_viewMenu);
@@ -524,8 +536,8 @@ namespace Constellation.Editor.UI
             UpdateStatus(graph);
             _viewMenu.text = view == View.Links ? "Links" : view == View.Constellation ? "Constellation"
                 : view == View.Map ? "Project map" : view == View.Impact ? "Impact"
-                : view == View.Path ? "Path" : "Unused assets";
-            _targetField.style.display = view != View.Map && view != View.Unused ? DisplayStyle.Flex : DisplayStyle.None;
+                : view == View.Path ? "Path" : view == View.Problems ? "Problems" : "Unused assets";
+            _targetField.style.display = view != View.Map && view != View.Unused && view != View.Problems ? DisplayStyle.Flex : DisplayStyle.None;
             _pathField.style.display = view == View.Path ? DisplayStyle.Flex : DisplayStyle.None;
             _followToggle.style.display = _targetField.style.display; // only the views centered on an asset follow it
             _graphToolbar.style.display = view == View.Constellation || view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
@@ -566,6 +578,11 @@ namespace Constellation.Editor.UI
             if (view == View.Unused)
             {
                 BuildUnusedView();
+                return;
+            }
+            if (view == View.Problems)
+            {
+                BuildProblemsView(graph);
                 return;
             }
             if (view == View.Map)
@@ -1381,6 +1398,105 @@ namespace Constellation.Editor.UI
                 }
                 _content.Add(section);
             }
+        }
+
+        /// <summary>One section per sort of problem; the sorts without any are left out.</summary>
+        private void BuildProblemsView(DependencyGraph graph)
+        {
+            List<Edge> missing = ProblemAnalysis.FindMissing(graph);
+            List<DependencyCycle> cycles = ProblemAnalysis.FindCycles(graph);
+            ScriptAssemblies assemblies = GetScriptAssemblies();
+            // Only references written in an .asmdef of the project: Assembly-CSharp references the others by itself.
+            List<(string from, string to)> references = ProblemAnalysis.FindUnusedReferences(graph, assemblies.GetAssembly,
+                assemblies.References.Where(r => ScriptAssemblies.GetDefinitionPath(r.from)?.StartsWith("Assets/", System.StringComparison.Ordinal) == true));
+            List<(Node node, int uses, int usedBy)> hubs = ProblemAnalysis.FindHubs(graph);
+            if (missing.Count + cycles.Count + references.Count + hubs.Count == 0)
+            {
+                AddMessage("No problem found: no missing reference, circular dependency, unused assembly reference or highly connected type.");
+                return;
+            }
+
+            AddProblems("Missing references", "The asset no longer exists, or a name in code matches nothing.", missing, link =>
+            {
+                graph.TryGetNode(link.SourceId, out Node source);
+                VisualElement entry = CreateRow(source, link, LinkDirection.Dependents, new Ancestry(null, null));
+                bool unresolved = link.TargetId.StartsWith("unresolved:", System.StringComparison.Ordinal);
+                Label tag = CreateTag(unresolved ? "unresolved" : "missing", "cst-tag--missing");
+                tag.tooltip = graph.TryGetNode(link.TargetId, out Node target) ? target.Path : link.TargetId;
+                entry.Q(className: "cst-row").Add(tag);
+                return entry;
+            });
+
+            AddProblems("Circular dependencies", "Elements that depend on each other: none can be changed, moved or tested alone.", cycles, cycle =>
+            {
+                Foldout loop = new() { text = $"{cycle.Members.Count} elements: {string.Join(", ", cycle.Members.Take(4).Select(n => n.Name))}"
+                    + (cycle.Members.Count > 4 ? "…" : string.Empty), value = false };
+                bool filled = false;
+                loop.RegisterValueChangedCallback(evt =>
+                {
+                    if (evt.target != loop || !evt.newValue || filled)
+                        return;
+                    filled = true;
+                    loop.Add(CreateRow(cycle.Members[0], null, LinkDirection.Dependencies, new Ancestry(null, null)));
+                    int level = 1;
+                    foreach (Edge link in cycle.Links.Take(MaxChildrenShown))
+                    {
+                        // Each row says how the one above uses it; the last one is the first again.
+                        graph.TryGetNode(link.TargetId, out Node node);
+                        VisualElement row = CreateRow(node, link, LinkDirection.Dependencies, new Ancestry(link.SourceId, null));
+                        row.style.marginLeft = 14f * System.Math.Min(level++, 10);
+                        loop.Add(row);
+                    }
+                    int others = cycle.Members.Count - cycle.Links.Count;
+                    if (others > 0)
+                    {
+                        Label more = new($"A shortest loop; {others} more elements are tied to it by other loops.");
+                        more.AddToClassList("cst-more");
+                        loop.Add(more);
+                    }
+                });
+                return loop;
+            });
+
+            AddProblems("Unused assembly references", "Declared in an .asmdef, but the scan sees no link that needs them. "
+                + "It does not see every use (method calls, local variables…): check that the code compiles after removing one.", references, reference =>
+            {
+                VisualElement row = new() { tooltip = "Click to ping the assembly definition" };
+                row.AddToClassList("cst-row");
+                Label name = new($"{reference.from} → {reference.to}");
+                name.AddToClassList("cst-name");
+                row.Add(name);
+                row.RegisterCallback<ClickEvent>(_ => EditorGUIUtility.PingObject(
+                    AssetDatabase.LoadMainAssetAtPath(ScriptAssemblies.GetDefinitionPath(reference.from))));
+                return row;
+            });
+
+            AddProblems("Highly connected types", $"At least {ProblemAnalysis.HubLinks} links with other code: a change there spreads far. Not always a fault.", hubs, hub =>
+            {
+                VisualElement entry = CreateRow(hub.node, null, LinkDirection.Dependents, new Ancestry(null, null));
+                entry.Q(className: "cst-row").Add(CreateTag($"uses {hub.uses} · used by {hub.usedBy}", null));
+                return entry;
+            });
+        }
+
+        private void AddProblems<T>(string title, string explanation, List<T> problems, System.Func<T, VisualElement> createRow)
+        {
+            if (problems.Count == 0)
+                return;
+            Foldout section = new() { text = $"{title} ({problems.Count})", value = true };
+            section.AddToClassList("cst-section");
+            Label why = new(explanation);
+            why.AddToClassList("cst-message");
+            section.Add(why);
+            foreach (T problem in problems.Take(MaxChildrenShown))
+                section.Add(createRow(problem));
+            if (problems.Count > MaxChildrenShown)
+            {
+                Label more = new($"… {problems.Count - MaxChildrenShown} more");
+                more.AddToClassList("cst-more");
+                section.Add(more);
+            }
+            _content.Add(section);
         }
 
         private void BuildUnusedView()
