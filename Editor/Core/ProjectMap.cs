@@ -93,6 +93,11 @@ namespace Constellation.Editor.Core
 
             public EdgeKind Kinds { get; internal set; }
 
+            /// <summary>Asset links that break an architecture rule, and the first of them.</summary>
+            public int Violations { get; internal set; }
+
+            public Edge FirstViolation { get; internal set; }
+
             /// <summary>A few of the asset links aggregated into this one (the first ones met), to describe it.</summary>
             public List<Edge> Samples { get; } = new();
         }
@@ -296,7 +301,8 @@ namespace Constellation.Editor.Core
         }
 
         /// <summary>Links between visible items; links inside one item are dropped, parallel ones are merged.</summary>
-        public List<Link> AggregateLinks(IEnumerable<Item> visibleItems, Func<Edge, bool> edgeFilter = null)
+        public List<Link> AggregateLinks(IEnumerable<Item> visibleItems, Func<Edge, bool> edgeFilter = null,
+            Func<Edge, bool> breaksRule = null)
         {
             HashSet<string> visibleIds = new HashSet<string>(visibleItems.Select(i => i.Id), StringComparer.Ordinal);
             Dictionary<string, string> itemOfNode = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -315,6 +321,11 @@ namespace Constellation.Editor.Core
                     links[(from, to)] = link = new Link(from, to);
                 link.Count++;
                 link.Kinds |= edge.Kinds;
+                if (breaksRule?.Invoke(edge) == true)
+                {
+                    link.Violations++;
+                    link.FirstViolation ??= edge;
+                }
                 if (link.Samples.Count < MaxSamples)
                     link.Samples.Add(edge);
             }

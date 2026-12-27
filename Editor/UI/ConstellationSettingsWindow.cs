@@ -1,4 +1,9 @@
+using System.Collections.Generic;
+using System.Linq;
+using Constellation.Editor.Core;
+using Constellation.Editor.Index;
 using UnityEditor;
+using UnityEditor.IMGUI.Controls;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -11,11 +16,125 @@ namespace Constellation.Editor.UI
     /// </summary>
     public sealed class ConstellationSettingsWindow : EditorWindow
     {
+        [MenuItem("Window/Constellation/Settings", false, 2100)] // apart, below the views
         public static void Open()
         {
             ConstellationSettingsWindow window = GetWindow<ConstellationSettingsWindow>(utility: true, title: "Constellation Settings");
-            window.minSize = new Vector2(340f, 200f);
+            window.minSize = new Vector2(480f, 200f);
             window.Show();
+        }
+
+        private VisualElement _rulesList;
+        private IReadOnlyList<ArchitectureRule> _shownRules;
+        private List<ArchitectureRule> _editedRules;
+
+        /// <summary>The rules file may have changed meanwhile (pulled from version control): never edit an old copy.</summary>
+        private void OnFocus()
+        {
+            if (_rulesList != null && ConstellationRules.Get() != _shownRules)
+                LoadRules();
+        }
+
+        private void LoadRules()
+        {
+            _shownRules = ConstellationRules.Get();
+            _editedRules = _shownRules.Select(r => new ArchitectureRule { from = r.from, to = r.to }).ToList();
+            BuildRules();
+        }
+
+        private void SaveRules()
+        {
+            ConstellationRules.Save(_editedRules); // rules still missing a side stay in this window only
+            _shownRules = ConstellationRules.Get();
+        }
+
+        /// <summary>A side of a rule: its name, typed or picked in the list of what the index holds.</summary>
+        private void AddRuleSide(VisualElement row, string value, System.Action<string> set)
+        {
+            TextField field = new()
+            {
+                value = value,
+                isDelayed = true,
+                tooltip = "A folder (\"Assets/Scripts/UI\"), an assembly (\"Game.Runtime\") or a namespace (\"Game.UI\").",
+            };
+            field.RegisterValueChangedCallback(evt =>
+            {
+                set(evt.newValue.Trim());
+                SaveRules();
+            });
+            row.Add(field);
+
+            Button pick = new() { text = "▾" };
+            pick.clicked += () =>
+            {
+                if (ConstellationIndex.Graph == null)
+                    ShowNotification(new GUIContent("Scan the project first (Constellation window)"));
+                else
+                    new RuleNameDropdown(name => field.value = name).Show(field.worldBound);
+            };
+            pick.tooltip = "Pick a folder, an assembly or a namespace";
+            row.Add(pick);
+        }
+
+        /// <summary>Searchable list of the folders, assemblies and namespaces of the index.</summary>
+        private sealed class RuleNameDropdown : AdvancedDropdown
+        {
+            private readonly System.Action<string> _picked;
+
+            public RuleNameDropdown(System.Action<string> picked) : base(new AdvancedDropdownState())
+            {
+                _picked = picked;
+                minimumSize = new Vector2(320f, 300f);
+            }
+
+            protected override AdvancedDropdownItem BuildRoot()
+            {
+                (List<string> folders, List<string> assemblies, List<string> namespaces) =
+                    ArchitectureRules.GetNames(ConstellationIndex.Graph, ScriptAssemblies.Build().GetAssembly);
+                AdvancedDropdownItem root = new("Folder, assembly or namespace");
+                foreach ((string title, List<string> names) in new[] { ("Folders", folders), ("Assemblies", assemblies), ("Namespaces", namespaces) })
+                {
+                    if (names.Count == 0)
+                        continue;
+                    AdvancedDropdownItem group = new(title);
+                    foreach (string name in names)
+                        group.AddChild(new AdvancedDropdownItem(name));
+                    root.AddChild(group);
+                }
+                return root;
+            }
+
+            protected override void ItemSelected(AdvancedDropdownItem item) => _picked(item.name);
+        }
+
+        private void BuildRules()
+        {
+            _rulesList.Clear();
+            if (ConstellationRules.Error != null)
+            {
+                _rulesList.Add(new HelpBox(ConstellationRules.Error, HelpBoxMessageType.Error));
+                return;
+            }
+            foreach (ArchitectureRule rule in _editedRules)
+            {
+                VisualElement row = new();
+                row.AddToClassList("cst-rule");
+                AddRuleSide(row, rule.from, name => rule.from = name);
+                row.Add(new Label("must not depend on"));
+                AddRuleSide(row, rule.to, name => rule.to = name);
+                row.Add(new Button(() =>
+                {
+                    _editedRules.Remove(rule);
+                    SaveRules();
+                    BuildRules();
+                }) { text = "×", tooltip = "Remove this rule" });
+                _rulesList.Add(row);
+            }
+            _rulesList.Add(new Button(() =>
+            {
+                _editedRules.Add(new ArchitectureRule());
+                BuildRules();
+            }) { text = "Add a rule" });
         }
 
         private void CreateGUI()
@@ -94,6 +213,15 @@ namespace Constellation.Editor.UI
             };
             summaries.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkSummaries = evt.newValue);
             links.Add(summaries);
+
+            // ---------- Architecture rules ----------
+            VisualElement rules = AddSection(sections, "Architecture rules (shared with the team)");
+            Label where = new($"Saved in {ConstellationRules.FilePath}: commit it. Links that break a rule are red on the maps and listed in Problems.");
+            where.AddToClassList("cst-message");
+            rules.Add(where);
+            _rulesList = new VisualElement();
+            rules.Add(_rulesList);
+            LoadRules();
 
             ConstellationSettings.Changed += OnChanged;
             rootVisualElement.RegisterCallback<DetachFromPanelEvent>(_ => ConstellationSettings.Changed -= OnChanged);

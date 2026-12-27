@@ -29,6 +29,9 @@ namespace Constellation.Editor.UI
         public static readonly Color Highlight = new Color32(255, 230, 120, 255);
         public static readonly Color Unused = new Color32(239, 71, 111, 255);
 
+        /// <summary>Links that break an architecture rule.</summary>
+        public static readonly Color BrokenRule = new Color32(255, 40, 40, 255);
+
         /// <summary>Items of the same assembly as the hovered one, and declared assembly references.</summary>
         public static readonly Color Assembly = new Color32(255, 159, 67, 255);
 

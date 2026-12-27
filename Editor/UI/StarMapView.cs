@@ -880,6 +880,12 @@ namespace Constellation.Editor.UI
             {
                 strands.Add(ConstellationPalette.Assembly);
             }
+            else if (link.BreaksRule)
+            {
+                strands.Add(ConstellationPalette.BrokenRule);
+                if (!IsFocused)
+                    lineAlpha = arrowAlpha = 1f;
+            }
             else
             {
                 foreach (EdgeKind kind in ConstellationPalette.Split(link.Kinds & _model.VisibleKinds))
@@ -891,6 +897,8 @@ namespace Constellation.Editor.UI
             float width = link.Declared
                 ? 1f
                 : Mathf.Clamp(1f + Mathf.Log(link.Count, 2f) * 0.7f, 1f, 6f);
+            if (link.BreaksRule)
+                width += 1f;
             if (touchesHover)
                 width *= link == _hoveredLink ? 1.8f : 1.4f;
             float strandWidth = strands.Count > 1 ? Mathf.Max(1.2f, width * 0.75f) : width;
@@ -1552,6 +1560,8 @@ namespace Constellation.Editor.UI
                 linksRow.Add(CreateLinkEntry(ConstellationPalette.GetKindColor(kind), ConstellationPalette.GetKindLabel(kind)));
             if (declared)
                 linksRow.Add(CreateLinkEntry(ConstellationPalette.Assembly, "Declared, unused (dashed)"));
+            if (_model.Links.Any(l => l.BreaksRule))
+                linksRow.Add(CreateLinkEntry(ConstellationPalette.BrokenRule, "Breaks a rule"));
             _legend.Add(linksRow);
             IgnorePointer(_legend);
         }

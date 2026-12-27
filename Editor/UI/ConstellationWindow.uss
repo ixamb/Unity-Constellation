@@ -630,6 +630,16 @@
     margin-left: 12px;
 }
 
+.cst-rule {
+    flex-direction: row;
+    align-items: center;
+}
+
+.cst-rule > TextField {
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
 .cst-settings-version {
     -unity-text-align: middle-right;
     font-size: 10px;

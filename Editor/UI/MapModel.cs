@@ -188,6 +188,9 @@ namespace Constellation.Editor.UI
         /// <summary>A declared dependency (assembly reference) rather than an observed one: drawn dashed.</summary>
         public bool Declared;
 
+        /// <summary>At least one of the asset links breaks an architecture rule: drawn red.</summary>
+        public bool BreaksRule;
+
         /// <summary>Multi-line text shown when the link is hovered (kinds, ends, where it comes from).</summary>
         public string Info;
     }

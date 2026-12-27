@@ -24,7 +24,8 @@ namespace Constellation.Editor.UI
         /// <param name="assemblyOf">Assembly of a script (null for other assets), shown in its details.</param>
         public static (MapModel model, ForceLayout layout) FromNeighborhood(Neighborhood neighborhood,
             IReadOnlyDictionary<string, SavedPosition> saved = null, Func<Node, string> assemblyOf = null,
-            NodeStyle nodeStyle = NodeStyle.Circles, Func<Node, BuildStatus> buildStatusOf = null, bool physics = true)
+            NodeStyle nodeStyle = NodeStyle.Circles, Func<Node, BuildStatus> buildStatusOf = null, bool physics = true,
+            IReadOnlyDictionary<Edge, ArchitectureRule> violations = null)
         {
             MapModel model = new() { NodeStyle = nodeStyle };
             Dictionary<string, int> degree = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -68,12 +69,16 @@ namespace Constellation.Editor.UI
             Dictionary<string, Node> nodesById = neighborhood.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
             foreach (Edge edge in neighborhood.Edges)
             {
+                ArchitectureRule broken = null;
+                violations?.TryGetValue(edge, out broken);
                 model.Links.Add(new MapLink
                 {
                     From = edge.SourceId,
                     To = edge.TargetId,
                     Kinds = edge.Kinds,
-                    Info = DescribeLink(NameOf(edge.SourceId), NameOf(edge.TargetId), edge.Kinds, 1, new[] { edge }, NameOf),
+                    Info = DescribeLink(NameOf(edge.SourceId), NameOf(edge.TargetId), edge.Kinds, 1, new[] { edge }, NameOf)
+                        + (broken != null ? $"\nBreaks a rule: {broken}" : string.Empty),
+                    BreaksRule = broken != null,
                 });
             }
 
@@ -164,6 +169,7 @@ namespace Constellation.Editor.UI
         /// <param name="assemblyOf">Assembly of a script (null for other assets), shown in its details.</param>
         /// <param name="grouping">How the map's groups are organized (folders, assemblies or namespaces), for labels and texts.</param>
         /// <param name="declaredReferences">Assembly references (from, to) drawn dashed when no observed link already joins them.</param>
+        /// <param name="violations">Links that break an architecture rule, drawn red; null when there is none.</param>
         /// <param name="physics">False: every item is placed at once, without simulation (see <see cref="StaticLayout"/>).</param>
         /// <param name="zones">Outline open groups as zones, and keep their members together in the layout.</param>
         public static (MapModel model, ForceLayout layout) FromProjectMap(ProjectMap map, ICollection<string> expanded,
@@ -171,10 +177,10 @@ namespace Constellation.Editor.UI
             Func<Node, string> assemblyOf = null, MapGrouping grouping = MapGrouping.Folders,
             IEnumerable<(string from, string to)> declaredReferences = null, bool zones = false,
             NodeStyle nodeStyle = NodeStyle.Circles, IReadOnlyDictionary<string, string> assemblyFolders = null,
-            bool physics = true)
+            bool physics = true, IReadOnlyDictionary<Edge, ArchitectureRule> violations = null)
         {
             List<ProjectMap.Item> visible = map.GetVisibleItems(expanded);
-            List<ProjectMap.Link> links = map.AggregateLinks(visible, edgeFilter);
+            List<ProjectMap.Link> links = map.AggregateLinks(visible, edgeFilter, violations != null ? violations.ContainsKey : null);
             Dictionary<string, int> degree = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (ProjectMap.Link link in links)
             {
@@ -245,7 +251,10 @@ namespace Constellation.Editor.UI
                     Kinds = link.Kinds,
                     Count = link.Count,
                     Info = DescribeLink(labels[link.From], labels[link.To], link.Kinds, link.Count, link.Samples,
-                        id => map.Graph.TryGetNode(id, out Node node) ? node.Name : id),
+                        id => map.Graph.TryGetNode(id, out Node node) ? node.Name : id)
+                        + (link.Violations == 0 ? string.Empty
+                            : $"\n{(link.Violations == 1 ? "1 link breaks a rule" : $"{link.Violations} links break a rule")}: {violations[link.FirstViolation]}"),
+                    BreaksRule = link.Violations > 0,
                 });
             }
 

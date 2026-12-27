@@ -254,6 +254,7 @@ namespace Constellation.Editor.UI
             LoadPreferences();
             ConstellationIndex.Changed += Refresh;
             ConstellationSettings.Changed += OnSettingsChanged;
+            ConstellationRules.Changed += Refresh;
             _shownNodeStyle = ConstellationSettings.NodeStyle;
         }
 
@@ -262,6 +263,7 @@ namespace Constellation.Editor.UI
             SavePreferences();
             ConstellationIndex.Changed -= Refresh;
             ConstellationSettings.Changed -= OnSettingsChanged;
+            ConstellationRules.Changed -= Refresh;
             SaveShownLayout();
             ConstellationLayouts.Flush();
         }
@@ -611,7 +613,8 @@ namespace Constellation.Editor.UI
                 ScriptAssemblies assemblies = GetScriptAssemblies();
                 BuildAnalysis build = ConstellationIndex.GetBuildAnalysis(assemblies.IsRuntime);
                 (MapModel model, ForceLayout layout) = MapModelBuilder.FromNeighborhood(BuildNeighborhood(graph, target), saved,
-                    assemblies.GetAssembly, ConstellationSettings.NodeStyle, build != null ? build.GetStatus : null, physics);
+                    assemblies.GetAssembly, ConstellationSettings.NodeStyle, build != null ? build.GetStatus : null, physics,
+                    CheckRules(graph).Violations);
                 model.ShowBuildStatus = showBuildStatus;
                 ApplyRestyle(layout);
                 model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
@@ -995,6 +998,23 @@ namespace Constellation.Editor.UI
             return _scriptAssemblies;
         }
 
+        // Checked again when the index or the rules change.
+        private RuleReport _ruleReport;
+        private int _ruleReportRevision = -1;
+        private IReadOnlyList<ArchitectureRule> _ruleReportRules;
+
+        private RuleReport CheckRules(DependencyGraph graph)
+        {
+            IReadOnlyList<ArchitectureRule> rules = ConstellationRules.Get();
+            if (_ruleReport == null || _ruleReportRevision != ConstellationIndex.Revision || _ruleReportRules != rules)
+            {
+                _ruleReport = ArchitectureRules.Check(graph, rules, GetScriptAssemblies().GetAssembly);
+                _ruleReportRevision = ConstellationIndex.Revision;
+                _ruleReportRules = rules;
+            }
+            return _ruleReport;
+        }
+
         private ProjectMap GetProjectMap(DependencyGraph graph)
         {
             if (_projectMap == null || _projectMapRevision != ConstellationIndex.Revision || _projectMapHiddenKinds != hiddenKinds
@@ -1081,7 +1101,7 @@ namespace Constellation.Editor.UI
                 edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0, previous, highlightUnused,
                 assemblies.GetAssembly, mapGrouping, byAssembly && showAssemblyReferences ? assemblies.References : null,
                 zones: showZones, nodeStyle: ConstellationSettings.NodeStyle, assemblyFolders: assemblies.DefinitionFolders,
-                physics: physics);
+                physics: physics, violations: CheckRules(graph).Violations);
             ApplyRestyle(layout);
             model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
             bool arranged = _arrangeZonesRequested && layout.GroupCount > 0;
@@ -1410,11 +1430,43 @@ namespace Constellation.Editor.UI
             List<(string from, string to)> references = ProblemAnalysis.FindUnusedReferences(graph, assemblies.GetAssembly,
                 assemblies.References.Where(r => ScriptAssemblies.GetDefinitionPath(r.from)?.StartsWith("Assets/", System.StringComparison.Ordinal) == true));
             List<(Node node, int uses, int usedBy)> hubs = ProblemAnalysis.FindHubs(graph);
-            if (missing.Count + cycles.Count + references.Count + hubs.Count == 0)
+            RuleReport rules = CheckRules(graph);
+            _content.Add(new Button(ConstellationSettingsWindow.Open)
             {
-                AddMessage("No problem found: no missing reference, circular dependency, unused assembly reference or highly connected type.");
+                text = "Edit rules",
+                tooltip = "Architecture rules of the project, in the settings: what must not depend on what",
+                style = { alignSelf = Align.FlexStart },
+            });
+            if (ConstellationRules.Error != null)
+                AddMessage(ConstellationRules.Error);
+            if (missing.Count + cycles.Count + references.Count + hubs.Count + rules.Violations.Count + rules.Unmatched.Count == 0)
+            {
+                AddMessage("No problem found: no broken architecture rule, missing reference, circular dependency, unused assembly reference or highly connected type.");
                 return;
             }
+
+            foreach (IGrouping<ArchitectureRule, Edge> broken in rules.Violations.GroupBy(v => v.Value, v => v.Key))
+            {
+                AddProblems($"Broken rule: {broken.Key}", "Links that the architecture rules of the project forbid (see the settings).", broken.ToList(), link =>
+                {
+                    graph.TryGetNode(link.SourceId, out Node source);
+                    graph.TryGetNode(link.TargetId, out Node target);
+                    VisualElement entry = CreateRow(source, link, LinkDirection.Dependencies, new Ancestry(null, null));
+                    Label uses = new($"uses {target.Name}") { enableRichText = false, tooltip = target.Path };
+                    uses.AddToClassList("cst-summary");
+                    uses.AddToClassList("cst-summary--row");
+                    entry.Insert(1, uses); // right under the name
+                    return entry;
+                });
+            }
+
+            AddProblems("Rules that check nothing", "One side matches no folder, assembly or namespace of the index: a typo, or something renamed.",
+                rules.Unmatched, unmatched =>
+                {
+                    Label row = new($"{unmatched.rule}: \"{unmatched.side}\" not found") { enableRichText = false };
+                    row.AddToClassList("cst-row");
+                    return row;
+                });
 
             AddProblems("Missing references", "The asset no longer exists, or a name in code matches nothing.", missing, link =>
             {
