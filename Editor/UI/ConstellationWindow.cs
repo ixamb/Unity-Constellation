@@ -25,6 +25,7 @@ namespace Constellation.Editor.UI
             Unused,
             Constellation,
             Map,
+            Impact,
         }
 
         /// <summary>"Expand one level" stops before the map shows more items than this.</summary>
@@ -176,6 +177,14 @@ namespace Constellation.Editor.UI
             Open().FocusOn(AssetDatabase.AssetPathToGUID(path), scanIfNeeded: true, View.Constellation);
         }
 
+        [MenuItem("Assets/Constellation/Show Impact", false, 2002)]
+        private static void ShowImpactForSelection()
+        {
+            string path = AssetDatabase.GetAssetPath(Selection.activeObject);
+            Open().FocusOn(AssetDatabase.AssetPathToGUID(path), scanIfNeeded: true, View.Impact);
+        }
+
+        [MenuItem("Assets/Constellation/Show Impact", true)]
         [MenuItem("Assets/Constellation/Show Links", true)]
         [MenuItem("Assets/Constellation/Show Constellation", true)]
         private static bool ValidateShowLinksForSelection()
@@ -284,6 +293,8 @@ namespace Constellation.Editor.UI
                 _ => view == View.Constellation ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _viewMenu.menu.AppendAction("Project map", _ => SetView(View.Map),
                 _ => view == View.Map ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _viewMenu.menu.AppendAction("Impact", _ => SetView(View.Impact),
+                _ => view == View.Impact ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _viewMenu.menu.AppendAction("Unused assets", _ => SetView(View.Unused),
                 _ => view == View.Unused ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             toolbar.Add(_viewMenu);
@@ -477,8 +488,8 @@ namespace Constellation.Editor.UI
             _scanButton.text = graph == null ? "Scan" : "Rescan";
             UpdateStatus(graph);
             _viewMenu.text = view == View.Links ? "Links" : view == View.Constellation ? "Constellation"
-                : view == View.Map ? "Project map" : "Unused assets";
-            _targetField.style.display = view == View.Links || view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
+                : view == View.Map ? "Project map" : view == View.Impact ? "Impact" : "Unused assets";
+            _targetField.style.display = view == View.Links || view == View.Constellation || view == View.Impact ? DisplayStyle.Flex : DisplayStyle.None;
             _followToggle.style.display = _targetField.style.display; // only the views centered on an asset follow it
             _graphToolbar.style.display = view == View.Constellation || view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
             _constellationControls.style.display = view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
@@ -554,6 +565,11 @@ namespace Constellation.Editor.UI
             }
 
             _content.Add(CreateHeader(target));
+            if (view == View.Impact)
+            {
+                BuildImpactView(graph, target);
+                return;
+            }
             if (!target.InScope)
                 AddMessage("This asset is outside the scanned scope: its own dependencies were not collected.");
             _content.Add(CreateSection("Dependencies", target, LinkDirection.Dependencies));
@@ -1118,6 +1134,7 @@ namespace Constellation.Editor.UI
                 }
                 menu.AppendAction("Center here", _ => FocusOn(item.Node.Id, scanIfNeeded: false));
                 menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
+                menu.AppendAction("Show impact", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
                 return;
             }
 
@@ -1136,6 +1153,7 @@ namespace Constellation.Editor.UI
             {
                 menu.AppendAction("Show constellation", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Constellation));
                 menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
+                menu.AppendAction("Show impact", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
             }
             else
             {
@@ -1209,6 +1227,46 @@ namespace Constellation.Editor.UI
             Object asset = AssetDatabase.LoadMainAssetAtPath(path);
             if (asset != null)
                 EditorGUIUtility.PingObject(asset);
+        }
+
+        /// <summary>Everything that depends on the target, directly or not, by kind, closest first.</summary>
+        private void BuildImpactView(DependencyGraph graph, Node target)
+        {
+            List<ImpactedNode> impacted = ImpactAnalysis.Find(graph, target.Id);
+            int direct = impacted.Count(n => n.Distance == 1);
+            AddMessage(impacted.Count == 0
+                ? "No link found from anything else to this element. Uses the scan cannot see (names built in code, reflection…) are not listed."
+                : $"{impacted.Count} elements may be affected if you change or delete it: {direct} directly, "
+                  + $"{impacted.Count - direct} through others. Uses the scan cannot see (names built in code, reflection…) are not listed.");
+            if (target.IsCodeType && target.FileTypeCount > 1)
+                AddMessage($"Its file declares {target.FileTypeCount} types; only the impact of {target.Name} is listed.");
+
+            foreach (IGrouping<NodeKind, ImpactedNode> group in impacted.GroupBy(n => n.Node.Kind).OrderBy(g => g.Key))
+            {
+                Foldout section = new() { text = $"{group.Key} ({group.Count()})", value = true };
+                section.AddToClassList("cst-section");
+                foreach (ImpactedNode item in group.Take(MaxChildrenShown))
+                {
+                    VisualElement entry = CreateRow(item.Node, item.Edge, LinkDirection.Dependents, new Ancestry(target.Id, null));
+                    if (item.Distance > 1)
+                    {
+                        // What it depends on, step by step, down to the target.
+                        string through = "through " + string.Join(" › ", item.Through.Select(n => n.Name));
+                        Label way = new(through) { enableRichText = false, tooltip = through };
+                        way.AddToClassList("cst-summary");
+                        way.AddToClassList("cst-summary--row");
+                        entry.Insert(1, way); // right under the name
+                    }
+                    section.Add(entry);
+                }
+                if (group.Count() > MaxChildrenShown)
+                {
+                    Label more = new($"… {group.Count() - MaxChildrenShown} more");
+                    more.AddToClassList("cst-more");
+                    section.Add(more);
+                }
+                _content.Add(section);
+            }
         }
 
         private void BuildUnusedView()
@@ -1452,6 +1510,7 @@ namespace Constellation.Editor.UI
             row.AddManipulator(new ContextualMenuManipulator(evt =>
             {
                 evt.menu.AppendAction("Show links of this asset", _ => FocusOn(node.Id, scanIfNeeded: false, View.Links));
+                evt.menu.AppendAction("Show impact", _ => FocusOn(node.Id, scanIfNeeded: false, View.Impact));
                 evt.menu.AppendAction("Show in constellation", _ => FocusOn(node.Id, scanIfNeeded: false, View.Constellation));
                 evt.menu.AppendAction("Select in Project", _ =>
                 {
