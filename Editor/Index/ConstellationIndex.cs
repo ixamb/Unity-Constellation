@@ -301,22 +301,63 @@ namespace Constellation.Editor.Index
 
         private static void Save()
         {
-            if (_snapshot == null)
-                return;
+            if (_snapshot != null)
+                Write(CachePath);
+        }
+
+        private static bool Write(string path)
+        {
             try
             {
                 Directory.CreateDirectory(CacheDirectory);
-                string temporary = CachePath + ".tmp";
+                string temporary = path + ".tmp";
                 using (BufferedStream stream = new(File.Create(temporary), 1 << 16))
                     IndexSerializer.Write(stream, _snapshot);
-                if (File.Exists(CachePath))
-                    File.Delete(CachePath);
-                File.Move(temporary, CachePath);
+                if (File.Exists(path))
+                    File.Delete(path);
+                File.Move(temporary, path);
+                return true;
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
-                Debug.LogWarning($"[Constellation] Could not save the index cache: {exception.Message}");
+                Debug.LogWarning($"[Constellation] Could not save {path}: {exception.Message}");
+                return false;
             }
+        }
+
+        // ---------- Reference scan (compared with the current one) ----------
+
+        private static string ReferencePath => Path.Combine(CacheDirectory, "reference.bin");
+        private static IndexSnapshot _reference;
+
+        /// <summary>When the reference was saved, or null when there is none.</summary>
+        public static DateTime? ReferenceTime => File.Exists(ReferencePath) ? File.GetLastWriteTime(ReferencePath) : (DateTime?)null;
+
+        /// <summary>Keeps the current index as the reference, in place of the previous one.</summary>
+        public static bool SaveReference()
+        {
+            if (Graph == null || !Write(ReferencePath))
+                return false;
+            _reference = null; // read again: the current graph goes on changing
+            return true;
+        }
+
+        /// <summary>The saved reference; null with the reason in <paramref name="error"/> when it cannot be read.</summary>
+        public static IndexSnapshot GetReference(out string error)
+        {
+            error = null;
+            if (_reference != null)
+                return _reference;
+            try
+            {
+                using (BufferedStream stream = new(File.OpenRead(ReferencePath), 1 << 16))
+                    _reference = IndexSerializer.Read(stream);
+            }
+            catch (Exception exception) when (exception is InvalidDataException || exception is IOException || exception is UnauthorizedAccessException)
+            {
+                error = exception.Message;
+            }
+            return _reference;
         }
 
         /// <summary>Forgets the index and deletes its cache file (Library/Constellation/index.bin).</summary>

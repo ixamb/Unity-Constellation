@@ -28,6 +28,7 @@ namespace Constellation.Editor.UI
             Impact,
             Path,
             Problems,
+            Changes,
         }
 
         /// <summary>"Expand one level" stops before the map shows more items than this.</summary>
@@ -178,6 +179,15 @@ namespace Constellation.Editor.UI
             window.SetView(View.Problems);
         }
 
+        [MenuItem("Window/Constellation/Changes")]
+        private static void OpenChanges()
+        {
+            ConstellationWindow window = Open();
+            if (ConstellationIndex.Graph == null)
+                ConstellationIndex.Rebuild(window.CurrentScope);
+            window.SetView(View.Changes);
+        }
+
         [MenuItem("Assets/Constellation/Show Links", false, 2000)]
         private static void ShowLinksForSelection()
         {
@@ -236,7 +246,7 @@ namespace Constellation.Editor.UI
             targetGuid = ResolveTarget(guid);
             if (showView.HasValue)
                 view = showView.Value;
-            else if (view == View.Unused || view == View.Map || view == View.Problems)
+            else if (view == View.Unused || view == View.Map || view == View.Problems || view == View.Changes)
                 view = View.Links;
             if (scanIfNeeded && ConstellationIndex.Graph == null)
                 ConstellationIndex.Rebuild(CurrentScope); // raises Changed, which refreshes
@@ -329,6 +339,8 @@ namespace Constellation.Editor.UI
                 _ => view == View.Path ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _viewMenu.menu.AppendAction("Problems", _ => SetView(View.Problems),
                 _ => view == View.Problems ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _viewMenu.menu.AppendAction("Changes since a reference scan", _ => SetView(View.Changes),
+                _ => view == View.Changes ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _viewMenu.menu.AppendAction("Unused assets", _ => SetView(View.Unused),
                 _ => view == View.Unused ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             toolbar.Add(_viewMenu);
@@ -538,8 +550,9 @@ namespace Constellation.Editor.UI
             UpdateStatus(graph);
             _viewMenu.text = view == View.Links ? "Links" : view == View.Constellation ? "Constellation"
                 : view == View.Map ? "Project map" : view == View.Impact ? "Impact"
-                : view == View.Path ? "Path" : view == View.Problems ? "Problems" : "Unused assets";
-            _targetField.style.display = view != View.Map && view != View.Unused && view != View.Problems ? DisplayStyle.Flex : DisplayStyle.None;
+                : view == View.Path ? "Path" : view == View.Problems ? "Problems"
+                : view == View.Changes ? "Changes" : "Unused assets";
+            _targetField.style.display = view != View.Map && view != View.Unused && view != View.Problems && view != View.Changes ? DisplayStyle.Flex : DisplayStyle.None;
             _pathField.style.display = view == View.Path ? DisplayStyle.Flex : DisplayStyle.None;
             _followToggle.style.display = _targetField.style.display; // only the views centered on an asset follow it
             _graphToolbar.style.display = view == View.Constellation || view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
@@ -585,6 +598,11 @@ namespace Constellation.Editor.UI
             if (view == View.Problems)
             {
                 BuildProblemsView(graph);
+                return;
+            }
+            if (view == View.Changes)
+            {
+                BuildChangesView(graph);
                 return;
             }
             if (view == View.Map)
@@ -1418,6 +1436,85 @@ namespace Constellation.Editor.UI
                 }
                 _content.Add(section);
             }
+        }
+
+        /// <summary>What differs between the reference scan and the current index.</summary>
+        private void BuildChangesView(DependencyGraph graph)
+        {
+            System.DateTime? time = ConstellationIndex.ReferenceTime;
+            bool upToDate = !ConstellationIndex.IsStale && !ConstellationIndex.CodeLinksPending;
+            Button save = new(() =>
+            {
+                // The previous reference cannot be made again.
+                if (time.HasValue && !EditorUtility.DisplayDialog("Constellation",
+                        $"Replace the reference of {time:g} with the project as it is now?", "Replace", "Cancel"))
+                    return;
+                if (!ConstellationIndex.SaveReference())
+                    ShowNotification(new GUIContent("The reference could not be saved (see the console)"));
+                Refresh();
+            })
+            {
+                text = "Set current state as reference",
+                tooltip = "Later scans are compared with it. Kept in Library/Constellation, on this computer only.",
+                style = { alignSelf = Align.FlexStart },
+            };
+            save.SetEnabled(upToDate);
+            _content.Add(save);
+            if (!upToDate)
+                AddMessage("The index is behind the project: update or rescan it first. What follows may be incomplete.");
+            if (!time.HasValue)
+            {
+                AddMessage("No reference yet. Save one now, change the project (or switch branch) and rescan: this view then lists the elements and links added or removed.");
+                return;
+            }
+
+            IndexSnapshot reference = ConstellationIndex.GetReference(out string error);
+            if (reference == null)
+            {
+                AddMessage($"The reference of {time:g} could not be read, save a new one: {error}");
+                return;
+            }
+            if (reference.Scope != ConstellationIndex.Scope)
+            {
+                AddMessage("The reference was scanned with another scope (packages, Plugins folders): rescan with the same one, or save a new reference.");
+                return;
+            }
+
+            ScanComparison changes = ScanComparison.Compare(reference.Graph, graph);
+            AddMessage(changes.IsEmpty ? $"No element or link changed since the reference of {time:g}."
+                : $"Since the reference of {time:g}: {changes.Added.Count} elements added, {changes.Removed.Count} removed, {changes.Moved.Count} moved; "
+                  + $"{changes.AddedLinks.Count} links added, {changes.RemovedLinks.Count} removed.");
+
+            Label PlainRow(string text)
+            {
+                Label row = new(text) { enableRichText = false };
+                row.AddToClassList("cst-row");
+                return row;
+            }
+
+            // Each graph names the ends of its own links: the target of a lost link may be gone.
+            VisualElement LinkRow(DependencyGraph of, Edge link, string verb)
+            {
+                graph.TryGetNode(link.SourceId, out Node source);
+                of.TryGetNode(link.TargetId, out Node target);
+                VisualElement entry = CreateRow(source, link, LinkDirection.Dependencies, new Ancestry(null, null));
+                Label uses = new($"{verb} {target.Name}") { enableRichText = false, tooltip = target.Path };
+                uses.AddToClassList("cst-summary");
+                uses.AddToClassList("cst-summary--row");
+                entry.Insert(1, uses);
+                return entry;
+            }
+
+            AddProblems("Links added", "Elements that were already there and now use something more.", changes.AddedLinks,
+                link => LinkRow(graph, link, "now uses"));
+            AddProblems("Links removed", "Elements still there that no longer use something.", changes.RemovedLinks,
+                link => LinkRow(reference.Graph, link, "no longer uses"));
+            AddProblems("Elements added", "Unfold one to see what it uses.", changes.Added,
+                node => CreateRow(node, null, LinkDirection.Dependencies, new Ancestry(null, null)));
+            AddProblems("Elements removed", "A renamed class counts as one removed and one added.", changes.Removed,
+                node => PlainRow($"{node.Name}  ({node.Path})"));
+            AddProblems("Elements moved or renamed", "Same element, other path.", changes.Moved,
+                move => PlainRow($"{move.before.Path} → {move.after.Path}"));
         }
 
         /// <summary>One section per sort of problem; the sorts without any are left out.</summary>
