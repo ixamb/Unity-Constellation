@@ -1,0 +1,132 @@
+# Constellation
+
+A Unity editor tool that maps the links between the assets, prefabs, scenes and code of a project: what uses what, what
+breaks if you change something, and what nothing uses.
+
+It never changes your assets, scenes or scripts. See [What it writes](#what-it-writes).
+
+## Install
+
+In Unity, open **Window > Package Manager**, choose **+ > Install package from git URL…** (*Add package from git URL…* in
+older versions) and enter:
+
+```
+https://github.com/ixamb/Unity-Constellation.git
+```
+
+The package declares Unity 2022.3 as its minimum version. It is developed on Unity 6.
+
+## Quick start
+
+1. Open **Window > Constellation > Project Map**. The first time, the project is scanned.
+2. Double-click a cluster to open a folder. Click an element to highlight its direct links.
+3. Right-click an element for its links, its impact, or its own constellation.
+
+You can also right-click an asset in the Project window and use the **Constellation** menu.
+
+The index then follows your changes. When a full scan is needed, the window says so: click **Rescan**.
+
+## Views
+
+| View | What it answers |
+|---|---|
+| **Links** | What does this asset use, and what uses it? Down to the object, component and field. |
+| **Constellation** | What surrounds this asset? A graph of its neighbors, up to the depth you choose. |
+| **Project map** | How is the project organized? Grouped by folder, assembly or namespace. |
+| **Impact** | What may be affected if I change or delete this, directly or not? |
+| **Path** | How are these two elements linked? A shortest chain, in each direction. |
+| **Problems** | What looks wrong? See [below](#problems). |
+| **Changes** | What was added, removed or moved since a scan I kept as a reference? |
+| **Unused assets** | What can no root of the project reach (scenes in build, Resources, Addressables…)? |
+
+Switch between them with the first menu of the window. The **?** button at the bottom right of the maps lists their controls.
+
+### Reading the maps
+
+- Each class, interface, struct, record, enum or delegate is an element of its own, with its own shape. The legend at the
+  bottom left names the shapes and link colors on screen.
+- On the map grouped by folder, folders that hold an `.asmdef` have a dashed orange outline and a badge.
+- To see one part only, right-click a zone or a cluster and choose **Show only…**.
+
+### Problems
+
+- **Broken rules**: links that your [architecture rules](#architecture-rules) forbid.
+- **Missing references**: the asset no longer exists, or a name in code (`Resources.Load`, `LoadScene`…) matches nothing.
+- **Circular dependencies**: elements that depend on each other.
+- **Unused assembly references**: declared in an `.asmdef`, but no known link needs them.
+- **Highly connected types**: 20 links or more with other code.
+
+## Architecture rules
+
+A rule says that one part of the project must not depend on another:
+
+> `Game.Gameplay` must not depend on `Game.UI`
+
+Add them in **Window > Constellation > Settings**, under *Architecture rules*. Each side is a folder or file
+(`Assets/Scripts/UI`), an assembly (`Game.Runtime`), or a namespace with those inside it (`Game.UI`).
+
+Links that break a rule are red on the maps and listed in **Problems**. Only direct links are checked.
+
+Rules are saved in `ProjectSettings/ConstellationRules.json`. Commit this file to share them with your team.
+
+## Command line
+
+### Check the project in CI
+
+```bash
+Unity -batchmode -nographics -quit -projectPath . -logFile - \
+  -executeMethod Constellation.Editor.Export.ConstellationCheck.RunFromCommandLine
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Nothing wrong |
+| 1 | The check could not run |
+| 2 | Broken rules, rules that match nothing, or missing references |
+
+Each problem is a line of the log that starts with `[Constellation]`.
+
+| Option | Effect |
+|---|---|
+| `-constellationRulesOnly` | Ignore missing references |
+| `-constellationScope packages` | Also scan the packages |
+| `-constellationExcludePlugins` | Leave the `Plugins` folders out |
+
+### Export the graph
+
+```bash
+Unity -batchmode -quit -projectPath . \
+  -executeMethod Constellation.Editor.Export.ConstellationExport.ExportFromCommandLine \
+  -constellationOutput Exports/graph.json
+```
+
+| Option | Effect |
+|---|---|
+| `-constellationFormat` | `json`, `dot`, `mermaid` or `unused-csv`. By default, from the file extension |
+| `-constellationCenter <asset path>` | Export the neighbors of one asset instead of the whole project |
+| `-constellationDepth <n>` | Depth around that asset (2 by default) |
+
+The two scan options above work here too. The window has the same exports in its **Export** menu.
+
+## Limits
+
+**An element without any known link is not always safe to delete.** The scan does not see:
+
+- ordinary method calls, local variables and fields that Unity does not serialize;
+- constants and enum values, which the compiler replaces by their value;
+- names built at runtime (`Resources.Load("Items/" + id)`) and reflection.
+
+In code, it sees inheritance, interfaces, serialized fields, `[RequireComponent]`, custom editors and property drawers,
+singletons and other static members, component lookups (`GetComponent<T>`…), and assets loaded by a literal name.
+
+Object and field details need assets saved as text (**Project Settings > Editor > Asset Serialization > Force Text**).
+Links of assets saved as binary are found, without these details.
+
+## What it writes
+
+| Where | What | When |
+|---|---|---|
+| `Library/Constellation` | Index, map layouts, reference scan | Scans and use of the maps |
+| Unity's editor preferences | Your settings and filters | When you change them |
+| `ProjectSettings/ConstellationRules.json` | Architecture rules | When you edit them |
+| The file you choose | Exports | When you export. The window asks before writing in `Assets` |

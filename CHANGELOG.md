@@ -1,0 +1,104 @@
+# Changelog
+
+Versions without an entry were intermediate steps, included in the next one listed.
+
+## [Unreleased]
+
+- Added: README and this changelog.
+
+## [1.32.0] - 2026-12-28
+
+- Added: **Changes** view, which compares the project with a scan kept as a reference.
+
+## [1.31.0] - 2026-12-28
+
+- Added: command-line check for CI, which fails on broken rules and missing references.
+- Fixed: wrong method name in the documentation of the command-line export.
+
+## [1.30.0] - 2026-12-27
+
+- Added: architecture rules, shared in `ProjectSettings/ConstellationRules.json`. Links that break one are red on the maps
+  and listed in **Problems**.
+- Added: **Window > Constellation > Settings**.
+
+## [1.28.0] - 2026-12-27
+
+- Added: **Problems** view: missing references, circular dependencies, unused assembly references, highly connected types.
+
+## [1.27.0] - 2026-12-27
+
+- Added: **Path** view, the chain of links between two elements.
+
+## [1.26.0] - 2026-12-27
+
+- Added: **Impact** view, everything that depends on an element, directly or not.
+
+## [1.25.1] - 2026-12-27
+
+- Changed: elements are placed at once, with room for their names. The physics simulation is now a setting, off by default.
+
+## [1.24.0] - 2026-12-27
+
+- Added: **Show only** limits the map to one folder, assembly or namespace.
+- Fixed: gap in the ring of clusters that hold a single kind of asset.
+
+## [1.23.3] - 2026-12-06
+
+- Added: setting to highlight links on click (default) or on hover.
+- Fixed: overlapping clusters.
+
+## [1.22.2] - 2026-12-06
+
+- Added: folders that hold an `.asmdef` are marked on the map, with the name of the assembly.
+- Changed: the package is now displayed as "Constellation".
+
+## [1.21.1] - 2026-12-06
+
+- Changed: names of zones no longer take room in the layout.
+- Changed: highlighting an element only lights its direct links, no longer its whole assembly.
+
+## [1.20.2] - 2026-12-06
+
+- Added: each class, interface, struct, record, enum and delegate is an element of its own, with its own shape.
+- Added: summaries of code documentation, on the maps and in **Links**.
+- Added: details card of the hovered element, and a help button with the controls.
+- Added: settings to show or hide tags, counts and summaries in **Links**.
+- Fixed: overlapping zones in deep folder trees.
+
+## [1.17.4] - 2026-12-06
+
+- Added: whether an asset is part of the build, and why.
+
+## [1.15.0] - 2026-12-06
+
+- Added: settings window, and elements drawn as circles or as boxes.
+
+## [1.13.0] - 2026-12-06
+
+- Added: icons for each kind of link in **Links**.
+
+## [1.11.3] - 2026-12-06
+
+- Added: details of the hovered link.
+- Fixed: errors on nested types and on invalid paths.
+
+## [1.10.0] - 2026-12-06
+
+- Added: links to singletons, static members and looked-up components, read from the code.
+
+## [1.9.0] - 2026-12-06
+
+- Added: zones around open groups, and the map grouped by namespace.
+
+## [1.7.1] - 2026-12-06
+
+- Added: one color per kind of link.
+- Added: filters and options are remembered.
+
+## [1.6.1] - 2026-12-06
+
+- Added: option to leave the `Plugins` folders out of the scan.
+
+## [1.6.0] - 2026-12-06
+
+- First version in this repository: **Links**, **Constellation**, **Project map** and **Unused assets** views, and exports.
