@@ -1214,8 +1214,10 @@ namespace Constellation.Editor.UI
                 arc.a = 0.85f * dim;
                 painter.strokeColor = arc;
                 painter.lineWidth = ringWidth;
+                // The gap separates two kinds: a single one makes a full circle.
+                float gap = item.Composition.Count > 1 ? 1.5f : 0f;
                 painter.BeginPath();
-                painter.Arc(position, radius, Angle.Degrees(start), Angle.Degrees(start + Math.Max(sweep - 1.5f, 0.5f)));
+                painter.Arc(position, radius, Angle.Degrees(start), Angle.Degrees(start + Math.Max(sweep - gap, 0.5f)));
                 painter.Stroke();
                 start += sweep;
             }

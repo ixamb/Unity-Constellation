@@ -77,6 +77,9 @@ namespace Constellation.Editor.UI
         [SerializeField] private List<string> expandedItems = new() { ProjectMap.FolderPrefix + "Assets" };
         [SerializeField] private bool highlightUnused;
         [SerializeField] private MapGrouping mapGrouping;
+
+        /// <summary>Path of the only folder, assembly or namespace shown on the project map (empty: all of them).</summary>
+        [SerializeField] private string mapOnly = string.Empty;
         [SerializeField] private List<string> assemblyExpandedItems = new();
         [SerializeField] private bool showAssemblyReferences = true;
         [SerializeField] private List<string> namespaceExpandedItems = new();
@@ -102,6 +105,9 @@ namespace Constellation.Editor.UI
         private VisualElement _mapActions;
         private Toggle _zonesToggle;
 
+        /// <summary>Shown while the map is limited to one group: names it, and goes back to the whole map.</summary>
+        private Button _showAllButton;
+
         /// <summary>Zones were just turned on: the shown map is rearranged zone by zone.</summary>
         private bool _arrangeZonesRequested;
 
@@ -110,6 +116,7 @@ namespace Constellation.Editor.UI
         private int _projectMapRevision = -1;
         private int _projectMapHiddenKinds;
         private MapGrouping _projectMapGrouping;
+        private string _projectMapOnly;
 
         // Script → assembly, rebuilt when the index changes.
         private ScriptAssemblies _scriptAssemblies;
@@ -475,6 +482,8 @@ namespace Constellation.Editor.UI
             _constellationControls.style.display = view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
             _mapControls.style.display = view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
             _mapActions.style.display = _mapControls.style.display;
+            _showAllButton.style.display = string.IsNullOrEmpty(mapOnly) ? DisplayStyle.None : DisplayStyle.Flex;
+            _showAllButton.text = $"Only {mapOnly.Substring(mapOnly.LastIndexOf('/') + 1)}  ×";
             _groupingMenu.text = mapGrouping == MapGrouping.Assemblies ? "By assembly"
                 : mapGrouping == MapGrouping.Namespaces ? "By namespace" : "By folder";
             _zonesToggle.SetValueWithoutNotify(showZones);
@@ -674,6 +683,11 @@ namespace Constellation.Editor.UI
         {
             _mapActions = new VisualElement();
             _mapActions.AddToClassList("cst-graph-actions-group");
+
+            _showAllButton = new Button(() => ShowOnly(string.Empty)) { tooltip = "Show the whole map again" };
+            _showAllButton.AddToClassList("cst-graph-action");
+            _showAllButton.AddToClassList("cst-graph-action--on");
+            _mapActions.Add(_showAllButton);
 
             _zonesToggle = new Toggle
             {
@@ -876,9 +890,10 @@ namespace Constellation.Editor.UI
             }
         }
 
-        private string MapLayoutKey => mapGrouping == MapGrouping.Assemblies ? ConstellationLayouts.ProjectMapKey + ":assemblies"
+        /// <summary>A map limited to one group has its own layout: the whole map finds its positions back.</summary>
+        private string MapLayoutKey => (mapGrouping == MapGrouping.Assemblies ? ConstellationLayouts.ProjectMapKey + ":assemblies"
             : mapGrouping == MapGrouping.Namespaces ? ConstellationLayouts.ProjectMapKey + ":namespaces"
-            : ConstellationLayouts.ProjectMapKey;
+            : ConstellationLayouts.ProjectMapKey) + (string.IsNullOrEmpty(mapOnly) ? string.Empty : ":only:" + mapOnly);
 
         private ScriptAssemblies GetScriptAssemblies()
         {
@@ -893,7 +908,7 @@ namespace Constellation.Editor.UI
         private ProjectMap GetProjectMap(DependencyGraph graph)
         {
             if (_projectMap == null || _projectMapRevision != ConstellationIndex.Revision || _projectMapHiddenKinds != hiddenKinds
-                || _projectMapGrouping != mapGrouping)
+                || _projectMapGrouping != mapGrouping || _projectMapOnly != mapOnly)
             {
                 var unusedIds = ConstellationIndex.GetUnusedAssets().Select(u => u.Node.Id).ToList();
                 int hidden = hiddenKinds;
@@ -904,7 +919,7 @@ namespace Constellation.Editor.UI
                     _projectMap = new ProjectMap(graph,
                         node => node.InScope && !node.IsFileWithTypes && assemblies.GetAssembly(node) != null,
                         unusedIds,
-                        assemblies.GetGroupPath);
+                        assemblies.GetGroupPath, mapOnly);
                 }
                 else if (mapGrouping == MapGrouping.Namespaces)
                 {
@@ -913,17 +928,18 @@ namespace Constellation.Editor.UI
                     _projectMap = new ProjectMap(graph,
                         node => node.InScope && !node.IsFileWithTypes && assemblies.GetAssembly(node) != null,
                         unusedIds,
-                        CodeNamespaces.GetGroupPath);
+                        CodeNamespaces.GetGroupPath, mapOnly);
                 }
                 else
                 {
                     _projectMap = new ProjectMap(graph,
                         node => (node.InScope || node.Kind == NodeKind.Missing) && !node.IsFileWithTypes && (hidden & (1 << (int)node.Kind)) == 0,
-                        unusedIds);
+                        unusedIds, only: mapOnly);
                 }
                 _projectMapRevision = ConstellationIndex.Revision;
                 _projectMapHiddenKinds = hidden;
                 _projectMapGrouping = mapGrouping;
+                _projectMapOnly = mapOnly;
             }
             return _projectMap;
         }
@@ -935,7 +951,26 @@ namespace Constellation.Editor.UI
             SaveShownLayout();
             _shownLayoutKey = null;
             mapGrouping = grouping;
+            mapOnly = string.Empty; // the path of a group means nothing in another grouping
             Refresh();
+        }
+
+        /// <summary>Limits the map to one folder, assembly or namespace, opened (empty: shows the whole map again).</summary>
+        private void ShowOnly(string path)
+        {
+            mapOnly = path;
+            string itemId = ProjectMap.FolderPrefix + path;
+            if (path.Length > 0 && !ExpandedItems.Contains(itemId))
+                ExpandedItems = new List<string>(ExpandedItems) { itemId };
+            Refresh();
+        }
+
+        private void AppendShowOnly(DropdownMenu menu, ProjectMap.Folder folder)
+        {
+            if (folder != null && folder.Path != mapOnly)
+                menu.AppendAction($"Show only {folder.Name}", _ => ShowOnly(folder.Path));
+            if (!string.IsNullOrEmpty(mapOnly))
+                menu.AppendAction("Show the whole map", _ => ShowOnly(string.Empty));
         }
 
         private void ShowProjectMap(DependencyGraph graph)
@@ -1074,6 +1109,7 @@ namespace Constellation.Editor.UI
 
             if (item == null)
             {
+                AppendShowOnly(menu, null);
                 menu.AppendAction("Expand one level", _ => ExpandOneLevel());
                 menu.AppendAction("Collapse all", _ => SetExpanded(new List<string>()));
                 menu.AppendAction("Frame", _ => _graphView.Frame());
@@ -1092,6 +1128,7 @@ namespace Constellation.Editor.UI
                 menu.AppendAction("Expand", _ => Expand(item.Id));
                 if (mapItem != null)
                 {
+                    AppendShowOnly(menu, mapItem.Folder);
                     AppendPingFolder(menu, mapItem.Folder);
                 }
             }
@@ -1121,6 +1158,7 @@ namespace Constellation.Editor.UI
         {
             if (!(zone.Tag is ProjectMap.Folder folder))
                 return;
+            AppendShowOnly(menu, folder);
             menu.AppendAction($"Collapse {zone.Label}", _ => Collapse(folder));
             AppendPingFolder(menu, folder);
             menu.AppendSeparator();

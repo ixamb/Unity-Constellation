@@ -110,8 +110,9 @@ namespace Constellation.Editor.Core
         /// Path of the group holding each asset, '/' separating levels ("Game.Runtime/Player"); by default the
         /// asset's folder (<see cref="GetFolderPath"/>). Lets the map be organized by assembly, for example.
         /// </param>
+        /// <param name="only">Path of the only group to place, with its subgroups (null or empty: all of them).</param>
         public ProjectMap(DependencyGraph graph, Func<Node, bool> include, ICollection<string> unusedIds = null,
-            Func<Node, string> groupOf = null)
+            Func<Node, string> groupOf = null, string only = null)
         {
             groupOf ??= GetFolderPath;
             Graph = graph;
@@ -120,7 +121,10 @@ namespace Constellation.Editor.Core
 
             foreach (Node node in graph.Nodes.Where(include).OrderBy(n => n.Path, StringComparer.Ordinal))
             {
-                Folder folder = GetOrCreateFolder(groupOf(node));
+                string group = groupOf(node);
+                if (!string.IsNullOrEmpty(only) && group != only && !group.StartsWith(only + "/", StringComparison.Ordinal))
+                    continue;
+                Folder folder = GetOrCreateFolder(group);
                 folder.Assets.Add(node);
                 _folderOfNode[node.Id] = folder;
                 AssetCount++;
@@ -138,6 +142,13 @@ namespace Constellation.Editor.Core
             foreach (Folder folder in _folders.Values)
                 folder.Children.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
             Root.Children.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+
+            // The only group is shown at the top level, without the folders above it.
+            if (GetFolder(only) is Folder top)
+            {
+                Root.Children.Clear();
+                Root.Children.Add(top);
+            }
         }
 
         public DependencyGraph Graph { get; }

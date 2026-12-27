@@ -1,6 +1,10 @@
 {
+"author": {
+    "name": "Maxime Barre",
+    "email": "maxime.barre.dev@gmail.com",
+  },
   "name": "com.ixamb.unity-constellation",
-  "version": "1.23.3",
+  "version": "1.24.0",
   "displayName": "Constellation",
   "unity": "2022.3",
   "dependencies": {},

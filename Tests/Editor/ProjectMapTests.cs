@@ -48,6 +48,26 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
+        public void Only_KeepsOneGroupAtTheTopLevel()
+        {
+            DependencyGraph graph = CreateGraph();
+            graph.AddOrGetNode("other", "Assets/Game/PrefabsOld/Other.prefab", NodeKind.Prefab, null, true);
+            ProjectMap map = new ProjectMap(graph, n => n.InScope, only: "Assets/Game");
+
+            Assert.AreEqual(4, map.AssetCount);
+            CollectionAssert.AreEqual(new[] { "Assets/Game" }, map.Root.Children.Select(f => f.Path));
+            var expanded = new HashSet<string> { "dir:Assets/Game", "dir:Assets/Game/Scenes" };
+            var visible = map.GetVisibleItems(expanded);
+            CollectionAssert.AreEquivalent(new[] { "dir:Assets/Game/Prefabs", "dir:Assets/Game/PrefabsOld", "scene" }, visible.Select(i => i.Id));
+            Assert.AreEqual(1, map.AggregateLinks(visible).Count, "links leaving the group are dropped");
+            Assert.AreEqual("Assets/Game", map.GetOpenFolders(expanded)[0].Path, "no zone for the folders above");
+
+            map = new ProjectMap(graph, n => n.InScope, only: "Assets/Game/Prefabs");
+            Assert.AreEqual(2, map.AssetCount, "a folder whose name merely starts the same is left out");
+            Assert.AreEqual(0, new ProjectMap(graph, n => n.InScope, only: "Gone").AssetCount);
+        }
+
+        [Test]
         public void Collapsed_AggregatesLinksBetweenClusters()
         {
             ProjectMap map = CreateMap(CreateGraph());
