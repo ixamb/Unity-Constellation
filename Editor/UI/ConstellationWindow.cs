@@ -149,10 +149,11 @@ namespace Constellation.Editor.UI
             includePackages ? ScanScope.AssetsAndPackages : ScanScope.Assets,
             excludePlugins);
 
-        [MenuItem("Window/Constellation/Links")]
+        // Priorities more than 10 apart draw a separator: maps and links, then analyses, then the settings.
+        [MenuItem("Window/Constellation/Links", false, 2000)]
         private static void OpenFromMenu() => Open();
 
-        [MenuItem("Window/Constellation/Unused Assets")]
+        [MenuItem("Window/Constellation/Unused Assets", false, 2021)]
         private static void OpenUnused()
         {
             ConstellationWindow window = Open();
@@ -161,7 +162,7 @@ namespace Constellation.Editor.UI
             window.SetView(View.Unused);
         }
 
-        [MenuItem("Window/Constellation/Project Map")]
+        [MenuItem("Window/Constellation/Project Map", false, 2001)]
         private static void OpenMap()
         {
             ConstellationWindow window = Open();
@@ -170,7 +171,7 @@ namespace Constellation.Editor.UI
             window.SetView(View.Map);
         }
 
-        [MenuItem("Window/Constellation/Problems")]
+        [MenuItem("Window/Constellation/Problems", false, 2020)]
         private static void OpenProblems()
         {
             ConstellationWindow window = Open();
@@ -179,7 +180,7 @@ namespace Constellation.Editor.UI
             window.SetView(View.Problems);
         }
 
-        [MenuItem("Window/Constellation/Changes")]
+        [MenuItem("Window/Constellation/Changes", false, 2022)]
         private static void OpenChanges()
         {
             ConstellationWindow window = Open();

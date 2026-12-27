@@ -2,6 +2,10 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.33.1] - 2026-12-28
+
+- Changed: **Window > Constellation** separates the visual views from the analyses.
+
 ## [1.33.0] - 2026-12-28
 
 - Added: README and this changelog.
