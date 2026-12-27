@@ -40,6 +40,13 @@ namespace Constellation.Editor.Core
     /// <summary>What may be affected when an element is changed or deleted. Pure C#.</summary>
     public static class ImpactAnalysis
     {
+        /// <summary>
+        /// A shortest chain of links by which <paramref name="fromId"/> depends on <paramref name="toId"/>: its first
+        /// element, followed by <see cref="ImpactedNode.Next"/>. Null when it does not depend on it.
+        /// </summary>
+        public static ImpactedNode FindPath(DependencyGraph graph, string fromId, string toId) =>
+            Find(graph, toId).Find(n => n.Node.Id == fromId);
+
         /// <summary>Everything that depends on <paramref name="id"/>, however far, closest first then by path.</summary>
         public static List<ImpactedNode> Find(DependencyGraph graph, string id)
         {

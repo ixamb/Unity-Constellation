@@ -33,6 +33,21 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
+        public void FindPath_IsTheShortestChain_InOneDirection()
+        {
+            DependencyGraph graph = CreateGraph(("scene", "player"), ("player", "weapon"), ("weapon", "texture"),
+                ("scene", "hud"), ("hud", "texture"));
+            ImpactedNode path = ImpactAnalysis.FindPath(graph, "scene", "texture");
+
+            Assert.AreEqual(2, path.Distance);
+            Assert.AreEqual("hud", path.Edge.TargetId);
+            Assert.AreEqual("texture", path.Next.Edge.TargetId);
+            Assert.IsNull(path.Next.Next);
+            Assert.IsNull(ImpactAnalysis.FindPath(graph, "texture", "scene"), "links are followed forward only");
+            Assert.IsNull(ImpactAnalysis.FindPath(graph, "player", "hud"));
+        }
+
+        [Test]
         public void Find_StopsOnCycles_AndLeavesTheTargetOut()
         {
             DependencyGraph graph = CreateGraph(("a", "target"), ("b", "a"), ("target", "b"), ("a", "b"));

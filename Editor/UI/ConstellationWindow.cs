@@ -26,6 +26,7 @@ namespace Constellation.Editor.UI
             Constellation,
             Map,
             Impact,
+            Path,
         }
 
         /// <summary>"Expand one level" stops before the map shows more items than this.</summary>
@@ -64,6 +65,9 @@ namespace Constellation.Editor.UI
         private string _savedPreferences;
 
         [SerializeField] private string targetGuid;
+
+        /// <summary>Path view: the other end of the path, from or to the target.</summary>
+        [SerializeField] private string pathGuid;
         [SerializeField] private bool followSelection;
         [SerializeField] private bool includePackages;
 
@@ -130,6 +134,7 @@ namespace Constellation.Editor.UI
         private string _shownLayoutKey;
         private bool _resetLayoutRequested;
         private ObjectField _targetField;
+        private ObjectField _pathField;
         private Toggle _followToggle;
         private ToolbarButton _scanButton;
         private ToolbarButton _updateButton;
@@ -183,6 +188,19 @@ namespace Constellation.Editor.UI
             string path = AssetDatabase.GetAssetPath(Selection.activeObject);
             Open().FocusOn(AssetDatabase.AssetPathToGUID(path), scanIfNeeded: true, View.Impact);
         }
+
+        [MenuItem("Assets/Constellation/Show Path Between", false, 2003)]
+        private static void ShowPathForSelection()
+        {
+            string[] guids = Selection.assetGUIDs;
+            ConstellationWindow window = Open();
+            window.pathGuid = guids[1];
+            window.FocusOn(guids[0], scanIfNeeded: true, View.Path);
+        }
+
+        [MenuItem("Assets/Constellation/Show Path Between", true)]
+        private static bool ValidateShowPathForSelection() => Selection.assetGUIDs.Length == 2
+            && !Selection.assetGUIDs.Any(guid => AssetDatabase.IsValidFolder(AssetDatabase.GUIDToAssetPath(guid)));
 
         [MenuItem("Assets/Constellation/Show Impact", true)]
         [MenuItem("Assets/Constellation/Show Links", true)]
@@ -295,6 +313,8 @@ namespace Constellation.Editor.UI
                 _ => view == View.Map ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _viewMenu.menu.AppendAction("Impact", _ => SetView(View.Impact),
                 _ => view == View.Impact ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            _viewMenu.menu.AppendAction("Path between two elements", _ => SetView(View.Path),
+                _ => view == View.Path ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _viewMenu.menu.AppendAction("Unused assets", _ => SetView(View.Unused),
                 _ => view == View.Unused ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             toolbar.Add(_viewMenu);
@@ -307,6 +327,21 @@ namespace Constellation.Editor.UI
                 FocusOn(string.IsNullOrEmpty(path) ? null : AssetDatabase.AssetPathToGUID(path), scanIfNeeded: false);
             });
             toolbar.Add(_targetField);
+
+            _pathField = new ObjectField
+            {
+                objectType = typeof(Object),
+                allowSceneObjects = false,
+                tooltip = "The other end of the path (the order of the two does not matter).",
+            };
+            _pathField.AddToClassList("cst-toolbar-target");
+            _pathField.RegisterValueChangedCallback(evt =>
+            {
+                string path = AssetDatabase.GetAssetPath(evt.newValue);
+                pathGuid = string.IsNullOrEmpty(path) ? null : AssetDatabase.AssetPathToGUID(path);
+                Refresh();
+            });
+            toolbar.Add(_pathField);
 
             Toggle followToggle = new()
             {
@@ -488,8 +523,10 @@ namespace Constellation.Editor.UI
             _scanButton.text = graph == null ? "Scan" : "Rescan";
             UpdateStatus(graph);
             _viewMenu.text = view == View.Links ? "Links" : view == View.Constellation ? "Constellation"
-                : view == View.Map ? "Project map" : view == View.Impact ? "Impact" : "Unused assets";
-            _targetField.style.display = view == View.Links || view == View.Constellation || view == View.Impact ? DisplayStyle.Flex : DisplayStyle.None;
+                : view == View.Map ? "Project map" : view == View.Impact ? "Impact"
+                : view == View.Path ? "Path" : "Unused assets";
+            _targetField.style.display = view != View.Map && view != View.Unused ? DisplayStyle.Flex : DisplayStyle.None;
+            _pathField.style.display = view == View.Path ? DisplayStyle.Flex : DisplayStyle.None;
             _followToggle.style.display = _targetField.style.display; // only the views centered on an asset follow it
             _graphToolbar.style.display = view == View.Constellation || view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
             _constellationControls.style.display = view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
@@ -515,6 +552,10 @@ namespace Constellation.Editor.UI
             graph?.TryGetNode(targetGuid, out target);
             string targetPath = target?.Path ?? (string.IsNullOrEmpty(targetGuid) ? null : AssetDatabase.GUIDToAssetPath(targetGuid));
             _targetField.SetValueWithoutNotify(string.IsNullOrEmpty(targetPath) ? null : AssetDatabase.LoadMainAssetAtPath(targetPath));
+            Node pathEnd = null;
+            graph?.TryGetNode(pathGuid, out pathEnd);
+            string pathEndPath = pathEnd?.Path ?? (string.IsNullOrEmpty(pathGuid) ? null : AssetDatabase.GUIDToAssetPath(pathGuid));
+            _pathField.SetValueWithoutNotify(string.IsNullOrEmpty(pathEndPath) ? null : AssetDatabase.LoadMainAssetAtPath(pathEndPath));
 
             _content.Clear();
             if (graph == null)
@@ -561,6 +602,12 @@ namespace Constellation.Editor.UI
                 _shownLayoutKey = key;
                 _resetLayoutRequested = false;
                 ShowGraph(true);
+                return;
+            }
+
+            if (view == View.Path)
+            {
+                BuildPathView(graph, target, pathEnd);
                 return;
             }
 
@@ -1135,6 +1182,7 @@ namespace Constellation.Editor.UI
                 menu.AppendAction("Center here", _ => FocusOn(item.Node.Id, scanIfNeeded: false));
                 menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
                 menu.AppendAction("Show impact", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
+                AppendShowPath(menu, item.Node);
                 return;
             }
 
@@ -1154,6 +1202,7 @@ namespace Constellation.Editor.UI
                 menu.AppendAction("Show constellation", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Constellation));
                 menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
                 menu.AppendAction("Show impact", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
+                AppendShowPath(menu, item.Node);
             }
             else
             {
@@ -1227,6 +1276,71 @@ namespace Constellation.Editor.UI
             Object asset = AssetDatabase.LoadMainAssetAtPath(path);
             if (asset != null)
                 EditorGUIUtility.PingObject(asset);
+        }
+
+        /// <summary>How two elements are linked: a shortest chain of links from one to the other, in each direction.</summary>
+        private void BuildPathView(DependencyGraph graph, Node a, Node b)
+        {
+            if (b == null)
+            {
+                AddMessage(string.IsNullOrEmpty(pathGuid)
+                    ? "Pick the other element in the second field, or right-click an element > Show path with…"
+                    : "The second asset is not in the index: it is outside the scanned scope or was created after the last scan.");
+                return;
+            }
+            // Links start from the types of a script, not from its file.
+            Node Endpoint(Node node) => node.IsFileWithTypes ? CodeTypeNodes.GetMainType(graph, node) ?? node : node;
+            a = Endpoint(a);
+            b = Endpoint(b);
+            if (a == b)
+            {
+                AddMessage("Both fields hold the same element: pick two different ones.");
+                return;
+            }
+
+            bool found = AddPath(graph, a, b);
+            found |= AddPath(graph, b, a);
+            if (!found)
+                AddMessage($"No chain of links joins {a.Name} and {b.Name}, in either direction. Uses the scan cannot see "
+                    + "(names built in code, reflection…) are not followed.");
+        }
+
+        /// <summary>Adds the chain by which <paramref name="from"/> depends on <paramref name="to"/>. Returns false if there is none.</summary>
+        private bool AddPath(DependencyGraph graph, Node from, Node to)
+        {
+            ImpactedNode first = ImpactAnalysis.FindPath(graph, from.Id, to.Id);
+            if (first == null)
+                return false;
+            Foldout section = new()
+            {
+                text = $"{from.Name} uses {to.Name} " + (first.Distance == 1 ? "directly" : $"in {first.Distance} links"),
+                value = true,
+            };
+            section.AddToClassList("cst-section");
+            section.Add(CreateRow(from, null, LinkDirection.Dependencies, new Ancestry(null, null)));
+            int level = 1;
+            for (ImpactedNode step = first; step != null; step = step.Next)
+            {
+                // Each row says how the one above uses it.
+                VisualElement row = CreateRow(step.Next?.Node ?? to, step.Edge, LinkDirection.Dependencies, new Ancestry(step.Node.Id, null));
+                row.style.marginLeft = 14f * level++;
+                section.Add(row);
+            }
+            _content.Add(section);
+            return true;
+        }
+
+        /// <summary>"Show path with X": between this element and the one shown in the other views.</summary>
+        private void AppendShowPath(DropdownMenu menu, Node node)
+        {
+            if (ConstellationIndex.Graph == null || node.Id == targetGuid
+                || !ConstellationIndex.Graph.TryGetNode(targetGuid, out Node target))
+                return;
+            menu.AppendAction($"Show path with {target.Name}", _ =>
+            {
+                pathGuid = node.Id;
+                SetView(View.Path);
+            });
         }
 
         /// <summary>Everything that depends on the target, directly or not, by kind, closest first.</summary>
@@ -1511,6 +1625,7 @@ namespace Constellation.Editor.UI
             {
                 evt.menu.AppendAction("Show links of this asset", _ => FocusOn(node.Id, scanIfNeeded: false, View.Links));
                 evt.menu.AppendAction("Show impact", _ => FocusOn(node.Id, scanIfNeeded: false, View.Impact));
+                AppendShowPath(evt.menu, node);
                 evt.menu.AppendAction("Show in constellation", _ => FocusOn(node.Id, scanIfNeeded: false, View.Constellation));
                 evt.menu.AppendAction("Select in Project", _ =>
                 {
