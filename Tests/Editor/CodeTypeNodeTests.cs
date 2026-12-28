@@ -125,6 +125,24 @@ namespace Game
         }
 
         [Test]
+        public void FilesToDelete_AreTheOnesDeclaringAType_AndOnlyInAssets()
+        {
+            DependencyGraph graph = CreateGraph(out Node file);
+            CodeTypeNodes.Bind(graph);
+            graph.TryGetNode("type:Game.PlayerState", out Node state);
+            graph.TryGetNode("prefab", out Node prefab);
+            CollectionAssert.AreEqual(new[] { file.Path }, UsageAnalysis.GetFilesToDelete(graph, state));
+            CollectionAssert.AreEqual(new[] { prefab.Path }, UsageAnalysis.GetFilesToDelete(graph, prefab));
+            Node noType = graph.AddOrGetNode("info", "Assets/AssemblyInfo.cs", NodeKind.Script, null, true);
+            Node package = graph.AddOrGetNode("pkg", "Packages/x/a.mat", NodeKind.Material, null, true);
+            Assert.IsEmpty(UsageAnalysis.GetFilesToDelete(graph, noType));
+            Assert.IsEmpty(UsageAnalysis.GetFilesToDelete(graph, package));
+
+            Assert.AreEqual(1, UsageAnalysis.CountStillUsed(graph, new[] { file.Path }), "the prefab uses the script");
+            Assert.AreEqual(0, UsageAnalysis.CountStillUsed(graph, new[] { file.Path, prefab.Path }));
+        }
+
+        [Test]
         public void MoveEdges_MergesIntoExistingLinksAndDropsSelfLinks()
         {
             DependencyGraph graph = new DependencyGraph();

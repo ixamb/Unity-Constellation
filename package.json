@@ -4,9 +4,9 @@
     "email": "maxime.barre.dev@gmail.com"
   },
   "name": "com.ixamb.unity-constellation",
-  "version": "1.36.0",
+  "version": "1.37.2",
   "displayName": "Constellation",
   "unity": "2022.3",
   "dependencies": {},
-  "description": "Read-only editor tool that maps the links between assets, prefabs, scenes and scripts."
+  "description": "See how your project holds together: interactive maps and lists of the links between assets, prefabs, scenes and code. Check what a change may affect, find missing references, circular dependencies and unused files, and enforce architecture rules, in the editor or in CI."
 }

@@ -5,7 +5,7 @@
 A Unity editor tool that maps the links between the assets, prefabs, scenes and code of a project: what uses what, what
 breaks if you change something, and what nothing uses.
 
-It never changes your assets, scenes or scripts. See [What it writes](#what-it-writes).
+It never changes your assets, scenes or scripts, except the unused files you choose to delete. See [What it writes](#what-it-writes).
 
 ## Install
 
@@ -128,6 +128,12 @@ other use of a type: parameters, return types, fields, local variables, calls, c
 Object and field details need assets saved as text (**Project Settings > Editor > Asset Serialization > Force Text**).
 Links of assets saved as binary are found, without these details.
 
+### Deleting unused files
+
+In **Unused assets**, check elements one by one, by category or all at once, then **Delete**; or right-click one element.
+After a confirmation, the files go to the system trash. Types of a same file are checked together, because the file is
+deleted as a whole. Empty folders are left in place.
+
 ## What it writes
 
 | Where | What | When |
@@ -135,4 +141,5 @@ Links of assets saved as binary are found, without these details.
 | `Library/Constellation` | Index, map layouts, reference scan | Scans and use of the maps |
 | Unity's editor preferences | Your settings and filters | When you change them |
 | `ProjectSettings/ConstellationRules.json` | Architecture rules | When you edit them |
+| Unused files you choose | Moved to the system trash | When you delete them from **Unused assets**, after a confirmation |
 | The file you choose | Exports | When you export. The window asks before writing in `Assets` |

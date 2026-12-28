@@ -23,6 +23,12 @@ namespace Constellation.Editor.UI
 
         private ObjectField _pathField;
 
+        /// <summary>Unused view: checked files, the checkboxes with the files each stands for, and the bar above the list.</summary>
+        private readonly HashSet<string> _checkedFiles = new();
+        private readonly List<(Toggle toggle, string[] files)> _checkboxes = new();
+        private VisualElement _deleteBar;
+        private Button _deleteButton;
+
         protected override bool ShowsMaps => false;
 
         protected override string Title => "Constellation Lists";
@@ -92,6 +98,7 @@ namespace Constellation.Editor.UI
         {
             _pathField.style.display = view == View.Path ? DisplayStyle.Flex : DisplayStyle.None;
             ShowInField(_pathField, GetPathEnd(graph), pathGuid);
+            _deleteBar?.RemoveFromHierarchy(); // the unused view puts it back
         }
 
         private Node GetPathEnd(DependencyGraph graph) =>
@@ -430,14 +437,46 @@ namespace Constellation.Editor.UI
                 + "scenes in build, Resources, Addressables, Editor/Tests folders, plugins and assembly definitions. "
                 + "Names built at runtime and reflection are not seen: check before deleting.");
 
+            DependencyGraph graph = ConstellationIndex.Graph;
+            Dictionary<string, string[]> filesOf = unused.ToDictionary(u => u.Node.Id, u => UsageAnalysis.GetFilesToDelete(graph, u.Node));
+            string[] FilesOf(IEnumerable<UnusedAsset> items) => items.SelectMany(u => filesOf[u.Node.Id]).Distinct().ToArray();
+
+            _checkboxes.Clear();
+            string[] allFiles = FilesOf(unused);
+            _checkedFiles.IntersectWith(allFiles);
+            _deleteBar = new VisualElement();
+            _deleteBar.AddToClassList("cst-delete-bar");
+            _deleteBar.Add(CreateCheckbox($"Select all ({allFiles.Length} files)", allFiles));
+            _deleteButton = new Button(() => DeleteFiles(_checkedFiles.ToArray()));
+            _deleteBar.Add(_deleteButton);
+            _content.parent.Insert(_content.parent.IndexOf(_content), _deleteBar); // above the list: stays in view
+
             foreach (var group in unused.GroupBy(u => (u.IsOrphan, u.Node.Kind)).OrderByDescending(g => g.Key.IsOrphan))
             {
                 string reason = group.Key.IsOrphan ? "used by nothing" : "used, but not reached from the build";
                 Foldout section = new() { text = $"{group.Key.Kind} — {reason} ({group.Count()})", value = group.Key.IsOrphan };
                 section.AddToClassList("cst-section");
+                string[] sectionFiles = FilesOf(group);
+                if (sectionFiles.Length > 0)
+                    section.Add(CreateCheckbox($"Select all ({sectionFiles.Length} files)", sectionFiles));
                 foreach (UnusedAsset item in group.Take(MaxChildrenShown))
                 {
-                    section.Add(CreateRow(item.Node, null, LinkDirection.Dependents, new Ancestry(null, null)));
+                    VisualElement entry = CreateRow(item.Node, null, LinkDirection.Dependents, new Ancestry(null, null));
+                    VisualElement row = entry.Q(className: "cst-row");
+                    string[] files = filesOf[item.Node.Id];
+                    Toggle checkbox = CreateCheckbox(null, files);
+                    if (files.Length == 0)
+                    {
+                        checkbox.SetEnabled(false);
+                        checkbox.tooltip = "Cannot be deleted from here: outside Assets, or a script in which no type was found";
+                    }
+                    else
+                    {
+                        row.RegisterCallback<ContextualMenuPopulateEvent>(evt => evt.menu.AppendAction("Delete…", _ => DeleteFiles(files)));
+                    }
+                    row.Insert(0, checkbox);
+                    row.AddToClassList("cst-row--checkable");
+                    section.Add(entry);
                 }
                 if (group.Count() > MaxChildrenShown)
                 {
@@ -447,6 +486,68 @@ namespace Constellation.Editor.UI
                 }
                 _content.Add(section);
             }
+            UpdateCheckboxes();
+        }
+
+        /// <summary>
+        /// A checkbox standing for files. Types of a same file share it: they can only be deleted together, so their
+        /// checkboxes change together.
+        /// </summary>
+        private Toggle CreateCheckbox(string text, string[] files)
+        {
+            Toggle checkbox = new() { text = text };
+            checkbox.AddToClassList("cst-checkbox");
+            checkbox.RegisterValueChangedCallback(evt =>
+            {
+                evt.StopPropagation();
+                if (evt.newValue)
+                    _checkedFiles.UnionWith(files);
+                else
+                    _checkedFiles.ExceptWith(files);
+                UpdateCheckboxes();
+            });
+            checkbox.RegisterCallback<ClickEvent>(evt => evt.StopPropagation()); // the row pings its element
+            _checkboxes.Add((checkbox, files));
+            return checkbox;
+        }
+
+        private void UpdateCheckboxes()
+        {
+            foreach ((Toggle toggle, string[] files) in _checkboxes)
+            {
+                int count = files.Count(_checkedFiles.Contains);
+                toggle.showMixedValue = count > 0 && count < files.Length;
+                toggle.SetValueWithoutNotify(count > 0 && count == files.Length);
+            }
+            _deleteButton.text = _checkedFiles.Count > 0 ? $"Delete {CountFiles(_checkedFiles.Count)}…" : "Delete…";
+            _deleteButton.SetEnabled(_checkedFiles.Count > 0);
+        }
+
+        private static string CountFiles(int count) => count == 1 ? "1 file" : $"{count} files";
+
+        /// <summary>Moves files to the system trash, after a confirmation. The only place where the tool removes assets.</summary>
+        private void DeleteFiles(string[] files)
+        {
+            if (ConstellationIndex.IsStale || ConstellationIndex.CodeLinksPending)
+            {
+                EditorUtility.DisplayDialog("Delete unused files",
+                    "The project changed since the last scan: some of these files may be in use now. Wait for the scripts to compile without errors, or update the index (Rescan), then try again.", "OK");
+                return;
+            }
+
+            int stillUsed = UsageAnalysis.CountStillUsed(ConstellationIndex.Graph, new HashSet<string>(files));
+            string warning = stillUsed > 0 ? $"\n\nWarning: {stillUsed} of them are used by elements that you keep, which will lose these links." : string.Empty;
+            if (!EditorUtility.DisplayDialog("Delete unused files",
+                    $"Are you sure you want to delete {CountFiles(files.Length)}?{warning}\n\nThey go to the system trash.", "Delete", "Cancel"))
+                return;
+
+            List<string> failed = new();
+            if (!AssetDatabase.MoveAssetsToTrash(files, failed))
+                EditorUtility.DisplayDialog("Delete unused files", $"{CountFiles(failed.Count)} could not be deleted (see the Console).", "OK");
+            foreach (string path in failed)
+                Debug.LogWarning($"[Constellation] Could not delete {path}");
+            _checkedFiles.ExceptWith(files);
+            Refresh();
         }
 
         private VisualElement CreateHeader(Node node)

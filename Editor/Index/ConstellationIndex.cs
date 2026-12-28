@@ -39,8 +39,16 @@ namespace Constellation.Editor.Index
         private static bool _settingsChanged;
         private static bool _updateScheduled;
 
-        /// <summary>Scripts changed since this domain was loaded: the loaded types are older than the code.</summary>
+        /// <summary>Scripts were imported since this domain was loaded; not always newer than it: see <see cref="TypesAreOlderThanCode"/>.</summary>
         private static bool _scriptsChangedSinceDomainLoad;
+
+        /// <summary>
+        /// The loaded types do not match the scripts yet. Unity often reports imported scripts after the reload that
+        /// already loaded them, and does not reload when a change compiles to the same code: once nothing is left to
+        /// compile, the types are up to date. In play mode the compilation can be put off.
+        /// </summary>
+        private static bool TypesAreOlderThanCode => EditorApplication.isCompiling
+            || (_scriptsChangedSinceDomainLoad && (EditorUtility.scriptCompilationFailed || EditorApplication.isPlaying));
 
         private static string CachePath => Path.Combine(CacheDirectory, "index.bin");
 
@@ -157,7 +165,7 @@ namespace Constellation.Editor.Index
                 AddressableGuids = softCollector.AddressableGuids,
                 Stamps = ComputeStamps(scope),
                 PackagesStamp = ComputePackagesStamp(),
-                CodeLinksPending = _scriptsChangedSinceDomainLoad,
+                CodeLinksPending = TypesAreOlderThanCode,
             };
             _loadAttempted = true;
             LoadedFromCache = false;
@@ -461,6 +469,12 @@ namespace Constellation.Editor.Index
             || path.EndsWith(".asmdef", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".asmref", StringComparison.OrdinalIgnoreCase);
 
+        internal static void OnCompilationFinished()
+        {
+            if (CodeLinksPending)
+                ScheduleUpdate();
+        }
+
         private static void ScheduleUpdate()
         {
             if (_updateScheduled || !AutoUpdate)
@@ -474,7 +488,7 @@ namespace Constellation.Editor.Index
             };
         }
 
-        private static bool CanRefreshCodeLinks => _snapshot.CodeLinksPending && !_scriptsChangedSinceDomainLoad && !EditorApplication.isCompiling;
+        private static bool CanRefreshCodeLinks => _snapshot.CodeLinksPending && !TypesAreOlderThanCode;
 
         /// <summary>
         /// Brings the index up to date with the changed assets without a full scan. Returns false if there is no
@@ -587,7 +601,7 @@ namespace Constellation.Editor.Index
                 // 6. Code links need the compiled types: after a script change, wait for the domain reload.
                 if (codeChanged)
                     _snapshot.CodeLinksPending = true;
-                if (_snapshot.CodeLinksPending && !_scriptsChangedSinceDomainLoad && !EditorApplication.isCompiling)
+                if (CanRefreshCodeLinks)
                 {
                     // The types themselves are read again by the collector (which first moves their asset links back
                     // to their files, through their "declared in" links: those are kept until then).
@@ -635,6 +649,11 @@ namespace Constellation.Editor.Index
     /// <summary>Only observes asset changes to keep the index up to date; never modifies anything.</summary>
     sealed class ConstellationAssetWatcher : AssetPostprocessor
     {
+        // A compilation that changes nothing is not followed by a domain reload: the code links are waiting for it.
+        [InitializeOnLoadMethod]
+        private static void WatchCompilation() =>
+            UnityEditor.Compilation.CompilationPipeline.compilationFinished += _ => ConstellationIndex.OnCompilationFinished();
+
         private static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
         {
             if (imported.Length + deleted.Length + moved.Length > 0)

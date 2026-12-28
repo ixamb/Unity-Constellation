@@ -99,5 +99,24 @@ namespace Constellation.Editor.Core
                 .Select(n => new UnusedAsset(n, graph.GetIncoming(n.Id).Count == 0))
                 .ToList();
         }
+
+        /// <summary>
+        /// Files to delete to remove an unused element: the ones that declare it for a type. Empty when it must not be
+        /// offered: outside Assets, or a script without any type (it can hold assembly attributes that no link shows).
+        /// </summary>
+        public static string[] GetFilesToDelete(DependencyGraph graph, Node node)
+        {
+            string[] files = node.IsCodeType
+                ? graph.GetOutgoing(node.Id).Where(e => e.Has(EdgeKind.DeclaredIn))
+                    .Select(e => graph.TryGetNode(e.TargetId, out Node file) ? file.Path : string.Empty).Distinct().ToArray()
+                : node.Kind == NodeKind.Script && NodePaths.GetExtension(node.Path) == ".cs" ? Array.Empty<string>() : new[] { node.Path };
+            return files.All(f => f.StartsWith("Assets/", StringComparison.Ordinal)) ? files : Array.Empty<string>();
+        }
+
+        /// <summary>How many of these files are used by something outside of them.</summary>
+        public static int CountStillUsed(DependencyGraph graph, ICollection<string> files) =>
+            graph.Nodes.Where(n => files.Contains(n.Path))
+                .Where(n => graph.GetIncoming(n.Id).Any(e => graph.TryGetNode(e.SourceId, out Node source) && !files.Contains(source.Path)))
+                .Select(n => n.Path).Distinct().Count();
     }
 }

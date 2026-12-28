@@ -2,6 +2,20 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.37.2] - 2026-12-28
+
+- Changed: same spacing after the checkboxes of the elements and of "Select all" in **Unused assets**.
+
+## [1.37.1] - 2026-12-28
+
+- Fixed: after a script change, the index could stay "waiting for the compilation" even after a rescan, which blocked the
+  deletion of unused files and the reference of **Changes**.
+
+## [1.37.0] - 2026-12-28
+
+- Added: delete files from **Unused assets**, one by one, by category or all at once, after a confirmation. They go to the
+  system trash.
+
 ## [1.36.0] - 2026-12-28
 
 - Fixed: types used in code only as a parameter, return type, variable, cast, attribute, constant or enum value were

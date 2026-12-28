@@ -13,7 +13,7 @@ namespace Constellation.Editor.UI
     /// <summary>
     /// What the two windows share: the scan, its options and status, and the element they are centered on.
     /// <see cref="ConstellationWindow"/> draws the maps, <see cref="ConstellationListWindow"/> holds the lists.
-    /// Read-only: they only ping and select assets, never modify them.
+    /// They only ping and select assets, except the deletion of unused ones, asked for and confirmed by the user.
     /// </summary>
     public abstract class ConstellationWindowBase : EditorWindow
     {
