@@ -192,6 +192,33 @@
     font-size: 14px;
 }
 
+/* Dark text on a bright color: readable in both themes. */
+.cst-score {
+    min-width: 52px;
+    margin: 1px 6px 1px 0;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 11px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    flex-shrink: 0;
+}
+
+.cst-architecture > .unity-foldout__toggle .cst-score {
+    padding: 3px 10px;
+    font-size: 16px;
+}
+
+.cst-score--A { background-color: rgb(95, 190, 105); color: rgb(20, 20, 20); }
+.cst-score--B { background-color: rgb(165, 200, 85); color: rgb(20, 20, 20); }
+.cst-score--C { background-color: rgb(230, 195, 70); color: rgb(20, 20, 20); }
+.cst-score--D { background-color: rgb(240, 155, 65); color: rgb(20, 20, 20); }
+.cst-score--E { background-color: rgb(235, 105, 90); color: rgb(20, 20, 20); }
+
+.cst-score--none {
+    background-color: rgba(128, 128, 128, 0.25);
+}
+
 .cst-cause {
     padding-left: 42px;
     font-size: 11px;

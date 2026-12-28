@@ -328,11 +328,13 @@ namespace Constellation.Editor.UI
                 return;
             Foldout section = new()
             {
-                text = report.Score.HasValue ? Tr("architecture.grade", report.Grade, report.Score) : Tr("architecture.no_grade"),
+                text = report.Score.HasValue ? Tr("architecture.grade") : Tr("architecture.no_grade"),
                 value = true,
             };
             section.AddToClassList("cst-section");
             section.AddToClassList("cst-architecture");
+            if (report.Score.HasValue)
+                AddScore(section, report.Score, $"{report.Grade} · {report.Score}/100");
             Label why = new((report.Score.HasValue ? string.Empty
                     : Tr("architecture.too_few_types", ArchitectureScore.MinimumTypes) + " ")
                 + Tr("architecture.why", report.TypeCount));
@@ -351,9 +353,10 @@ namespace Constellation.Editor.UI
             {
                 Foldout details = new()
                 {
-                    text = Tr("architecture.criterion", TrEnum(criterion.Criterion), (criterion.Score.HasValue ? $"{criterion.Score}/100" : "–"), criterion.Fact),
+                    text = Tr("architecture.criterion", TrEnum(criterion.Criterion), criterion.Fact),
                     value = false,
                 };
+                AddScore(details, criterion.Score, criterion.Score.HasValue ? $"{criterion.Score}/100" : "–");
                 foreach (ArchitectureCause cause in criterion.Causes)
                     details.Add(CreateCause(cause, Tr("architecture.part", 100 * cause.Part)));
                 if (criterion.Causes.Count == 0)
@@ -365,6 +368,16 @@ namespace Constellation.Editor.UI
                 section.Add(details);
             }
             _content.Add(section);
+        }
+
+        /// <summary>Colored badge between the arrow and the title of a foldout, visible folded too.</summary>
+        private static void AddScore(Foldout foldout, int? score, string text)
+        {
+            Label badge = new(text) { tooltip = Tr("architecture.score.tooltip"), enableRichText = false };
+            badge.AddToClassList("cst-score");
+            badge.AddToClassList($"cst-score--{ArchitectureReport.GetGrade(score) ?? "none"}");
+            VisualElement title = foldout.Q<Label>(className: Foldout.textUssClassName);
+            title.parent.Insert(title.parent.IndexOf(title), badge);
         }
 
         private VisualElement CreateCause(ArchitectureCause cause, string weight)

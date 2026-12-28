@@ -109,7 +109,7 @@ count.types,{0} types
 count.assets,{0} assets
 count.scripts,{0} scripts
 cycle.summary,{0} elements: {1}
-architecture.criterion,{0}: {1} — {2}
+architecture.criterion,{0} — {1}
 count.asset_links,{0} asset links
 count.unused,{0} unused
 count.more,… {0} more
@@ -335,10 +335,11 @@ changes.elements_removed,Elements removed
 changes.elements_removed.why,A renamed class counts as one removed and one added.
 changes.elements_moved,Elements moved or renamed
 changes.elements_moved.why,"Same element, other path."
-architecture.grade,Architecture: {0} ({1}/100)
+architecture.grade,Architecture grade
+architecture.score.tooltip,"Score out of 100: 0 is the worst, 100 the best."
 architecture.no_grade,Architecture: not graded
 architecture.too_few_types,"Under {0} types, a grade would mean little: only the criteria are measured."
-architecture.why,"How the {0} types of the game code depend on each other (no plugin, test or editor code). Best used to follow one project over time."
+architecture.why,"Each score goes from 0 (worst) to 100 (best). How the {0} types of the game code depend on each other (no plugin, test or editor code). Best used to follow one project over time."
 architecture.priorities,Look at these first
 architecture.priorities.tooltip,Measured by grading the project again without the links of each suspect. In this order: each one is the worst left once those above are untangled. The points are the most it could bring.
 architecture.gain,up to +{0} points

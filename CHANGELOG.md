@@ -2,6 +2,10 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.40.1] - 2026-12-28
+
+- Changed: in **Diagnostics**, the architecture grade and the score of each criterion are colored badges, from red to green.
+
 ## [1.40.0] - 2026-12-28
 
 - Added: the windows are available in French. Choose the language in the settings, under **General**; English is the default. Each language is a CSV file in `Editor/Localization`: see the README to add one.

@@ -64,7 +64,10 @@ namespace Constellation.Editor.Core
         /// <summary>What to look at first, all criteria together: each one is the worst left once those before it are gone.</summary>
         public List<ArchitectureCause> Priorities { get; } = new();
 
-        public string Grade => Score >= 85 ? "A" : Score >= 70 ? "B" : Score >= 55 ? "C" : Score >= 40 ? "D" : Score.HasValue ? "E" : null;
+        public string Grade => GetGrade(Score);
+
+        /// <summary>A (best) to E, or null without a score.</summary>
+        public static string GetGrade(int? score) => score >= 85 ? "A" : score >= 70 ? "B" : score >= 55 ? "C" : score >= 40 ? "D" : score.HasValue ? "E" : null;
     }
 
     /// <summary>

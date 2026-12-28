@@ -109,7 +109,7 @@ count.types,{0} types
 count.assets,{0} assets
 count.scripts,{0} scripts
 cycle.summary,{0} éléments : {1}
-architecture.criterion,{0} : {1} — {2}
+architecture.criterion,{0} — {1}
 count.asset_links,{0} liens entre assets
 count.unused,{0} inutilisés
 count.more,… {0} de plus
@@ -335,10 +335,11 @@ changes.elements_removed,Éléments supprimés
 changes.elements_removed.why,Une classe renommée compte comme une suppression et un ajout.
 changes.elements_moved,Éléments déplacés ou renommés
 changes.elements_moved.why,"Même élément, autre chemin."
-architecture.grade,Architecture : {0} ({1}/100)
+architecture.grade,Note d'architecture
+architecture.score.tooltip,"Note sur 100 : 0 est la pire, 100 la meilleure."
 architecture.no_grade,Architecture : pas de note
 architecture.too_few_types,"En dessous de {0} types, une note voudrait dire peu de chose : seuls les critères sont mesurés."
-architecture.why,"Comment les {0} types du code du jeu dépendent les uns des autres (sans les plugins, les tests ni le code éditeur). Sert surtout à suivre un même projet dans le temps."
+architecture.why,"Chaque note va de 0 (la pire) à 100 (la meilleure). Comment les {0} types du code du jeu dépendent les uns des autres (sans les plugins, les tests ni le code éditeur). Sert surtout à suivre un même projet dans le temps."
 architecture.priorities,À regarder en premier
 architecture.priorities.tooltip,Mesuré en notant de nouveau le projet sans les liens de chaque suspect. Dans cet ordre : chacun est le pire restant une fois les précédents démêlés. Les points sont le gain maximal.
 architecture.gain,jusqu'à +{0} points
