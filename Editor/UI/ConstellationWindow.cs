@@ -37,6 +37,15 @@ namespace Constellation.Editor.UI
         /// <summary>Constellation: mark the assets a player build does not include.</summary>
         [SerializeField] private bool showBuildStatus = true;
 
+        /// <summary>Id of the element whose circular dependencies alone are shown, while it is the center.</summary>
+        [SerializeField] private string cyclesOf = string.Empty;
+
+        /// <summary>What the constellation is limited to; null when it is not.</summary>
+        private DependencyCycle _shownCycle;
+        private Button _leaveCyclesButton;
+        private ToolbarMenu _linksMenu;
+        private ToolbarMenu _kindsMenu;
+
         /// <summary>The node style just changed: the shown map is shaken up so that nodes make room for their new shape.</summary>
         private bool _restyleRequested;
 
@@ -82,6 +91,27 @@ namespace Constellation.Editor.UI
         [MenuItem("Assets/Constellation/Show Constellation", false, 2001)]
         private static void ShowConstellationForSelection() => OpenViewOfSelection(View.Constellation);
 
+        /// <summary>For a script with several types: the main one, or else the first of them that is in a loop.</summary>
+        [MenuItem("Assets/Constellation/Show Circular Dependencies", false, 2004)]
+        private static void ShowCyclesForSelection()
+        {
+            string guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(Selection.activeObject));
+            ConstellationWindow window = Open();
+            window.FocusOn(guid, scanIfNeeded: true, View.Constellation);
+            DependencyGraph graph = ConstellationIndex.Graph;
+            if (graph == null || !graph.TryGetNode(guid, out Node asset))
+                return; // the window says why
+
+            HashSet<string> inLoops = new(ProblemAnalysis.FindCycles(graph).SelectMany(c => c.Members).Select(m => m.Id));
+            Node found = CodeTypeNodes.GetTypes(graph, asset).OrderByDescending(t => t.ClassName == asset.ClassName).Prepend(asset)
+                .FirstOrDefault(n => inLoops.Contains(n.Id));
+            if (found != null)
+                window.ShowCyclesOf(found.Id);
+            else
+                window.ShowNotification(new GUIContent($"No circular dependency for {asset.Name}"));
+        }
+
+        [MenuItem("Assets/Constellation/Show Circular Dependencies", true)]
         [MenuItem("Assets/Constellation/Show Constellation", true)]
         private static bool ValidateShowConstellation() => IsAssetSelected();
 
@@ -134,6 +164,14 @@ namespace Constellation.Editor.UI
             _graphView.SetSearch(graphSearch);
             rootVisualElement.Add(_graphView);
             _graphView.Actions.Add(CreateMapActions());
+            _leaveCyclesButton = new Button(() => ShowCyclesOf(string.Empty))
+            {
+                text = "Only circular dependencies  ×",
+                tooltip = "Show the whole constellation of this element again",
+            };
+            _leaveCyclesButton.AddToClassList("cst-graph-action");
+            _leaveCyclesButton.AddToClassList("cst-graph-action--on");
+            _graphView.Actions.Add(_leaveCyclesButton);
             _graphView.Actions.Add(CreateFrameButton());
         }
 
@@ -177,6 +215,16 @@ namespace Constellation.Editor.UI
             _depthMenu.text = $"Depth {graphDepth}";
             _directionMenu.text = graphDirection == NeighborhoodDirection.Both ? "Both ways"
                 : graphDirection == NeighborhoodDirection.Dependencies ? "Dependencies" : "Referenced by";
+            if (view == View.Constellation && graph != null)
+            {
+                _shownCycle = !string.IsNullOrEmpty(cyclesOf) && cyclesOf == targetGuid ? ProblemAnalysis.FindCycle(graph, targetGuid) : null;
+                if (_shownCycle == null)
+                    cyclesOf = string.Empty; // another center, or the loop was broken
+            }
+            bool showsCycle = view == View.Constellation && _shownCycle != null;
+            _leaveCyclesButton.style.display = showsCycle ? DisplayStyle.Flex : DisplayStyle.None;
+            foreach (ToolbarMenu filter in new[] { _depthMenu, _directionMenu, _linksMenu, _kindsMenu })
+                filter.SetEnabled(!showsCycle); // a loop is always shown whole
             ShowGraph(false);
         }
 
@@ -190,7 +238,7 @@ namespace Constellation.Editor.UI
 
         private void ShowConstellation(DependencyGraph graph, Node target)
         {
-            string key = ConstellationLayouts.GetCenterKey(target.Id) + PhysicsLayoutSuffix;
+            string key = ConstellationLayouts.GetCenterKey(target.Id) + (_shownCycle != null ? ":cycles" : string.Empty) + PhysicsLayoutSuffix;
             bool sameCenter = key == _shownLayoutKey && !_resetLayoutRequested;
             SaveShownLayout();
             bool physics = ConstellationSettings.Physics;
@@ -202,18 +250,44 @@ namespace Constellation.Editor.UI
                 CheckRules(graph).Violations);
             model.ShowBuildStatus = showBuildStatus;
             ApplyRestyle(layout);
-            model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
+            model.VisibleKinds = ConstellationPalette.GetKinds(_shownCycle != null ? LinkGroup.All : visibleLinks); // strands only for the kinds shown
             _graphView.SetModel(model, layout, keepCamera: sameCenter && !model.Rearranged);
             _shownLayoutKey = key;
             _resetLayoutRequested = false;
             ShowGraph(true);
         }
 
-        /// <summary>The constellation around <paramref name="target"/> with the current depth, direction and filters.</summary>
-        private Neighborhood BuildNeighborhood(DependencyGraph graph, Node target) =>
-            Neighborhood.Extract(graph, target.Id, graphDepth, graphDirection,
+        /// <summary>
+        /// The constellation around <paramref name="target"/> with the current depth, direction and filters; or only
+        /// what is in a loop with it.
+        /// </summary>
+        private Neighborhood BuildNeighborhood(DependencyGraph graph, Node target)
+        {
+            if (_shownCycle != null)
+            {
+                HashSet<string> members = new(_shownCycle.Members.Select(m => m.Id));
+                return Neighborhood.Extract(graph, target.Id, int.MaxValue, NeighborhoodDirection.Both, null, node => members.Contains(node.Id));
+            }
+            return Neighborhood.Extract(graph, target.Id, graphDepth, graphDirection,
                 edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0,
                 node => (hiddenKinds & (1 << (int)node.Kind)) == 0);
+        }
+
+        /// <summary>Limits the constellation to the circular dependencies of an element, at its center (empty: back to all).</summary>
+        private void ShowCyclesOf(string id)
+        {
+            cyclesOf = id;
+            FocusOn(id.Length > 0 ? id : targetGuid, scanIfNeeded: false, View.Constellation);
+        }
+
+        private void AppendShowCycles(DropdownMenu menu, Node node)
+        {
+            DependencyCycle cycle = ProblemAnalysis.FindCycle(ConstellationIndex.Graph, node.Id);
+            if (cycle == null)
+                menu.AppendAction("No circular dependency", null, DropdownMenuAction.Status.Disabled);
+            else
+                menu.AppendAction($"Show circular dependencies ({cycle.Members.Count} elements)", _ => ShowCyclesOf(node.Id));
+        }
 
         private GraphSlice GetCurrentSlice()
         {
@@ -221,7 +295,8 @@ namespace Constellation.Editor.UI
             if (graph == null || !graph.TryGetNode(targetGuid, out Node target))
                 return null;
             string direction = graphDirection == NeighborhoodDirection.Both ? "both ways" : graphDirection.ToString().ToLowerInvariant();
-            return GraphSlice.FromNeighborhood(BuildNeighborhood(graph, target), $"{target.Path}, depth {graphDepth}, {direction}");
+            return GraphSlice.FromNeighborhood(BuildNeighborhood(graph, target),
+                _shownCycle != null ? $"{target.Path}, circular dependencies" : $"{target.Path}, depth {graphDepth}, {direction}");
         }
 
         protected override void AddExports(ToolbarMenu menu)
@@ -432,7 +507,7 @@ namespace Constellation.Editor.UI
             _mapControls.Add(_assemblyReferencesToggle);
 
 
-            ToolbarMenu linksMenu = new() { text = "Links" };
+            ToolbarMenu linksMenu = _linksMenu = new() { text = "Links" };
             linksMenu.menu.AppendAction("Select all", _ => { visibleLinks = LinkGroup.All; Refresh(); },
                 _ => (visibleLinks & LinkGroup.All) == LinkGroup.All ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
             linksMenu.menu.AppendAction("Deselect all", _ => { visibleLinks = LinkGroup.None; Refresh(); },
@@ -446,7 +521,7 @@ namespace Constellation.Editor.UI
             }
             toolbar.Add(linksMenu);
 
-            ToolbarMenu kindsMenu = new() { text = "Types" };
+            ToolbarMenu kindsMenu = _kindsMenu = new() { text = "Types" };
             int allKinds = 0;
             foreach (NodeKind kind in System.Enum.GetValues(typeof(NodeKind)))
                 allKinds |= 1 << (int)kind;
@@ -711,6 +786,7 @@ namespace Constellation.Editor.UI
                 menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
                 menu.AppendAction("Show impact", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
                 AppendShowPath(menu, item.Node);
+                AppendShowCycles(menu, item.Node);
                 return;
             }
 
@@ -731,6 +807,7 @@ namespace Constellation.Editor.UI
                 menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
                 menu.AppendAction("Show impact", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
                 AppendShowPath(menu, item.Node);
+                AppendShowCycles(menu, item.Node);
             }
             else
             {

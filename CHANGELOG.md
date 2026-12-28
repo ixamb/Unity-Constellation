@@ -2,6 +2,10 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.38.0] - 2026-12-28
+
+- Added: right-click an element on the maps, or an asset in the Project window, to show its circular dependencies alone, as a constellation.
+
 ## [1.37.2] - 2026-12-28
 
 - Changed: same spacing after the checkboxes of the elements and of "Select all" in **Unused assets**.

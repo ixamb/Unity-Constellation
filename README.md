@@ -55,7 +55,8 @@ window. The gear opens the settings of that window; **Window > Constellation > S
 
 - **Broken rules**: links that your [architecture rules](#architecture-rules) forbid.
 - **Missing references**: the asset no longer exists, or a name in code (`Resources.Load`, `LoadScene`…) matches nothing.
-- **Circular dependencies**: elements that depend on each other.
+- **Circular dependencies**: elements that depend on each other. To see the loops of one element, right-click it on a map
+  or in the Project window (**Constellation** menu) and choose **Show circular dependencies**.
 - **Unused assembly references**: declared in an `.asmdef`, but no known link needs them.
 - **Highly connected types**: 20 links or more with other code.
 

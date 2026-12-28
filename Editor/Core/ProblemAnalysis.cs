@@ -103,6 +103,13 @@ namespace Constellation.Editor.Core
             return cycles.OrderBy(c => c.Members.Count).ThenBy(c => c.Members[0].Path, StringComparer.Ordinal).ToList();
         }
 
+        /// <summary>
+        /// The group of elements in a loop with this one, or null. Every loop through it is inside: each member depends
+        /// on it and it depends on each member.
+        /// </summary>
+        public static DependencyCycle FindCycle(DependencyGraph graph, string id) =>
+            FindCycles(graph).FirstOrDefault(c => c.Members.Any(m => m.Id == id));
+
         /// <summary>Breadth-first from the first member back to itself, without leaving the group.</summary>
         private static List<Edge> FindLoop(DependencyGraph graph, List<Node> members)
         {

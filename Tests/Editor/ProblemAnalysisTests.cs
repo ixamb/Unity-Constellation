@@ -41,6 +41,14 @@ namespace Constellation.Tests.Tests.Editor
             CollectionAssert.AreEqual(new[] { "a", "b", "c" }, cycles[1].Links.Select(l => l.SourceId));
             CollectionAssert.AreEqual(new[] { "b", "c", "a" }, cycles[1].Links.Select(l => l.TargetId));
             Assert.IsEmpty(ProblemAnalysis.FindCycles(CreateGraph(("a", "b"), ("b", "c"), ("a", "c"))));
+
+            // One element: its group whole, and nothing that only hangs from it.
+            DependencyCycle ofC = ProblemAnalysis.FindCycle(graph, "c");
+            Assert.AreEqual(4, ofC.Members.Count);
+            Assert.IsNull(ProblemAnalysis.FindCycle(graph, "e"));
+            Neighborhood hood = Neighborhood.Extract(graph, "c", int.MaxValue, NeighborhoodDirection.Both, null, n => ofC.Members.Contains(n));
+            CollectionAssert.AreEquivalent(new[] { "a", "b", "c", "d" }, hood.Nodes.Select(n => n.Id));
+            Assert.AreEqual(5, hood.Edges.Count, "every link of the loops, shortcut included");
         }
 
         [Test]
