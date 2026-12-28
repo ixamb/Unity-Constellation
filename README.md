@@ -53,12 +53,31 @@ window. The gear opens the settings of that window; **Window > Constellation > S
 
 ### Diagnostics
 
+- **Architecture**: a grade from A to E for the way the types of your game code depend on each other. See
+  [below](#architecture-grade).
 - **Broken rules**: links that your [architecture rules](#architecture-rules) forbid.
 - **Missing references**: the asset no longer exists, or a name in code (`Resources.Load`, `LoadScene`…) matches nothing.
 - **Circular dependencies**: elements that depend on each other. To see the loops of one element, right-click it on a map
   or in the Project window (**Constellation** menu) and choose **Show circular dependencies**.
 - **Unused assembly references**: declared in an `.asmdef`, but no known link needs them.
 - **Highly connected types**: 20 links or more with other code.
+
+### Architecture grade
+
+| Criterion | What lowers it | Weight |
+|---|---|---|
+| Circularity | Types caught in loops, above all in a large one | 35% |
+| Propagation | A change to a type reaches many others | 25% |
+| Concentration | A few types that both use and are used hold most of the links | 15% |
+| Global access | Links through singletons and other static members | 15% |
+| Architecture rules | Links that break a rule (left out when there is no rule) | 10% |
+
+**Look at these first** lists the bottlenecks: each suspect is measured by grading the project again without its links, so
+its points are the most that untangling it could bring. They are in order: each one is the worst left once those above it
+are dealt with.
+
+These are shares of the project, not totals. The weights and limits are a judgment, not a standard: follow the grade of
+one project over time rather than comparing projects. Under 30 types, there is no grade.
 
 ## Architecture rules
 

@@ -40,67 +40,87 @@ namespace Constellation.Editor.Core
         /// </summary>
         public static List<DependencyCycle> FindCycles(DependencyGraph graph)
         {
-            // Tarjan's strongly connected components, with an explicit stack: chains of assets can be very long.
-            Dictionary<string, int> order = new Dictionary<string, int>(StringComparer.Ordinal);
-            Dictionary<string, int> low = new Dictionary<string, int>(StringComparer.Ordinal);
-            HashSet<string> open = new HashSet<string>(StringComparer.Ordinal);
-            Stack<string> pending = new Stack<string>();
-            Stack<(string id, int next)> calls = new Stack<(string id, int next)>();
+            List<Node> nodes = graph.Nodes.ToList();
+            Dictionary<string, int> indexOf = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < nodes.Count; i++)
+                indexOf[nodes[i].Id] = i;
+            List<int>[] outgoing = nodes.Select(n => graph.GetOutgoing(n.Id).Select(e => indexOf[e.TargetId]).ToList()).ToArray();
+
             List<DependencyCycle> cycles = new List<DependencyCycle>();
-
-            void Enter(string id)
+            foreach (List<int> knot in FindKnots(outgoing))
             {
-                order[id] = low[id] = order.Count;
-                pending.Push(id);
-                open.Add(id);
-                calls.Push((id, 0));
-            }
-
-            foreach (Node root in graph.Nodes)
-            {
-                if (order.ContainsKey(root.Id))
+                if (knot.Count < 2)
                     continue;
-                Enter(root.Id);
+                List<Node> members = knot.Select(i => nodes[i]).ToList();
+                if (!members.Any(n => n.InScope) || members.All(n => n.Path == members[0].Path)) // a type and those declared with it
+                    continue;
+                members.Sort((a, b) => string.CompareOrdinal(a.Path + a.Id, b.Path + b.Id));
+                cycles.Add(new DependencyCycle(members, FindLoop(graph, members)));
+            }
+            return cycles.OrderBy(c => c.Members.Count).ThenBy(c => c.Members[0].Path, StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>
+        /// Groups in which each element leads to all the others; an element in no loop is alone in its group.
+        /// (Tarjan's strongly connected components, with an explicit stack: chains of assets can be very long.)
+        /// </summary>
+        /// <param name="outgoing">For each element, the ones it leads to.</param>
+        internal static List<List<int>> FindKnots(IReadOnlyList<List<int>> outgoing)
+        {
+            int[] order = new int[outgoing.Count]; // 0: not met yet
+            int[] low = new int[outgoing.Count];
+            bool[] open = new bool[outgoing.Count];
+            int met = 0;
+            Stack<int> pending = new Stack<int>();
+            Stack<(int id, int next)> calls = new Stack<(int id, int next)>();
+            List<List<int>> knots = new List<List<int>>();
+
+            for (int root = 0; root < outgoing.Count; root++)
+            {
+                if (order[root] != 0)
+                    continue;
+                Enter(root);
                 while (calls.Count > 0)
                 {
-                    (string id, int next) = calls.Pop();
-                    IReadOnlyList<Edge> links = graph.GetOutgoing(id);
-                    if (next < links.Count)
+                    (int id, int next) = calls.Pop();
+                    if (next < outgoing[id].Count)
                     {
                         calls.Push((id, next + 1));
-                        string target = links[next].TargetId;
-                        if (!order.ContainsKey(target))
+                        int target = outgoing[id][next];
+                        if (order[target] == 0)
                             Enter(target);
-                        else if (open.Contains(target))
+                        else if (open[target])
                             low[id] = Math.Min(low[id], order[target]);
                         continue;
                     }
 
                     if (calls.Count > 0)
                     {
-                        string caller = calls.Peek().id;
+                        int caller = calls.Peek().id;
                         low[caller] = Math.Min(low[caller], low[id]);
                     }
                     if (low[id] != order[id])
                         continue;
-                    List<Node> members = new List<Node>();
-                    string member;
+                    List<int> knot = new List<int>();
+                    int member;
                     do
                     {
                         member = pending.Pop();
-                        open.Remove(member);
-                        if (graph.TryGetNode(member, out Node node))
-                            members.Add(node);
+                        open[member] = false;
+                        knot.Add(member);
                     } while (member != id);
-                    if (members.Count > 1 && members.Any(n => n.InScope)
-                                          && members.Any(n => n.Path != members[0].Path)) // a type and those declared with it
-                    {
-                        members.Sort((a, b) => string.CompareOrdinal(a.Path + a.Id, b.Path + b.Id));
-                        cycles.Add(new DependencyCycle(members, FindLoop(graph, members)));
-                    }
+                    knots.Add(knot);
                 }
             }
-            return cycles.OrderBy(c => c.Members.Count).ThenBy(c => c.Members[0].Path, StringComparer.Ordinal).ToList();
+            return knots;
+
+            void Enter(int id)
+            {
+                order[id] = low[id] = ++met;
+                pending.Push(id);
+                open[id] = true;
+                calls.Push((id, 0));
+            }
         }
 
         /// <summary>

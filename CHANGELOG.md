@@ -2,6 +2,10 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.39.0] - 2026-12-28
+
+- Added: a grade of the architecture in **Diagnostics**, from A to E, with its criteria and the elements to look at first.
+
 ## [1.38.1] - 2026-12-28
 
 - Changed: the **Problems** view is now called **Diagnostics**: what it lists is not always a fault.

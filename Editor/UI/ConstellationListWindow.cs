@@ -301,6 +301,91 @@ namespace Constellation.Editor.UI
                 move => PlainRow($"{move.before.Path} → {move.after.Path}"));
         }
 
+        // The grade is measured again only when the index or the rules change.
+        private ArchitectureReport _architecture;
+        private int _architectureRevision = -1;
+        private RuleReport _architectureRules;
+
+        private ArchitectureReport GetArchitecture(DependencyGraph graph, ScriptAssemblies assemblies, RuleReport rules)
+        {
+            if (_architecture == null || _architectureRevision != ConstellationIndex.Revision || _architectureRules != rules)
+            {
+                // The code of the game: no package, plugin, test or editor code.
+                _architecture = ArchitectureScore.Compute(graph,
+                    node => node.InScope && node.Path.StartsWith("Assets/", System.StringComparison.Ordinal)
+                            && !node.Path.Contains("/Plugins/") && !node.Path.Contains("/Tests/") && assemblies.IsRuntime(node) == true,
+                    ConstellationRules.Get().Any(r => r.IsComplete) ? rules.Violations.Keys : null);
+                _architectureRevision = ConstellationIndex.Revision;
+                _architectureRules = rules;
+            }
+            return _architecture;
+        }
+
+        private void AddArchitecture(ArchitectureReport report)
+        {
+            if (report.TypeCount == 0)
+                return;
+            Foldout section = new()
+            {
+                text = report.Score.HasValue ? $"Architecture: {report.Grade} ({report.Score}/100)" : "Architecture: not graded",
+                value = true,
+            };
+            section.AddToClassList("cst-section");
+            section.AddToClassList("cst-architecture");
+            Label why = new((report.Score.HasValue ? string.Empty
+                    : $"Under {ArchitectureScore.MinimumTypes} types, a grade would mean little: only the criteria are measured. ")
+                + $"How the {report.TypeCount} types of the game code depend on each other (no plugin, test or editor code). "
+                + "Best used to follow one project over time.");
+            why.AddToClassList("cst-message");
+            section.Add(why);
+
+            if (report.Priorities.Count > 0)
+            {
+                Foldout first = new() { text = "Look at these first", value = true };
+                first.tooltip = "Measured by grading the project again without the links of each suspect. In this order: each one is the worst left once those above are untangled. The points are the most it could bring.";
+                foreach (ArchitectureCause cause in report.Priorities)
+                    first.Add(CreateCause(cause, cause.Gain > 0 ? $"up to +{cause.Gain} points" : null));
+                section.Add(first);
+            }
+            foreach (CriterionScore criterion in report.Criteria)
+            {
+                Foldout details = new()
+                {
+                    text = $"{GetLabel(criterion.Criterion)}: {(criterion.Score.HasValue ? $"{criterion.Score}/100" : "–")} — {criterion.Fact}",
+                    value = false,
+                };
+                foreach (ArchitectureCause cause in criterion.Causes)
+                    details.Add(CreateCause(cause, $"{100 * cause.Part:0}% of it"));
+                if (criterion.Causes.Count == 0)
+                {
+                    Label none = new("No element stands out.");
+                    none.AddToClassList("cst-more");
+                    details.Add(none);
+                }
+                section.Add(details);
+            }
+            _content.Add(section);
+        }
+
+        private VisualElement CreateCause(ArchitectureCause cause, string weight)
+        {
+            VisualElement entry = CreateRow(cause.Node, null, LinkDirection.Dependents, new Ancestry(null, null));
+            VisualElement row = entry.Q(className: "cst-row");
+            if (weight != null)
+                row.Add(CreateTag(weight, "cst-tag--weight"));
+            Label fact = new(cause.Fact);
+            fact.AddToClassList("cst-cause");
+            entry.Insert(1, fact);
+            return entry;
+        }
+
+        private static string GetLabel(ArchitectureCriterion criterion) => criterion switch
+        {
+            ArchitectureCriterion.GlobalAccess => "Global access",
+            ArchitectureCriterion.Rules => "Architecture rules",
+            _ => criterion.ToString(),
+        };
+
         /// <summary>One section per sort of problem; the sorts without any are left out.</summary>
         private void BuildDiagnosticsView(DependencyGraph graph)
         {
@@ -320,6 +405,7 @@ namespace Constellation.Editor.UI
             });
             if (ConstellationRules.Error != null)
                 AddMessage(ConstellationRules.Error);
+            AddArchitecture(GetArchitecture(graph, assemblies, rules));
             if (missing.Count + cycles.Count + references.Count + hubs.Count + rules.Violations.Count + rules.Unmatched.Count == 0)
             {
                 AddMessage("Nothing to report: no broken architecture rule, missing reference, circular dependency, unused assembly reference or highly connected type.");

@@ -183,6 +183,22 @@
     background-color: rgba(230, 150, 40, 0.4);
 }
 
+.cst-tag--weight {
+    background-color: rgba(230, 150, 40, 0.4);
+}
+
+/* Diagnostics: grade of the architecture, and why an element weighs on it. */
+.cst-architecture > .unity-foldout__toggle {
+    font-size: 14px;
+}
+
+.cst-cause {
+    padding-left: 42px;
+    font-size: 11px;
+    opacity: 0.8;
+    white-space: normal;
+}
+
 .cst-children {
     margin-left: 9px;
     padding-left: 9px;
