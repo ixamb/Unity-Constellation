@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Constellation.Editor.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.UI
 {
@@ -31,19 +32,7 @@ namespace Constellation.Editor.UI
             }
         }
 
-        public static string GetLabel(CodeTypeKind kind)
-        {
-            switch (kind)
-            {
-                case CodeTypeKind.Class: return "Class";
-                case CodeTypeKind.Interface: return "Interface";
-                case CodeTypeKind.Struct: return "Struct";
-                case CodeTypeKind.Record: return "Record";
-                case CodeTypeKind.Enum: return "Enum";
-                case CodeTypeKind.Delegate: return "Delegate";
-                default: return "Type";
-            }
-        }
+        public static string GetLabel(CodeTypeKind kind) => TrEnum(kind);
 
         /// <summary>Draws the glyph of <paramref name="kind"/> centered on <paramref name="center"/>, about <paramref name="radius"/> in size.</summary>
         public static void Draw(Painter2D painter, Vector2 center, float radius, CodeTypeKind kind, CodeTypeTraits traits, Color color)

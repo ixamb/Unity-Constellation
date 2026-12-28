@@ -233,13 +233,13 @@ namespace Game
             Neighborhood hood = Neighborhood.Extract(graph, "type:Game.Player", 1, NeighborhoodDirection.Both);
             MapModel local = MapModelBuilder.FromNeighborhood(hood).model;
             StringAssert.DoesNotContain("Wheel", local.Summary);
-            CollectionAssert.Contains(local.Controls, ("Double-click", "recenter on it"));
+            CollectionAssert.Contains(local.Controls, ("help.double_click", "help.double_click.recenter"));
 
             ProjectMap map = new ProjectMap(graph, n => n.InScope && !n.IsFileWithTypes);
             MapModel project = MapModelBuilder.FromProjectMap(map, new HashSet<string>(), null, null, false).model;
             StringAssert.DoesNotContain("Wheel", project.Summary);
-            CollectionAssert.Contains(project.Controls, ("Right-click", "menu"));
-            Assert.AreEqual("Wheel", project.Controls[0].input);
+            CollectionAssert.Contains(project.Controls, ("help.right_click", "help.right_click.action"));
+            Assert.AreEqual("help.wheel", project.Controls[0].input);
         }
 }
 }

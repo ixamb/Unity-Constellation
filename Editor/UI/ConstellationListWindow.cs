@@ -7,6 +7,7 @@ using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.UI
 {
@@ -31,7 +32,7 @@ namespace Constellation.Editor.UI
 
         protected override bool ShowsMaps => false;
 
-        protected override string Title => "Constellation Lists";
+        protected override string Title => Tr("window.lists.title");
 
         // Priorities: see ConstellationWindow.
         [MenuItem("Window/Constellation/Links", false, 2000)]
@@ -79,7 +80,7 @@ namespace Constellation.Editor.UI
             {
                 objectType = typeof(Object),
                 allowSceneObjects = false,
-                tooltip = "The other end of the path (the order of the two does not matter).",
+                tooltip = Tr("path.other_end.tooltip"),
             };
             _pathField.AddToClassList("cst-toolbar-target");
             _pathField.RegisterValueChangedCallback(evt =>
@@ -92,7 +93,7 @@ namespace Constellation.Editor.UI
         }
 
         protected override void AddExports(ToolbarMenu menu) =>
-            menu.menu.AppendAction("Unused assets (.csv)…", _ => ConstellationExport.SaveUnusedCsvWithDialog(), WhenIndexed);
+            menu.menu.AppendAction(Tr("export.menu.unused"), _ => ConstellationExport.SaveUnusedCsvWithDialog(), WhenIndexed);
 
         protected override void UpdateControls(DependencyGraph graph)
         {
@@ -127,9 +128,9 @@ namespace Constellation.Editor.UI
                 default:
                     _content.Add(CreateHeader(target));
                     if (!target.InScope)
-                        AddMessage("This asset is outside the scanned scope: its own dependencies were not collected.");
-                    _content.Add(CreateSection("Uses", $"what {target.Name} needs", target, LinkDirection.Dependencies));
-                    _content.Add(CreateSection("Used by", $"what needs {target.Name}", target, LinkDirection.Dependents));
+                        AddMessage(Tr("links.outside_scope"));
+                    _content.Add(CreateSection(Tr("links.uses"), Tr("links.uses.meaning", target.Name), target, LinkDirection.Dependencies));
+                    _content.Add(CreateSection(Tr("links.used_by"), Tr("links.used_by.meaning", target.Name), target, LinkDirection.Dependents));
                     break;
             }
         }
@@ -140,8 +141,8 @@ namespace Constellation.Editor.UI
             if (b == null)
             {
                 AddMessage(string.IsNullOrEmpty(pathGuid)
-                    ? "Pick the other element in the second field, or right-click an element > Show path with…"
-                    : "The second asset is not in the index: it is outside the scanned scope or was created after the last scan.");
+                    ? Tr("path.pick_other")
+                    : Tr("path.other_not_in_index"));
                 return;
             }
             // Links start from the types of a script, not from its file.
@@ -150,15 +151,14 @@ namespace Constellation.Editor.UI
             b = Endpoint(b);
             if (a == b)
             {
-                AddMessage("Both fields hold the same element: pick two different ones.");
+                AddMessage(Tr("path.same_element"));
                 return;
             }
 
             bool found = AddPath(graph, a, b);
             found |= AddPath(graph, b, a);
             if (!found)
-                AddMessage($"No chain of links joins {a.Name} and {b.Name}, in either direction. Uses the scan cannot see "
-                    + "(names built in code, reflection…) are not followed.");
+                AddMessage(Tr("path.none", a.Name, b.Name));
         }
 
         /// <summary>Adds the chain by which <paramref name="from"/> depends on <paramref name="to"/>. Returns false if there is none.</summary>
@@ -169,7 +169,7 @@ namespace Constellation.Editor.UI
                 return false;
             Foldout section = new()
             {
-                text = $"{from.Name} uses {to.Name} " + (first.Distance == 1 ? "directly" : $"in {first.Distance} links"),
+                text = first.Distance == 1 ? Tr("path.direct", from.Name, to.Name) : Tr("path.in_links", from.Name, to.Name, first.Distance),
                 value = true,
             };
             section.AddToClassList("cst-section");
@@ -192,15 +192,14 @@ namespace Constellation.Editor.UI
             List<ImpactedNode> impacted = ImpactAnalysis.Find(graph, target.Id);
             int direct = impacted.Count(n => n.Distance == 1);
             AddMessage(impacted.Count == 0
-                ? "No link found from anything else to this element. Uses the scan cannot see (names built in code, reflection…) are not listed."
-                : $"{impacted.Count} elements may be affected if you change or delete it: {direct} directly, "
-                  + $"{impacted.Count - direct} through others. Uses the scan cannot see (names built in code, reflection…) are not listed.");
+                ? Tr("impact.none")
+                : Tr("impact.summary", impacted.Count, direct, impacted.Count - direct));
             if (target.IsCodeType && target.FileTypeCount > 1)
-                AddMessage($"Its file declares {target.FileTypeCount} types; only the impact of {target.Name} is listed.");
+                AddMessage(Tr("impact.other_types", target.FileTypeCount, target.Name));
 
             foreach (IGrouping<NodeKind, ImpactedNode> group in impacted.GroupBy(n => n.Node.Kind).OrderBy(g => g.Key))
             {
-                Foldout section = new() { text = $"{group.Key} ({group.Count()})", value = true };
+                Foldout section = new() { text = $"{TrEnum(group.Key)} ({group.Count()})", value = true };
                 section.AddToClassList("cst-section");
                 foreach (ImpactedNode item in group.Take(MaxChildrenShown))
                 {
@@ -209,7 +208,7 @@ namespace Constellation.Editor.UI
                     if (item.Distance > 1)
                     {
                         // What it depends on, step by step, down to the target.
-                        string through = $"reaches {target.Name} through " + string.Join(" › ", item.Through.Select(n => n.Name));
+                        string through = Tr("impact.through", target.Name, string.Join(" › ", item.Through.Select(n => n.Name)));
                         Label way = new(through) { enableRichText = false, tooltip = through };
                         way.AddToClassList("cst-summary");
                         way.AddToClassList("cst-summary--row");
@@ -219,7 +218,7 @@ namespace Constellation.Editor.UI
                 }
                 if (group.Count() > MaxChildrenShown)
                 {
-                    Label more = new($"… {group.Count() - MaxChildrenShown} more");
+                    Label more = new(Tr("count.more", group.Count() - MaxChildrenShown));
                     more.AddToClassList("cst-more");
                     section.Add(more);
                 }
@@ -236,43 +235,42 @@ namespace Constellation.Editor.UI
             {
                 // The previous reference cannot be made again.
                 if (time.HasValue && !EditorUtility.DisplayDialog("Constellation",
-                        $"Replace the reference of {time:g} with the project as it is now?", "Replace", "Cancel"))
+                        Tr("changes.replace_reference", time), Tr("common.replace"), Tr("common.cancel")))
                     return;
                 if (!ConstellationIndex.SaveReference())
-                    ShowNotification(new GUIContent("The reference could not be saved (see the console)"));
+                    ShowNotification(new GUIContent(Tr("changes.save_failed")));
                 Refresh();
             })
             {
-                text = "Set current state as reference",
-                tooltip = "Later scans are compared with it. Kept in Library/Constellation, on this computer only.",
+                text = Tr("changes.set_reference"),
+                tooltip = Tr("changes.set_reference.tooltip"),
                 style = { alignSelf = Align.FlexStart },
             };
             save.SetEnabled(upToDate);
             _content.Add(save);
             if (!upToDate)
-                AddMessage("The index is behind the project: update or rescan it first. What follows may be incomplete.");
+                AddMessage(Tr("changes.index_behind"));
             if (!time.HasValue)
             {
-                AddMessage("No reference yet. Save one now, change the project (or switch branch) and rescan: this view then lists the elements and links added or removed.");
+                AddMessage(Tr("changes.no_reference"));
                 return;
             }
 
             IndexSnapshot reference = ConstellationIndex.GetReference(out string error);
             if (reference == null)
             {
-                AddMessage($"The reference of {time:g} could not be read, save a new one: {error}");
+                AddMessage(Tr("changes.unreadable_reference", time, error));
                 return;
             }
             if (reference.Scope != ConstellationIndex.Scope)
             {
-                AddMessage("The reference was scanned with another scope (packages, Plugins folders): rescan with the same one, or save a new reference.");
+                AddMessage(Tr("changes.other_scope"));
                 return;
             }
 
             ScanComparison changes = ScanComparison.Compare(reference.Graph, graph);
-            AddMessage(changes.IsEmpty ? $"No element or link changed since the reference of {time:g}."
-                : $"Since the reference of {time:g}: {changes.Added.Count} elements added, {changes.Removed.Count} removed, {changes.Moved.Count} moved; "
-                  + $"{changes.AddedLinks.Count} links added, {changes.RemovedLinks.Count} removed.");
+            AddMessage(changes.IsEmpty ? Tr("changes.nothing", time)
+                : Tr("changes.summary", time, changes.Added.Count, changes.Removed.Count, changes.Moved.Count, changes.AddedLinks.Count, changes.RemovedLinks.Count));
 
             Label PlainRow(string text)
             {
@@ -289,26 +287,28 @@ namespace Constellation.Editor.UI
                 return CreateRow(source, link, LinkDirection.Dependencies, new Ancestry(null, null), target);
             }
 
-            AddProblems("Links added", "Elements that were already there and now use something more.", changes.AddedLinks,
+            AddProblems(Tr("changes.links_added"), Tr("changes.links_added.why"), changes.AddedLinks,
                 link => LinkRow(graph, link));
-            AddProblems("Links removed", "These uses no longer exist; both elements are listed as they were.", changes.RemovedLinks,
+            AddProblems(Tr("changes.links_removed"), Tr("changes.links_removed.why"), changes.RemovedLinks,
                 link => LinkRow(reference.Graph, link));
-            AddProblems("Elements added", "Unfold one to see what it uses.", changes.Added,
+            AddProblems(Tr("changes.elements_added"), Tr("changes.elements_added.why"), changes.Added,
                 node => CreateRow(node, null, LinkDirection.Dependencies, new Ancestry(null, null)));
-            AddProblems("Elements removed", "A renamed class counts as one removed and one added.", changes.Removed,
+            AddProblems(Tr("changes.elements_removed"), Tr("changes.elements_removed.why"), changes.Removed,
                 node => PlainRow($"{node.Name}  ({node.Path})"));
-            AddProblems("Elements moved or renamed", "Same element, other path.", changes.Moved,
+            AddProblems(Tr("changes.elements_moved"), Tr("changes.elements_moved.why"), changes.Moved,
                 move => PlainRow($"{move.before.Path} → {move.after.Path}"));
         }
 
-        // The grade is measured again only when the index or the rules change.
+        // The grade is measured again only when the index, the rules or the language of its texts change.
         private ArchitectureReport _architecture;
         private int _architectureRevision = -1;
         private RuleReport _architectureRules;
+        private string _architectureLanguage;
 
         private ArchitectureReport GetArchitecture(DependencyGraph graph, ScriptAssemblies assemblies, RuleReport rules)
         {
-            if (_architecture == null || _architectureRevision != ConstellationIndex.Revision || _architectureRules != rules)
+            if (_architecture == null || _architectureRevision != ConstellationIndex.Revision || _architectureRules != rules
+                || _architectureLanguage != Localization.Current)
             {
                 // The code of the game: no package, plugin, test or editor code.
                 _architecture = ArchitectureScore.Compute(graph,
@@ -317,6 +317,7 @@ namespace Constellation.Editor.UI
                     ConstellationRules.Get().Any(r => r.IsComplete) ? rules.Violations.Keys : null);
                 _architectureRevision = ConstellationIndex.Revision;
                 _architectureRules = rules;
+                _architectureLanguage = Localization.Current;
             }
             return _architecture;
         }
@@ -327,38 +328,37 @@ namespace Constellation.Editor.UI
                 return;
             Foldout section = new()
             {
-                text = report.Score.HasValue ? $"Architecture: {report.Grade} ({report.Score}/100)" : "Architecture: not graded",
+                text = report.Score.HasValue ? Tr("architecture.grade", report.Grade, report.Score) : Tr("architecture.no_grade"),
                 value = true,
             };
             section.AddToClassList("cst-section");
             section.AddToClassList("cst-architecture");
             Label why = new((report.Score.HasValue ? string.Empty
-                    : $"Under {ArchitectureScore.MinimumTypes} types, a grade would mean little: only the criteria are measured. ")
-                + $"How the {report.TypeCount} types of the game code depend on each other (no plugin, test or editor code). "
-                + "Best used to follow one project over time.");
+                    : Tr("architecture.too_few_types", ArchitectureScore.MinimumTypes) + " ")
+                + Tr("architecture.why", report.TypeCount));
             why.AddToClassList("cst-message");
             section.Add(why);
 
             if (report.Priorities.Count > 0)
             {
-                Foldout first = new() { text = "Look at these first", value = true };
-                first.tooltip = "Measured by grading the project again without the links of each suspect. In this order: each one is the worst left once those above are untangled. The points are the most it could bring.";
+                Foldout first = new() { text = Tr("architecture.priorities"), value = true };
+                first.tooltip = Tr("architecture.priorities.tooltip");
                 foreach (ArchitectureCause cause in report.Priorities)
-                    first.Add(CreateCause(cause, cause.Gain > 0 ? $"up to +{cause.Gain} points" : null));
+                    first.Add(CreateCause(cause, cause.Gain > 0 ? Tr("architecture.gain", cause.Gain) : null));
                 section.Add(first);
             }
             foreach (CriterionScore criterion in report.Criteria)
             {
                 Foldout details = new()
                 {
-                    text = $"{GetLabel(criterion.Criterion)}: {(criterion.Score.HasValue ? $"{criterion.Score}/100" : "–")} — {criterion.Fact}",
+                    text = Tr("architecture.criterion", TrEnum(criterion.Criterion), (criterion.Score.HasValue ? $"{criterion.Score}/100" : "–"), criterion.Fact),
                     value = false,
                 };
                 foreach (ArchitectureCause cause in criterion.Causes)
-                    details.Add(CreateCause(cause, $"{100 * cause.Part:0}% of it"));
+                    details.Add(CreateCause(cause, Tr("architecture.part", 100 * cause.Part)));
                 if (criterion.Causes.Count == 0)
                 {
-                    Label none = new("No element stands out.");
+                    Label none = new(Tr("architecture.no_cause"));
                     none.AddToClassList("cst-more");
                     details.Add(none);
                 }
@@ -379,13 +379,6 @@ namespace Constellation.Editor.UI
             return entry;
         }
 
-        private static string GetLabel(ArchitectureCriterion criterion) => criterion switch
-        {
-            ArchitectureCriterion.GlobalAccess => "Global access",
-            ArchitectureCriterion.Rules => "Architecture rules",
-            _ => criterion.ToString(),
-        };
-
         /// <summary>One section per sort of problem; the sorts without any are left out.</summary>
         private void BuildDiagnosticsView(DependencyGraph graph)
         {
@@ -399,8 +392,8 @@ namespace Constellation.Editor.UI
             RuleReport rules = CheckRules(graph);
             _content.Add(new Button(() => ConstellationSettingsWindow.Open(SettingsScope.Lists))
             {
-                text = "Edit rules",
-                tooltip = "Architecture rules of the project, in the settings: what must not depend on what",
+                text = Tr("diagnostics.edit_rules"),
+                tooltip = Tr("diagnostics.edit_rules.tooltip"),
                 style = { alignSelf = Align.FlexStart },
             });
             if (ConstellationRules.Error != null)
@@ -408,13 +401,13 @@ namespace Constellation.Editor.UI
             AddArchitecture(GetArchitecture(graph, assemblies, rules));
             if (missing.Count + cycles.Count + references.Count + hubs.Count + rules.Violations.Count + rules.Unmatched.Count == 0)
             {
-                AddMessage("Nothing to report: no broken architecture rule, missing reference, circular dependency, unused assembly reference or highly connected type.");
+                AddMessage(Tr("diagnostics.nothing"));
                 return;
             }
 
             foreach (IGrouping<ArchitectureRule, Edge> broken in rules.Violations.GroupBy(v => v.Value, v => v.Key))
             {
-                AddProblems($"Broken rule: {broken.Key}", "Links that the architecture rules of the project forbid (see the settings).", broken.ToList(), link =>
+                AddProblems(Tr("diagnostics.broken_rule", broken.Key), Tr("diagnostics.broken_rule.why"), broken.ToList(), link =>
                 {
                     graph.TryGetNode(link.SourceId, out Node source);
                     graph.TryGetNode(link.TargetId, out Node target);
@@ -422,29 +415,29 @@ namespace Constellation.Editor.UI
                 });
             }
 
-            AddProblems("Rules that check nothing", "One side matches no folder, assembly or namespace of the index: a typo, or something renamed.",
+            AddProblems(Tr("diagnostics.idle_rules"), Tr("diagnostics.idle_rules.why"),
                 rules.Unmatched, unmatched =>
                 {
-                    Label row = new($"{unmatched.rule}: \"{unmatched.side}\" not found") { enableRichText = false };
+                    Label row = new(Tr("diagnostics.idle_rules.row", unmatched.rule, unmatched.side)) { enableRichText = false };
                     row.AddToClassList("cst-row");
                     return row;
                 });
 
-            AddProblems("Missing references", "The asset no longer exists, or a name in code matches nothing.", missing, link =>
+            AddProblems(Tr("diagnostics.missing"), Tr("diagnostics.missing.why"), missing, link =>
             {
                 graph.TryGetNode(link.SourceId, out Node source);
                 graph.TryGetNode(link.TargetId, out Node target);
                 VisualElement entry = CreateRow(source, link, LinkDirection.Dependents, new Ancestry(null, null), target);
                 bool unresolved = link.TargetId.StartsWith("unresolved:", System.StringComparison.Ordinal);
-                Label tag = CreateTag(unresolved ? "unresolved" : "missing", "cst-tag--missing");
+                Label tag = CreateTag(unresolved ? Tr("tag.unresolved") : Tr("tag.missing"), "cst-tag--missing");
                 tag.tooltip = target.Path;
                 entry.Q(className: "cst-row").Add(tag);
                 return entry;
             });
 
-            AddProblems("Circular dependencies", "Elements that depend on each other: none can be changed, moved or tested alone.", cycles, cycle =>
+            AddProblems(Tr("diagnostics.cycles"), Tr("diagnostics.cycles.why"), cycles, cycle =>
             {
-                Foldout loop = new() { text = $"{cycle.Members.Count} elements: {string.Join(", ", cycle.Members.Take(4).Select(n => n.Name))}"
+                Foldout loop = new() { text = Tr("cycle.summary", cycle.Members.Count, string.Join(", ", cycle.Members.Take(4).Select(n => n.Name)))
                     + (cycle.Members.Count > 4 ? "…" : string.Empty), value = false };
                 bool filled = false;
                 loop.RegisterValueChangedCallback(evt =>
@@ -465,7 +458,7 @@ namespace Constellation.Editor.UI
                     int others = cycle.Members.Count - cycle.Links.Count;
                     if (others > 0)
                     {
-                        Label more = new($"A shortest loop; {others} more elements are tied to it by other loops.");
+                        Label more = new(Tr("diagnostics.cycles.more", others));
                         more.AddToClassList("cst-more");
                         loop.Add(more);
                     }
@@ -473,10 +466,9 @@ namespace Constellation.Editor.UI
                 return loop;
             });
 
-            AddProblems("Unused assembly references", "Declared in an .asmdef, but the scan sees no link that needs them. "
-                + "It does not see everything (reflection, types reached through another assembly…): check that the code compiles after removing one.", references, reference =>
+            AddProblems(Tr("diagnostics.unused_references"), Tr("diagnostics.unused_references.why"), references, reference =>
             {
-                VisualElement row = new() { tooltip = "Click to ping the assembly definition" };
+                VisualElement row = new() { tooltip = Tr("diagnostics.unused_references.tooltip") };
                 row.AddToClassList("cst-row");
                 Label name = new($"{reference.from} → {reference.to}");
                 name.AddToClassList("cst-name");
@@ -486,10 +478,10 @@ namespace Constellation.Editor.UI
                 return row;
             });
 
-            AddProblems("Highly connected types", $"At least {ProblemAnalysis.HubLinks} links with other code: a change there spreads far. Not always a fault.", hubs, hub =>
+            AddProblems(Tr("diagnostics.hubs"), Tr("diagnostics.hubs.why", ProblemAnalysis.HubLinks), hubs, hub =>
             {
                 VisualElement entry = CreateRow(hub.node, null, LinkDirection.Dependents, new Ancestry(null, null));
-                entry.Q(className: "cst-row").Add(CreateTag($"uses {hub.uses} · used by {hub.usedBy}", null));
+                entry.Q(className: "cst-row").Add(CreateTag(Tr("diagnostics.hubs.tag", hub.uses, hub.usedBy), null));
                 return entry;
             });
         }
@@ -507,7 +499,7 @@ namespace Constellation.Editor.UI
                 section.Add(createRow(problem));
             if (problems.Count > MaxChildrenShown)
             {
-                Label more = new($"… {problems.Count - MaxChildrenShown} more");
+                Label more = new(Tr("count.more", problems.Count - MaxChildrenShown));
                 more.AddToClassList("cst-more");
                 section.Add(more);
             }
@@ -518,10 +510,7 @@ namespace Constellation.Editor.UI
         {
             IReadOnlyList<UnusedAsset> unused = ConstellationIndex.GetUnusedAssets();
             int orphans = unused.Count(u => u.IsOrphan);
-            AddMessage($"{orphans} elements are used by nothing. {unused.Count - orphans} others are used, but only by elements that "
-                + "the project roots do not reach (a scene that is not in the build, for example). Roots: project settings and "
-                + "scenes in build, Resources, Addressables, Editor/Tests folders, plugins and assembly definitions. "
-                + "Names built at runtime and reflection are not seen: check before deleting.");
+            AddMessage(Tr("unused.summary", orphans, unused.Count - orphans));
 
             DependencyGraph graph = ConstellationIndex.Graph;
             Dictionary<string, string[]> filesOf = unused.ToDictionary(u => u.Node.Id, u => UsageAnalysis.GetFilesToDelete(graph, u.Node));
@@ -532,19 +521,19 @@ namespace Constellation.Editor.UI
             _checkedFiles.IntersectWith(allFiles);
             _deleteBar = new VisualElement();
             _deleteBar.AddToClassList("cst-delete-bar");
-            _deleteBar.Add(CreateCheckbox($"Select all ({allFiles.Length} files)", allFiles));
+            _deleteBar.Add(CreateCheckbox(Tr("unused.select_files", allFiles.Length), allFiles));
             _deleteButton = new Button(() => DeleteFiles(_checkedFiles.ToArray()));
             _deleteBar.Add(_deleteButton);
             _content.parent.Insert(_content.parent.IndexOf(_content), _deleteBar); // above the list: stays in view
 
             foreach (var group in unused.GroupBy(u => (u.IsOrphan, u.Node.Kind)).OrderByDescending(g => g.Key.IsOrphan))
             {
-                string reason = group.Key.IsOrphan ? "used by nothing" : "used, but not reached from the build";
-                Foldout section = new() { text = $"{group.Key.Kind} — {reason} ({group.Count()})", value = group.Key.IsOrphan };
+                string reason = group.Key.IsOrphan ? Tr("unused.orphans") : Tr("unused.not_reached");
+                Foldout section = new() { text = $"{TrEnum(group.Key.Kind)} — {reason} ({group.Count()})", value = group.Key.IsOrphan };
                 section.AddToClassList("cst-section");
                 string[] sectionFiles = FilesOf(group);
                 if (sectionFiles.Length > 0)
-                    section.Add(CreateCheckbox($"Select all ({sectionFiles.Length} files)", sectionFiles));
+                    section.Add(CreateCheckbox(Tr("unused.select_files", sectionFiles.Length), sectionFiles));
                 foreach (UnusedAsset item in group.Take(MaxChildrenShown))
                 {
                     VisualElement entry = CreateRow(item.Node, null, LinkDirection.Dependents, new Ancestry(null, null));
@@ -554,11 +543,11 @@ namespace Constellation.Editor.UI
                     if (files.Length == 0)
                     {
                         checkbox.SetEnabled(false);
-                        checkbox.tooltip = "Cannot be deleted from here: outside Assets, or a script in which no type was found";
+                        checkbox.tooltip = Tr("unused.cannot_delete");
                     }
                     else
                     {
-                        row.RegisterCallback<ContextualMenuPopulateEvent>(evt => evt.menu.AppendAction("Delete…", _ => DeleteFiles(files)));
+                        row.RegisterCallback<ContextualMenuPopulateEvent>(evt => evt.menu.AppendAction(Tr("unused.delete_menu"), _ => DeleteFiles(files)));
                     }
                     row.Insert(0, checkbox);
                     row.AddToClassList("cst-row--checkable");
@@ -566,7 +555,7 @@ namespace Constellation.Editor.UI
                 }
                 if (group.Count() > MaxChildrenShown)
                 {
-                    Label more = new($"… {group.Count() - MaxChildrenShown} more");
+                    Label more = new(Tr("count.more", group.Count() - MaxChildrenShown));
                     more.AddToClassList("cst-more");
                     section.Add(more);
                 }
@@ -605,31 +594,31 @@ namespace Constellation.Editor.UI
                 toggle.showMixedValue = count > 0 && count < files.Length;
                 toggle.SetValueWithoutNotify(count > 0 && count == files.Length);
             }
-            _deleteButton.text = _checkedFiles.Count > 0 ? $"Delete {CountFiles(_checkedFiles.Count)}…" : "Delete…";
+            _deleteButton.text = _checkedFiles.Count > 0 ? Tr("unused.delete_files", CountFiles(_checkedFiles.Count)) : Tr("unused.delete_menu");
             _deleteButton.SetEnabled(_checkedFiles.Count > 0);
         }
 
-        private static string CountFiles(int count) => count == 1 ? "1 file" : $"{count} files";
+        private static string CountFiles(int count) => count == 1 ? Tr("count.file") : Tr("count.files", count);
 
         /// <summary>Moves files to the system trash, after a confirmation. The only place where the tool removes assets.</summary>
         private void DeleteFiles(string[] files)
         {
             if (ConstellationIndex.IsStale || ConstellationIndex.CodeLinksPending)
             {
-                EditorUtility.DisplayDialog("Delete unused files",
-                    "The project changed since the last scan: some of these files may be in use now. Wait for the scripts to compile without errors, or update the index (Rescan), then try again.", "OK");
+                EditorUtility.DisplayDialog(Tr("unused.delete.title"),
+                    Tr("unused.delete.index_behind"), Tr("common.ok"));
                 return;
             }
 
             int stillUsed = UsageAnalysis.CountStillUsed(ConstellationIndex.Graph, new HashSet<string>(files));
-            string warning = stillUsed > 0 ? $"\n\nWarning: {stillUsed} of them are used by elements that you keep, which will lose these links." : string.Empty;
-            if (!EditorUtility.DisplayDialog("Delete unused files",
-                    $"Are you sure you want to delete {CountFiles(files.Length)}?{warning}\n\nThey go to the system trash.", "Delete", "Cancel"))
+            string warning = stillUsed > 0 ? "\n\n" + Tr("unused.delete.still_used", stillUsed) : string.Empty;
+            if (!EditorUtility.DisplayDialog(Tr("unused.delete.title"),
+                    Tr("unused.delete.confirm", CountFiles(files.Length)) + warning + "\n\n" + Tr("unused.delete.destination"), Tr("common.delete"), Tr("common.cancel")))
                 return;
 
             List<string> failed = new();
             if (!AssetDatabase.MoveAssetsToTrash(files, failed))
-                EditorUtility.DisplayDialog("Delete unused files", $"{CountFiles(failed.Count)} could not be deleted (see the Console).", "OK");
+                EditorUtility.DisplayDialog(Tr("unused.delete.title"), Tr("unused.delete.failed", CountFiles(failed.Count)), Tr("common.ok"));
             foreach (string path in failed)
                 Debug.LogWarning($"[Constellation] Could not delete {path}");
             _checkedFiles.ExceptWith(files);
@@ -676,7 +665,7 @@ namespace Constellation.Editor.UI
                 return CodeTypeNodes.Describe(node) + unityBase;
             }
             string type = node.ClassName ?? node.TypeName;
-            return $"{node.Kind}{(type != null ? $" ({type})" : string.Empty)}";
+            return $"{TrEnum(node.Kind)}{(type != null ? $" ({type})" : string.Empty)}";
         }
 
         private VisualElement CreateSection(string title, string meaning, Node root, LinkDirection direction)
@@ -688,7 +677,7 @@ namespace Constellation.Editor.UI
             Ancestry chain = new(root.Id, null);
             if (!AddChildren(section.contentContainer, root.Id, direction, chain))
             {
-                Label none = new("None");
+                Label none = new(Tr("common.none"));
                 none.AddToClassList("cst-dim");
                 none.AddToClassList("cst-more");
                 section.Add(none);
@@ -705,7 +694,7 @@ namespace Constellation.Editor.UI
 
             if (neighbors.Count > MaxChildrenShown)
             {
-                Label more = new($"… {neighbors.Count - MaxChildrenShown} more");
+                Label more = new(Tr("count.more", neighbors.Count - MaxChildrenShown));
                 more.AddToClassList("cst-more");
                 container.Add(more);
             }
@@ -737,8 +726,8 @@ namespace Constellation.Editor.UI
                 arrow.generateVisualContent += DrawArrow;
                 arrow.AddToClassList("cst-arrow--expandable");
                 arrow.tooltip = direction == LinkDirection.Dependencies
-                    ? $"Show or hide what {node.Name} uses ({childCount})"
-                    : $"Show or hide what uses {node.Name} ({childCount})";
+                    ? Tr("links.toggle_uses", node.Name, childCount)
+                    : Tr("links.toggle_used_by", node.Name, childCount);
             }
             row.Add(arrow);
 
@@ -753,7 +742,7 @@ namespace Constellation.Editor.UI
             name.AddToClassList("cst-name");
             row.Add(name);
 
-            Label kind = new(node.IsCodeType ? CodeTypeNodes.Describe(node) : node.Kind.ToString());
+            Label kind = new(node.IsCodeType ? CodeTypeNodes.Describe(node) : TrEnum(node.Kind));
             kind.AddToClassList("cst-kind");
             if (farEnd == null)
                 row.Add(kind); // otherwise the room goes to the other name
@@ -777,15 +766,15 @@ namespace Constellation.Editor.UI
             }
 
             if (node.Kind == NodeKind.Missing)
-                row.Add(CreateTag(node.Id.StartsWith("unresolved:", System.StringComparison.Ordinal) ? "unresolved" : "missing", "cst-tag--missing"));
+                row.Add(CreateTag(node.Id.StartsWith("unresolved:", System.StringComparison.Ordinal) ? Tr("tag.unresolved") : Tr("tag.missing"), "cst-tag--missing"));
             if (edge != null && ConstellationSettings.ShowLinkTags && edge.Details.Any(d => d.IsOverride))
-                row.Add(CreateTag("override", null));
+                row.Add(CreateTag(Tr("detail.override"), null));
             if (expandable && ConstellationSettings.ShowLinkCounts)
                 row.Add(CreateTag(childCount.ToString(), null));
             if (isCycle)
-                row.Add(CreateTag("cycle", "cst-tag--cycle"));
+                row.Add(CreateTag(Tr("tag.cycle"), "cst-tag--cycle"));
             if (!node.InScope && node.Kind != NodeKind.Missing)
-                row.Add(CreateTag("out of scope", null));
+                row.Add(CreateTag(Tr("tag.out_of_scope"), null));
 
             if (node.Summary != null && ConstellationSettings.ShowLinkSummaries)
             {
@@ -830,22 +819,22 @@ namespace Constellation.Editor.UI
 
             row.AddManipulator(new ContextualMenuManipulator(evt =>
             {
-                evt.menu.AppendAction("Show links of this asset", _ => FocusOn(node.Id, scanIfNeeded: false, View.Links));
-                evt.menu.AppendAction("Show impact", _ => FocusOn(node.Id, scanIfNeeded: false, View.Impact));
+                evt.menu.AppendAction(Tr("menu.show_asset_links"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Links));
+                evt.menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Impact));
                 AppendShowPath(evt.menu, node);
-                evt.menu.AppendAction("Show in constellation", _ => FocusOn(node.Id, scanIfNeeded: false, View.Constellation));
-                evt.menu.AppendAction("Select in Project", _ =>
+                evt.menu.AppendAction(Tr("menu.show_in_constellation"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Constellation));
+                evt.menu.AppendAction(Tr("menu.select_in_project"), _ =>
                 {
                     Object asset = AssetDatabase.LoadMainAssetAtPath(node.Path);
                     if (asset != null)
                         Selection.activeObject = asset;
                 });
-                evt.menu.AppendAction("Copy path", _ => EditorGUIUtility.systemCopyBuffer = node.Path);
-                evt.menu.AppendAction("Copy GUID", _ => EditorGUIUtility.systemCopyBuffer = node.Id);
+                evt.menu.AppendAction(Tr("menu.copy_path"), _ => EditorGUIUtility.systemCopyBuffer = node.Path);
+                evt.menu.AppendAction(Tr("menu.copy_guid"), _ => EditorGUIUtility.systemCopyBuffer = node.Id);
                 if (edge != null && edge.Details.Count > 0)
                 {
-                    evt.menu.AppendAction("Copy link details", _ =>
-                        EditorGUIUtility.systemCopyBuffer = string.Join("\n", edge.Details.Select(d => d.ToString())));
+                    evt.menu.AppendAction(Tr("menu.copy_details"), _ =>
+                        EditorGUIUtility.systemCopyBuffer = string.Join("\n", edge.Details.Select(d => d.Describe(Tr))));
                 }
             }));
 
@@ -935,7 +924,7 @@ namespace Constellation.Editor.UI
             container.AddToClassList("cst-details");
             foreach (LinkDetail detail in edge.Details)
             {
-                Label line = new("↳ " + detail);
+                Label line = new("↳ " + detail.Describe(Tr));
                 line.AddToClassList("cst-detail");
                 if (detail.IsOverride)
                     line.AddToClassList("cst-detail--override");
@@ -943,7 +932,7 @@ namespace Constellation.Editor.UI
             }
             if (edge.DroppedDetails > 0)
             {
-                Label more = new($"… {edge.DroppedDetails} more");
+                Label more = new(Tr("count.more", edge.DroppedDetails));
                 more.AddToClassList("cst-detail");
                 container.Add(more);
             }

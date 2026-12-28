@@ -3,19 +3,21 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Constellation.Editor.Core;
+using Constellation.Editor.Index;
 using UnityEngine;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.UI
 {
     /// <summary>Turns a neighborhood (local mode) or a project map (global mode) into something a <see cref="StarMapView"/> draws.</summary>
     public static class MapModelBuilder
     {
-        /// <summary>Controls of both views, before those of each.</summary>
+        /// <summary>Controls of both views, before those of each; the view translates them.</summary>
         private static readonly (string input, string action)[] CommonControls =
         {
-            ("Wheel", "zoom"),
-            ("Drag", "pan · move and pin an item"),
-            ("Click", "ping in the Project window"),
+            ("help.wheel", "help.wheel.action"),
+            ("help.drag", "help.drag.action"),
+            ("help.click", "help.click.ping"),
         };
 
         // ---------- Local mode ----------
@@ -42,18 +44,18 @@ namespace Constellation.Editor.UI
                 int incoming = neighborhood.Edges.Count(e => e.TargetId == node.Id);
                 int hidden = neighborhood.GetHiddenLinks(node.Id);
                 BuildStatus build = buildStatusOf?.Invoke(node) ?? BuildStatus.Unknown;
-                string info = DescribeNode(node, assemblyOf) + $"\nuses {outgoing} · used by {incoming} (in this view)";
+                string info = DescribeNode(node, assemblyOf) + "\n" + Tr("info.uses_in_view", outgoing, incoming);
                 if (hidden > 0)
-                    info += $"\n+{hidden} link{(hidden > 1 ? "s" : string.Empty)} not shown" + (isCenter ? string.Empty : " · double-click to recenter on it");
+                    info += "\n" + (hidden == 1 ? Tr("info.hidden_link") : Tr("info.hidden_links", hidden)) + (isCenter ? string.Empty : " · " + Tr("info.recenter_hint"));
                 if (build.Known)
-                    info += (build.Included ? "\nIn build: " : "\nNot in build: ") + build.Reason;
+                    info += "\n" + (build.Included ? Tr("build.included") : Tr("build.excluded")) + ": " + build.Reason;
                 model.Items.Add(new MapItem
                 {
                     Id = node.Id,
                     Label = node.Name,
                     Node = node,
                     Color = ConstellationPalette.GetNodeColor(node.Kind),
-                    Radius = GetStarRadius(degree.TryGetValue(node.Id, out int d) ? d : 0) + (isCenter ? 4f : 0f),
+                    Radius = GetStarRadius(degree.GetValueOrDefault(node.Id, 0)) + (isCenter ? 4f : 0f),
                     IsCenter = isCenter,
                     Faded = IsFaded(node),
                     Group = assemblyOf?.Invoke(node),
@@ -77,17 +79,17 @@ namespace Constellation.Editor.UI
                     To = edge.TargetId,
                     Kinds = edge.Kinds,
                     Info = DescribeLink(NameOf(edge.SourceId), NameOf(edge.TargetId), edge.Kinds, 1, new[] { edge }, NameOf)
-                        + (broken != null ? $"\nBreaks a rule: {broken}" : string.Empty),
+                        + (broken != null ? "\n" + Tr("info.breaks_rule", broken) : string.Empty),
                     BreaksRule = broken != null,
                 });
             }
 
-            model.Summary = $"{neighborhood.Center.Name} · {neighborhood.Nodes.Count} assets · {neighborhood.Edges.Count} links"
-                + (neighborhood.Truncated ? " (truncated)" : string.Empty);
+            model.Summary = Tr("map.summary.constellation", neighborhood.Center.Name, neighborhood.Nodes.Count, neighborhood.Edges.Count)
+                + (neighborhood.Truncated ? " " + Tr("map.summary.truncated") : string.Empty);
             model.Controls.AddRange(CommonControls);
-            model.Controls.Add(("Double-click", "recenter on it"));
-            model.Controls.Add(("Hover", "highlight its direct links"));
-            model.Controls.Add(("F", "frame"));
+            model.Controls.Add(("help.double_click", "help.double_click.recenter"));
+            model.Controls.Add(("help.hover", "help.hover.action"));
+            model.Controls.Add(("help.frame", "help.frame.action"));
             model.LegendKinds.AddRange(neighborhood.Nodes.Select(n => n.Kind).Distinct().OrderBy(k => k));
             Dictionary<string, MapItem> itemsById = model.Items.ToDictionary(i => i.Id, StringComparer.Ordinal);
             ForceLayout layout = new(neighborhood, box: id => GetNodeBox(model, itemsById[id]));
@@ -212,11 +214,11 @@ namespace Constellation.Editor.UI
                         Node = node,
                         Tag = item,
                         Color = ConstellationPalette.GetNodeColor(node.Kind),
-                        Radius = GetStarRadius(degree.TryGetValue(item.Id, out int d) ? d : 0),
+                        Radius = GetStarRadius(degree.GetValueOrDefault(item.Id, 0)),
                         Faded = IsFaded(node),
                         Group = assemblyOf?.Invoke(node),
                         UnusedFraction = unused ? 1f : 0f,
-                        Info = DescribeNode(node, assemblyOf) + (unused ? "\nNot reachable from any root (unused)" : string.Empty)
+                        Info = DescribeNode(node, assemblyOf) + (unused ? "\n" + Tr("info.unused") : string.Empty)
 ,
                         DocSummary = GetDocSummary(node),
                         Card = CreateCard(node, assemblyOf, null, null, 0, false, unused, BuildStatus.Unknown),
@@ -225,7 +227,7 @@ namespace Constellation.Editor.UI
                 }
 
                 bool isGroup = item.Type == ProjectMap.ItemType.KindGroup;
-                string name = isGroup ? $"{item.GroupKind} ({item.Folder.Name})" : item.Folder.Name;
+                string name = isGroup ? $"{TrEnum(item.GroupKind)} ({TranslateName(item.Folder.Name)})" : TranslateName(item.Folder.Name);
                 NodeKind dominant = item.Composition.OrderByDescending(p => p.Value).ThenBy(p => p.Key).First().Key;
                 model.Items.Add(new MapItem
                 {
@@ -248,7 +250,7 @@ namespace Constellation.Editor.UI
                 if (model.Items[model.Items.Count - 1].Assembly is string defined)
                 {
                     model.Items[model.Items.Count - 1].AssemblyBadge = GetAssemblyBadge(defined, item.Folder.Name);
-                    model.Items[model.Items.Count - 1].Info += $"\nAssembly definition: {defined}";
+                    model.Items[model.Items.Count - 1].Info += "\n" + Tr("info.assembly_definition", defined);
                 }
             }
             Dictionary<string, string> labels = model.Items.ToDictionary(i => i.Id, i => i.Node != null ? i.Node.Name : i.Label, StringComparer.Ordinal);
@@ -263,7 +265,7 @@ namespace Constellation.Editor.UI
                     Info = DescribeLink(labels[link.From], labels[link.To], link.Kinds, link.Count, link.Samples,
                         id => map.Graph.TryGetNode(id, out Node node) ? node.Name : id)
                         + (link.Violations == 0 ? string.Empty
-                            : $"\n{(link.Violations == 1 ? "1 link breaks a rule" : $"{link.Violations} links break a rule")}: {violations[link.FirstViolation]}"),
+                            : "\n" + (link.Violations == 1 ? Tr("info.link_breaks_rule") : Tr("info.links_break_rule", link.Violations)) + $": {violations[link.FirstViolation]}"),
                     BreaksRule = link.Violations > 0,
                 });
             }
@@ -284,7 +286,7 @@ namespace Constellation.Editor.UI
                         From = fromId,
                         To = toId,
                         Declared = true,
-                        Info = $"{from} → {to}\nAssembly reference declared in the assembly definition, used by no script link (dashed)",
+                        Info = $"{from} → {to}\n" + Tr("info.declared_reference"),
                     });
                     declared++;
                 }
@@ -292,21 +294,18 @@ namespace Constellation.Editor.UI
 
             int clusters = model.Items.Count(i => i.IsCluster);
             model.Summary = grouping == MapGrouping.Namespaces
-                ? $"Namespaces · {map.AssetCount} scripts in {map.FolderCount} namespaces · showing {clusters} clusters, "
-                  + $"{model.Items.Count - clusters} scripts, {links.Count} links"
+                ? Tr("map.summary.namespaces", map.AssetCount, map.FolderCount, clusters, model.Items.Count - clusters, links.Count)
                 : grouping == MapGrouping.Assemblies
-                ? $"Assemblies · {map.AssetCount} scripts in {map.Root.Children.Count} assemblies · showing {clusters} clusters, "
-                  + $"{model.Items.Count - clusters} scripts, {links.Count} links"
-                  + (declared > 0 ? $", {declared} references declared but unused (dashed)" : string.Empty)
-                : $"Project · {map.AssetCount} assets in {map.FolderCount} folders · showing {clusters} clusters, "
-                  + $"{model.Items.Count - clusters} assets, {links.Count} links";
+                ? Tr("map.summary.assemblies", map.AssetCount, map.Root.Children.Count, clusters, model.Items.Count - clusters, links.Count)
+                  + (declared > 0 ? ", " + Tr("map.summary.declared_unused", declared) : string.Empty)
+                : Tr("map.summary.project", map.AssetCount, map.FolderCount, clusters, model.Items.Count - clusters, links.Count);
             model.Controls.AddRange(CommonControls);
-            model.Controls.Add(("Double-click", "expand a cluster · open an asset"));
+            model.Controls.Add(("help.double_click", "help.double_click.open"));
             if (zones)
-                model.Controls.Add(("Double-click zone", "collapse it"));
-            model.Controls.Add(("Hover", "highlight its direct links"));
-            model.Controls.Add(("Right-click", "menu"));
-            model.Controls.Add(("F", "frame"));
+                model.Controls.Add(("help.double_click_zone", "help.double_click_zone.action"));
+            model.Controls.Add(("help.hover", "help.hover.action"));
+            model.Controls.Add(("help.right_click", "help.right_click.action"));
+            model.Controls.Add(("help.frame", "help.frame.action"));
             if (zones)
                 AddZones(model, map, expanded, visible, grouping, grouping == MapGrouping.Folders ? assemblyFolders : null);
             model.LegendKinds.AddRange(map.Root.Composition.Keys.OrderBy(k => k));
@@ -407,15 +406,16 @@ namespace Constellation.Editor.UI
                     ParentId = parent?.Id,
                     MemberIds = ids,
                     Tag = folder,
-                    Info = $"{GetGroupTitle(folder, grouping)}\n{folder.TotalCount} {(grouping == MapGrouping.Folders ? "assets" : "scripts")}"
-                        + (folder.UnusedCount > 0 ? $" · {folder.UnusedCount} unused" : string.Empty)
-                        + " · Double-click: collapse",
+                    Info = GetGroupTitle(folder, grouping) + "\n"
+                        + (grouping == MapGrouping.Folders ? Tr("count.assets", folder.TotalCount) : Tr("count.scripts", folder.TotalCount))
+                        + (folder.UnusedCount > 0 ? " · " + Tr("count.unused", folder.UnusedCount) : string.Empty)
+                        + " · " + Tr("info.collapse_hint"),
                 };
                 if (assemblyFolders != null && assemblyFolders.TryGetValue(folder.Path, out string assembly))
                 {
                     zone.Assembly = assembly;
                     zone.AssemblyBadge = GetAssemblyBadge(assembly, folder.Name);
-                    zone.Info += $"\nAssembly definition: {assembly} (its scripts and those of its subfolders, down to the next .asmdef)";
+                    zone.Info += "\n" + Tr("info.assembly_definition_zone", assembly);
                 }
                 zones[folder] = zone;
                 model.Zones.Add(zone);
@@ -481,8 +481,19 @@ namespace Constellation.Editor.UI
         /// <summary>Room the badge takes at the start of a label: its width and a gap.</summary>
         public static float GetAssemblyBadgeRoom(string badge) => badge == null ? 0f : GetAssemblyBadgeWidth(badge) + 4f;
 
+        /// <summary>Name of a group in the language of the interface: only those the tool gives are translated.</summary>
+        public static string TranslateName(string name) => name switch
+        {
+            ProjectMap.RootFolder => Tr("group.root"),
+            ProjectMap.UnresolvedFolder => Tr("group.unresolved"),
+            CodeNamespaces.GlobalNamespace => Tr("group.global_namespace"),
+            CodeNamespaces.Unresolved => Tr("group.class_not_resolved"),
+            ScriptAssemblies.NoAssembly => Tr("group.no_assembly"),
+            _ => name,
+        };
+
         /// <summary>Short name of a group: folder name, assembly name, or last part of a namespace.</summary>
-        public static string GetGroupName(ProjectMap.Folder folder, MapGrouping grouping) => folder.Name;
+        public static string GetGroupName(ProjectMap.Folder folder, MapGrouping grouping) => TranslateName(folder.Name);
 
         /// <summary>Full name of a group, as shown in its description.</summary>
         public static string GetGroupTitle(ProjectMap.Folder folder, MapGrouping grouping)
@@ -491,13 +502,13 @@ namespace Constellation.Editor.UI
             switch (grouping)
             {
                 case MapGrouping.Assemblies:
-                    return topLevel ? $"Assembly {folder.Path}" : folder.Path;
+                    return topLevel ? Tr("info.assembly_group", TranslateName(folder.Path)) : TranslateName(folder.Path);
                 case MapGrouping.Namespaces:
                     return folder.Path.StartsWith("(", StringComparison.Ordinal)
-                        ? folder.Path
-                        : "Namespace " + CodeNamespaces.FromGroupPath(folder.Path);
+                        ? TranslateName(folder.Path)
+                        : Tr("info.namespace_group", CodeNamespaces.FromGroupPath(folder.Path));
                 default:
-                    return folder.Path;
+                    return TranslateName(folder.Path);
             }
         }
 
@@ -594,7 +605,7 @@ namespace Constellation.Editor.UI
             StringBuilder text = new System.Text.StringBuilder();
             text.Append(from).Append(" → ").Append(to).Append('\n');
             if (count > 1)
-                text.Append(count).Append(" asset links · ");
+                text.Append(Tr("count.asset_links", count)).Append(" · ");
             text.Append(kindNames);
 
             List<string> lines = new List<string>();
@@ -606,7 +617,7 @@ namespace Constellation.Editor.UI
                 {
                     string kind = string.Join(", ", ConstellationPalette.Split(edge.Kinds).Select(ConstellationPalette.GetKindLabel));
                     LinkDetail first = edge.Details.Count > 0 ? edge.Details[0] : null;
-                    lines.Add($"{nameOf(edge.SourceId)} → {nameOf(edge.TargetId)} ({kind})" + (first != null ? $": {first}" : string.Empty));
+                    lines.Add($"{nameOf(edge.SourceId)} → {nameOf(edge.TargetId)} ({kind})" + (first != null ? ": " + first.Describe(Tr) : string.Empty));
                 }
                 total = count;
             }
@@ -618,8 +629,8 @@ namespace Constellation.Editor.UI
                 {
                     if (lines.Count < MaxLinkDetails)
                         lines.Add(kinds == detail.Kind || ConstellationPalette.Split(kinds).Count() == 1
-                            ? detail.ToString()
-                            : $"{ConstellationPalette.GetKindLabel(detail.Kind)}: {detail}");
+                            ? detail.Describe(Tr)
+                            : $"{ConstellationPalette.GetKindLabel(detail.Kind)}: {detail.Describe(Tr)}");
                 }
                 total = edge.Details.Count + edge.DroppedDetails;
             }
@@ -628,7 +639,7 @@ namespace Constellation.Editor.UI
                 text.Append("\n• ").Append(line);
             int more = total - Math.Min(lines.Count, MaxLinkDetails);
             if (more > 0)
-                text.Append("\n… ").Append(more).Append(" more");
+                text.Append('\n').Append(Tr("count.more", more));
             return text.ToString();
         }
 
@@ -655,13 +666,13 @@ namespace Constellation.Editor.UI
             {
                 // "Player — class (MonoBehaviour)": the kind of type, its Unity base, its full name and file.
                 string unityBase = node.TypeName != null && node.TypeName != "MonoScript" ? $" ({node.TypeName})" : string.Empty;
-                string file = node.FileTypeCount > 1 ? $"{node.Path} (declares {node.FileTypeCount} types)" : node.Path;
+                string file = node.FileTypeCount > 1 ? $"{node.Path} ({Tr("info.declares_types", node.FileTypeCount)})" : node.Path;
                 return $"{node.Name} — {CodeTypeNodes.Describe(node)}{unityBase}\n{node.ClassName}\n{file}"
-                    + (assembly != null ? $"\nAssembly: {assembly}" : string.Empty);
+                    + (assembly != null ? "\n" + Tr("info.assembly", assembly) : string.Empty);
             }
             string type = node.ClassName ?? node.TypeName;
-            return $"{node.Name} — {node.Kind}{(type != null ? $" ({type})" : string.Empty)}\n{node.Path}"
-                + (assembly != null ? $"\nAssembly: {assembly}" : string.Empty);
+            return $"{node.Name} — {TrEnum(node.Kind)}{(type != null ? $" ({type})" : string.Empty)}\n{node.Path}"
+                + (assembly != null ? "\n" + Tr("info.assembly", assembly) : string.Empty);
         }
 
         private static NodeCard CreateCard(Node node, Func<Node, string> assemblyOf, int? uses, int? usedBy, int hidden,
@@ -688,11 +699,11 @@ namespace Constellation.Editor.UI
                 if (node.ClassName != null && node.ClassName != node.Name)
                     card.FullName = node.ClassName;
                 if (node.FileTypeCount > 1)
-                    card.PathNote = $"declares {node.FileTypeCount} types";
+                    card.PathNote = Tr("info.declares_types", node.FileTypeCount);
             }
             else
             {
-                card.Tags.Add(node.Kind.ToString());
+                card.Tags.Add(TrEnum(node.Kind));
                 string type = node.ClassName ?? node.TypeName;
                 if (type != null && type != node.Kind.ToString())
                     card.Tags.Add(type);
@@ -723,12 +734,12 @@ namespace Constellation.Editor.UI
             string composition = string.Join(", ", item.Composition
                 .OrderByDescending(p => p.Value).ThenBy(p => p.Key)
                 .Take(5)
-                .Select(p => $"{p.Value} {p.Key}"));
+                .Select(p => $"{p.Value} {TrEnum(p.Key)}"));
             if (item.Composition.Count > 5)
                 composition += ", …";
-            string title = isGroup ? $"{item.GroupKind} assets in {item.Folder.Path}" : GetGroupTitle(item.Folder, grouping);
-            string unused = item.UnusedCount > 0 ? $" · {item.UnusedCount} unused" : string.Empty;
-            return $"{title}\n{item.Count} assets{unused} — {composition}";
+            string title = isGroup ? Tr("info.assets_in", TrEnum(item.GroupKind), TranslateName(item.Folder.Path)) : GetGroupTitle(item.Folder, grouping);
+            string unused = item.UnusedCount > 0 ? " · " + Tr("count.unused", item.UnusedCount) : string.Empty;
+            return $"{title}\n{Tr("count.assets", item.Count)}{unused} — {composition}";
         }
     }
 }

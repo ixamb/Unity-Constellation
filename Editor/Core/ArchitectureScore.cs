@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.Core
 {
@@ -345,11 +346,11 @@ namespace Constellation.Editor.Core
             string percent = $"{100 * now.Shares[(int)criterion]:0.#}%";
             switch (criterion)
             {
-                case ArchitectureCriterion.Circularity: return $"{now.InLoops} of {_nodes.Count} types are in a loop";
-                case ArchitectureCriterion.Propagation: return $"a change to a type can reach {percent} of the others on average";
-                case ArchitectureCriterion.Concentration: return $"the {Math.Max(1, _nodes.Count / 20)} busiest crossroads hold {percent} of the links";
-                case ArchitectureCriterion.GlobalAccess: return $"{percent} of the links go through singletons or static members";
-                default: return _hasRules ? $"{percent} of the links break a rule" : "no rule to check: does not count";
+                case ArchitectureCriterion.Circularity: return Tr("architecture.circularity", now.InLoops, _nodes.Count);
+                case ArchitectureCriterion.Propagation: return Tr("architecture.propagation", percent);
+                case ArchitectureCriterion.Concentration: return Tr("architecture.concentration", Math.Max(1, _nodes.Count / 20), percent);
+                case ArchitectureCriterion.GlobalAccess: return Tr("architecture.global_access", percent);
+                default: return _hasRules ? Tr("architecture.rules", percent) : Tr("architecture.rules.none");
             }
         }
 
@@ -359,21 +360,21 @@ namespace Constellation.Editor.Core
             {
                 case ArchitectureCriterion.Circularity:
                     return now.LoopSize[index] > 0
-                        ? $"in a loop of {now.LoopSize[index]} types; without it, {now.InLoops - without.InLoops} fewer types are in loops"
+                        ? Tr("architecture.cause.circularity", now.LoopSize[index], now.InLoops - without.InLoops)
                         : string.Empty;
-                case ArchitectureCriterion.Propagation: return $"passes on changes: depends on {Types(CountReached(now.Uses, index, null))}, reaches {Types(CountReached(now.Users, index, null))}, directly or not";
-                case ArchitectureCriterion.Concentration: return $"uses {Types(now.Uses[index].Count)}, used by {now.Users[index].Count}";
+                case ArchitectureCriterion.Propagation: return Tr("architecture.cause.propagation", Types(CountReached(now.Uses, index, null)), Types(CountReached(now.Users, index, null)));
+                case ArchitectureCriterion.Concentration: return Tr("architecture.cause.concentration", Types(now.Uses[index].Count), now.Users[index].Count);
                 case ArchitectureCriterion.GlobalAccess:
-                    return $"singletons or static members: {Links(l => l.IsGlobal)}";
-                default: return $"broken rules: {Links(l => l.BreaksRule)}";
+                    return Tr("architecture.cause.global_access", Links(l => l.IsGlobal));
+                default: return Tr("architecture.cause.rules", Links(l => l.BreaksRule));
             }
 
-            static string Types(int count) => count == 1 ? "1 type" : $"{count} types";
+            static string Types(int count) => count == 1 ? Tr("count.type") : Tr("count.types", count);
 
             string Links(Func<Link, bool> isCounted)
             {
                 int count = _links.Count(l => (l.To == index || l.From == index) && isCounted(l));
-                return count == 1 ? "1 link" : $"{count} links";
+                return count == 1 ? Tr("count.link") : Tr("count.links", count);
             }
         }
     }

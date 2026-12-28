@@ -36,7 +36,7 @@ namespace Constellation.Editor.Collectors.Code
             "DecoratorDrawer", "ScriptedImporter", "AssetPostprocessor", "Component", "Attribute", "PropertyAttribute",
         };
 
-        public string DisplayName => "Script types and code usages";
+        public string DisplayName => "scan_step.types";
 
         /// <summary>Source of a script file (tests replace it); by default read from disk.</summary>
         public Func<Node, string> ReadSource { get; set; } = ReadFromDisk;

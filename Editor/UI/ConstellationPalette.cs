@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Constellation.Editor.Core;
 using UnityEngine;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.UI
 {
@@ -102,27 +103,7 @@ namespace Constellation.Editor.UI
             }
         }
 
-        public static string GetKindLabel(EdgeKind kind)
-        {
-            switch (kind)
-            {
-                case EdgeKind.References: return "Reference";
-                case EdgeKind.UsesScript: return "Script on object";
-                case EdgeKind.PrefabInstance: return "Prefab instance";
-                case EdgeKind.PrefabVariant: return "Prefab variant";
-                case EdgeKind.Inherits: return "Inherits";
-                case EdgeKind.FieldType: return "Field type";
-                case EdgeKind.RequiresComponent: return "RequireComponent";
-                case EdgeKind.EditorFor: return "Editor / drawer";
-                case EdgeKind.SoftReference: return "Soft reference";
-                case EdgeKind.SingletonAccess: return "Singleton access";
-                case EdgeKind.StaticAccess: return "Static access";
-                case EdgeKind.ComponentLookup: return "Component lookup";
-                case EdgeKind.TypeUse: return "Type use";
-                case EdgeKind.DeclaredIn: return "Declared in";
-                default: return kind.ToString();
-            }
-        }
+        public static string GetKindLabel(EdgeKind kind) => TrEnum(kind);
 
         /// <summary>The kinds of a link, most specific first.</summary>
         public static IEnumerable<EdgeKind> Split(EdgeKind kinds)
@@ -178,22 +159,6 @@ namespace Constellation.Editor.UI
             return groups;
         }
 
-        public static string GetLabel(LinkGroup group)
-        {
-            switch (group)
-            {
-                case LinkGroup.AssetReferences: return "Asset references";
-                case LinkGroup.Scripts: return "Scripts on objects";
-                case LinkGroup.Prefabs: return "Prefab instances & variants";
-                case LinkGroup.Code: return "Code (inheritance, fields, requires, editors)";
-                case LinkGroup.Soft: return "Soft references (by name)";
-                case LinkGroup.Singletons: return "Singleton accesses (X.Instance…)";
-                case LinkGroup.StaticAccesses: return "Static accesses (other static members)";
-                case LinkGroup.ComponentLookups: return "Component lookups (GetComponent<T>…)";
-                case LinkGroup.TypeUses: return "Other type uses (parameters, variables, calls…)";
-                case LinkGroup.Declarations: return "Declarations (type → its script file)";
-                default: return group.ToString();
-            }
-        }
+        public static string GetLabel(LinkGroup group) => TrEnum(group);
     }
 }

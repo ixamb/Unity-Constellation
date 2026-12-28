@@ -17,7 +17,7 @@ namespace Constellation.Editor.Collectors.Code
     {
         private const int ProgressInterval = 32;
 
-        public string DisplayName => "Soft references in code";
+        public string DisplayName => "scan_step.soft_references";
 
         /// <summary>GUIDs of the assets marked as Addressable (they are loaded at runtime, hence used).</summary>
         public HashSet<string> AddressableGuids { get; } = new(StringComparer.Ordinal);

@@ -4,6 +4,7 @@ using System.Linq;
 using Constellation.Editor.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.UI
 {
@@ -111,7 +112,7 @@ namespace Constellation.Editor.UI
             help.Add(_controls);
             VisualElement helpGroup = new();
             helpGroup.AddToClassList("cst-graph-actions-group");
-            _helpButton = new Button(() => SetControlsShown(!_controlsShown)) { text = "?", tooltip = "Show the mouse and keyboard controls" };
+            _helpButton = new Button(() => SetControlsShown(!_controlsShown)) { text = "?", tooltip = Tr("help.show") };
             _helpButton.AddToClassList("cst-graph-action");
             _helpButton.AddToClassList("cst-graph-action--icon");
             _helpButton.AddToClassList("cst-graph-help-button");
@@ -1466,7 +1467,7 @@ namespace Constellation.Editor.UI
         {
             _controlsShown = shown;
             _helpButton.EnableInClassList("cst-graph-action--on", shown);
-            _helpButton.tooltip = shown ? "Hide the controls" : "Show the mouse and keyboard controls";
+            _helpButton.tooltip = shown ? Tr("help.hide") : Tr("help.show");
             _controls.style.display = shown && _controls.childCount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
@@ -1482,9 +1483,9 @@ namespace Constellation.Editor.UI
             {
                 VisualElement row = new() { pickingMode = PickingMode.Ignore };
                 row.AddToClassList("cst-graph-control");
-                Label key = new(input) { pickingMode = PickingMode.Ignore, enableRichText = false };
+                Label key = new(Tr(input)) { pickingMode = PickingMode.Ignore, enableRichText = false };
                 key.AddToClassList("cst-graph-control-key");
-                Label text = new(action) { pickingMode = PickingMode.Ignore, enableRichText = false };
+                Label text = new(Tr(action)) { pickingMode = PickingMode.Ignore, enableRichText = false };
                 text.AddToClassList("cst-graph-control-action");
                 row.Add(key);
                 row.Add(text);
@@ -1500,13 +1501,13 @@ namespace Constellation.Editor.UI
             {
                 if (_highlightTrigger == HighlightTrigger.Click)
                 {
-                    if (control.input == "Click")
+                    if (control.input == "help.click")
                     {
-                        yield return ("Click", "highlight its direct links (stays) · ping it");
-                        yield return ("Click bg / Esc", "clear the highlight");
+                        yield return ("help.click", "help.click.highlight");
+                        yield return ("help.clear", "help.clear.action");
                         continue;
                     }
-                    if (control.input == "Hover")
+                    if (control.input == "help.hover")
                         continue;
                 }
                 yield return control;
@@ -1530,7 +1531,7 @@ namespace Constellation.Editor.UI
                 dot.AddToClassList("cst-graph-legend-dot");
                 dot.style.backgroundColor = ConstellationPalette.GetNodeColor(kind);
                 entry.Add(dot);
-                entry.Add(new Label(kind.ToString()));
+                entry.Add(new Label(TrEnum(kind)));
                 kindsRow.Add(entry);
             }
             foreach ((CodeTypeKind kind, Color color) in GetCodeKindsShown())
@@ -1543,7 +1544,7 @@ namespace Constellation.Editor.UI
                 marker.generateVisualContent += context =>
                     DashedCircle(context.painter2D, marker.contentRect.center, 3.5f, NotInBuildColor, 1f);
                 entry.Add(marker);
-                entry.Add(new Label("Not in build"));
+                entry.Add(new Label(Tr("build.excluded")));
                 kindsRow.Add(entry);
             }
             if (_model.Items.Any(i => i.HiddenLinks > 0))
@@ -1554,7 +1555,7 @@ namespace Constellation.Editor.UI
                 sample.AddToClassList("cst-graph-badge");
                 sample.AddToClassList("cst-graph-badge--legend");
                 entry.Add(sample);
-                entry.Add(new Label("Links not shown"));
+                entry.Add(new Label(Tr("legend.hidden_links")));
                 kindsRow.Add(entry);
             }
             if (kindsRow.childCount > 0)
@@ -1581,9 +1582,9 @@ namespace Constellation.Editor.UI
             foreach (EdgeKind kind in ConstellationPalette.Split(present))
                 linksRow.Add(CreateLinkEntry(ConstellationPalette.GetKindColor(kind), ConstellationPalette.GetKindLabel(kind)));
             if (declared)
-                linksRow.Add(CreateLinkEntry(ConstellationPalette.Assembly, "Declared, unused (dashed)"));
+                linksRow.Add(CreateLinkEntry(ConstellationPalette.Assembly, Tr("legend.declared_unused")));
             if (_model.Links.Any(l => l.BreaksRule))
-                linksRow.Add(CreateLinkEntry(ConstellationPalette.BrokenRule, "Breaks a rule"));
+                linksRow.Add(CreateLinkEntry(ConstellationPalette.BrokenRule, Tr("legend.breaks_rule")));
             _legend.Add(linksRow);
             IgnorePointer(_legend);
         }

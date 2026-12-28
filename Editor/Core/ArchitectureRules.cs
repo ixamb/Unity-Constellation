@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.Core
 {
@@ -17,7 +18,7 @@ namespace Constellation.Editor.Core
 
         public bool IsComplete => !string.IsNullOrWhiteSpace(from) && !string.IsNullOrWhiteSpace(to);
 
-        public override string ToString() => $"{from} must not depend on {to}";
+        public override string ToString() => Tr("rules.rule", from, to);
     }
 
     /// <summary>Result of checking the rules against the links of a project.</summary>

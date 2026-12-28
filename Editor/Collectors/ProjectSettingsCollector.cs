@@ -18,7 +18,7 @@ namespace Constellation.Editor.Collectors
     {
         public const string BuildSettingsId = "ProjectSettings/EditorBuildSettings.asset";
 
-        public string DisplayName => "Project settings";
+        public string DisplayName => "scan_step.project_settings";
 
         public bool Collect(DependencyGraph graph, ScanScope scope, ProgressCallback progress)
         {

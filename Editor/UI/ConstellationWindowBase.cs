@@ -7,6 +7,7 @@ using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.UI
 {
@@ -36,14 +37,14 @@ namespace Constellation.Editor.UI
         /// <summary>In the order of the view menus.</summary>
         private static readonly (View view, string label)[] Views =
         {
-            (View.Map, "Project map"),
-            (View.Constellation, "Constellation"),
-            (View.Links, "Links"),
-            (View.Impact, "Impact"),
-            (View.Path, "Path"),
-            (View.Diagnostics, "Diagnostics"),
-            (View.Changes, "Changes"),
-            (View.Unused, "Unused assets"),
+            (View.Map, "view.map"),
+            (View.Constellation, "view.constellation"),
+            (View.Links, "view.links"),
+            (View.Impact, "view.impact"),
+            (View.Path, "view.path"),
+            (View.Diagnostics, "view.diagnostics"),
+            (View.Changes, "view.changes"),
+            (View.Unused, "view.unused"),
         };
 
         /// <summary>
@@ -102,6 +103,7 @@ namespace Constellation.Editor.UI
         private HelpBox _staleBox;
         private HelpBox _binaryBox;
         protected ScrollView _content;
+        private string _shownLanguage;
         private Label _statusLabel;
 
         private ScanScope CurrentScope => ScanScopes.WithPluginsExcluded(
@@ -209,16 +211,14 @@ namespace Constellation.Editor.UI
             if (ConstellationIndex.Graph == null || node.Id == targetGuid
                 || !ConstellationIndex.Graph.TryGetNode(targetGuid, out Node target))
                 return;
-            menu.AppendAction($"Show path with {target.Name}", _ => ConstellationListWindow.OpenPath(target.Id, node.Id));
+            menu.AppendAction(Tr("menu.show_path_with", target.Name), _ => ConstellationListWindow.OpenPath(target.Id, node.Id));
         }
 
         // ---------- Life of the window ----------
 
         protected virtual void OnEnable()
         {
-            // Here rather than in Open: windows restored with the editor layout get it too.
-            titleContent = new GUIContent(Title, AssetDatabase.LoadAssetAtPath<Texture2D>(
-                $"{IconFolder}/{(EditorGUIUtility.isProSkin ? "d_" : string.Empty)}Constellation.png"));
+            UpdateTitle(); // here rather than in Open: windows restored with the editor layout get it too
             if (IsMap(view) != ShowsMaps)
                 view = ShowsMaps ? View.Map : View.Links; // new window, or one from before the lists had their own
             LoadPreferences();
@@ -235,7 +235,24 @@ namespace Constellation.Editor.UI
             ConstellationRules.Changed -= Refresh;
         }
 
-        protected virtual void OnSettingsChanged() => Refresh();
+        private void UpdateTitle() => titleContent = new GUIContent(Title, AssetDatabase.LoadAssetAtPath<Texture2D>(
+                $"{IconFolder}/{(EditorGUIUtility.isProSkin ? "d_" : string.Empty)}Constellation.png"));
+
+        protected virtual void OnSettingsChanged()
+        {
+            if (_content != null && _shownLanguage != Localization.Current)
+                RebuildGUI();
+            else
+                Refresh();
+        }
+
+        /// <summary>Builds the window again: every text is in the former language.</summary>
+        protected virtual void RebuildGUI()
+        {
+            UpdateTitle();
+            rootVisualElement.Clear();
+            CreateGUI();
+        }
 
         /// <summary>A script file declaring a single type is shown as that type (the file only groups types).</summary>
         private static string ResolveTarget(string id)
@@ -261,6 +278,7 @@ namespace Constellation.Editor.UI
 
         protected void CreateGUI()
         {
+            _shownLanguage = Localization.Current;
             StyleSheet styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(StyleSheetPath);
             if (styleSheet != null)
                 rootVisualElement.styleSheets.Add(styleSheet);
@@ -270,7 +288,7 @@ namespace Constellation.Editor.UI
             _viewMenu = new ToolbarMenu();
             foreach ((View item, string label) in Views.Where(v => IsMap(v.view) == ShowsMaps))
             {
-                _viewMenu.menu.AppendAction(label, _ => SetView(item),
+                _viewMenu.menu.AppendAction(Tr(label), _ => SetView(item),
                     _ => view == item ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             }
             toolbar.Add(_viewMenu);
@@ -288,9 +306,9 @@ namespace Constellation.Editor.UI
 
             _followToggle = new Toggle
             {
-                text = "Follow selection",
+                text = Tr("toolbar.follow_selection"),
                 value = followSelection,
-                tooltip = "Recenter on the asset selected in the Project window (folders are ignored).",
+                tooltip = Tr("toolbar.follow_selection.tooltip"),
             };
             _followToggle.AddToClassList("cst-toolbar-checkbox");
             _followToggle.RegisterValueChangedCallback(evt =>
@@ -305,16 +323,15 @@ namespace Constellation.Editor.UI
             // Scan settings are real checkboxes (not toolbar push buttons): they change what is read, not the view.
             _packagesToggle = new Toggle
             {
-                text = "Include Packages",
-                tooltip = "Also scan the packages under Packages/.",
+                text = Tr("toolbar.include_packages"),
+                tooltip = Tr("toolbar.include_packages.tooltip"),
                 value = includePackages,
             };
             _packagesToggle.AddToClassList("cst-toolbar-checkbox");
             _pluginsToggle = new Toggle
             {
-                text = "Exclude Plugins",
-                tooltip = "Leave the \"Plugins\" (or \"Plugin\") folders out of the scan, wherever they are: "
-                          + "their assets are neither read nor shown, and links to them are dropped.",
+                text = Tr("toolbar.exclude_plugins"),
+                tooltip = Tr("toolbar.exclude_plugins.tooltip"),
                 value = excludePlugins,
             };
             _pluginsToggle.AddToClassList("cst-toolbar-checkbox");
@@ -444,9 +461,9 @@ namespace Constellation.Editor.UI
             }
             SavePreferences(); // every filter or option change ends with a refresh
 
-            _scanButton.text = graph == null ? "Scan" : "Rescan";
+            _scanButton.text = graph == null ? Tr("toolbar.scan") : Tr("toolbar.rescan");
             UpdateStatus(graph);
-            _viewMenu.text = Views.First(v => v.view == view).label;
+            _viewMenu.text = Tr(Views.First(v => v.view == view).label);
             _targetField.style.display = IsCentered(view) ? DisplayStyle.Flex : DisplayStyle.None;
             _followToggle.style.display = _targetField.style.display; // only the views centered on an asset follow it
             UpdateControls(graph);
@@ -458,17 +475,17 @@ namespace Constellation.Editor.UI
             _content.Clear();
             if (graph == null)
             {
-                AddMessage("The project has not been scanned yet. Click Scan to build the index.");
+                AddMessage(Tr("message.not_scanned"));
                 return;
             }
             if (IsCentered(view) && string.IsNullOrEmpty(targetGuid))
             {
-                AddMessage("Pick an asset in the field above, enable Follow selection, or right-click an asset in the Project window > Constellation.");
+                AddMessage(Tr("message.pick_asset"));
                 return;
             }
             if (IsCentered(view) && target == null)
             {
-                AddMessage("This asset is not in the index: it is outside the scanned scope or was created after the last scan.");
+                AddMessage(Tr("message.not_in_index"));
                 return;
             }
             ShowView(graph, target);
@@ -482,14 +499,14 @@ namespace Constellation.Editor.UI
 
         private ToolbarMenu CreateExportMenu()
         {
-            ToolbarMenu menu = new() { text = "Export" };
+            ToolbarMenu menu = new() { text = Tr("export.menu") };
             AddExports(menu);
             AddProject("JSON…", ExportFormat.Json);
             AddProject("Graphviz (.dot)…", ExportFormat.Dot);
             AddProject("Mermaid (.mmd)…", ExportFormat.Mermaid);
             return menu;
 
-            void AddProject(string label, ExportFormat format) => menu.menu.AppendAction($"Whole project/{label}", _ =>
+            void AddProject(string label, ExportFormat format) => menu.menu.AppendAction(Tr("export.menu.whole_project", label), _ =>
                 ConstellationExport.SaveWithDialog(GraphSlice.FromGraph(ConstellationIndex.Graph), format, "project-constellation"), WhenIndexed);
         }
 
@@ -499,7 +516,7 @@ namespace Constellation.Editor.UI
         /// <summary>Gear at the end of the toolbar: opens the settings of this window.</summary>
         private ToolbarButton CreateSettingsButton()
         {
-            ToolbarButton button = new(() => ConstellationSettingsWindow.Open(ShowsMaps ? SettingsScope.Maps : SettingsScope.Lists)) { tooltip = "Settings" };
+            ToolbarButton button = new(() => ConstellationSettingsWindow.Open(ShowsMaps ? SettingsScope.Maps : SettingsScope.Lists)) { tooltip = Tr("NodeKind.Settings") };
             button.AddToClassList("cst-settings-button");
             Texture gear = EditorGUIUtility.FindTexture(EditorGUIUtility.isProSkin ? "d_SettingsIcon" : "SettingsIcon")
                            ?? EditorGUIUtility.FindTexture("_Popup");
@@ -512,20 +529,19 @@ namespace Constellation.Editor.UI
 
         private ToolbarMenu CreateIndexMenu()
         {
-            ToolbarMenu menu = new() { text = "Index" };
-            menu.menu.AppendAction("Update automatically", _ => ConstellationIndex.AutoUpdate = !ConstellationIndex.AutoUpdate,
+            ToolbarMenu menu = new() { text = Tr("index.menu") };
+            menu.menu.AppendAction(Tr("index.menu.auto_update"), _ => ConstellationIndex.AutoUpdate = !ConstellationIndex.AutoUpdate,
                 _ => ConstellationIndex.AutoUpdate ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
-            menu.menu.AppendAction("Apply changes now", _ => ConstellationIndex.ApplyPendingChanges(),
+            menu.menu.AppendAction(Tr("index.menu.apply_changes"), _ => ConstellationIndex.ApplyPendingChanges(),
                 _ => ConstellationIndex.PendingChangeCount > 0 && ConstellationIndex.RescanReason == null
                     ? DropdownMenuAction.Status.Normal
                     : DropdownMenuAction.Status.Disabled);
-            menu.menu.AppendAction("Full rescan", _ => ConstellationIndex.Rebuild(CurrentScope));
+            menu.menu.AppendAction(Tr("index.menu.full_rescan"), _ => ConstellationIndex.Rebuild(CurrentScope));
             menu.menu.AppendSeparator();
             AddIndexActions(menu.menu);
-            menu.menu.AppendAction("Delete cache (Library/Constellation)", _ =>
+            menu.menu.AppendAction(Tr("index.menu.delete_cache"), _ =>
             {
-                if (EditorUtility.DisplayDialog("Constellation", "Delete the cached index and saved layouts? "
-                        + "The project will need a new scan. Project files are not affected.", "Delete", "Cancel"))
+                if (EditorUtility.DisplayDialog("Constellation", Tr("index.delete_cache.confirm"), Tr("common.delete"), Tr("common.cancel")))
                 {
                     ConstellationLayouts.Clear();
                     foreach (ConstellationWindowBase window in Resources.FindObjectsOfTypeAll<ConstellationWindowBase>())
@@ -539,14 +555,14 @@ namespace Constellation.Editor.UI
         private void UpdateStatus(DependencyGraph graph)
         {
             int pending = ConstellationIndex.PendingChangeCount;
-            _updateButton.text = $"Update ({pending})";
+            _updateButton.text = Tr("toolbar.update", pending);
             _updateButton.style.display = graph != null && pending > 0 && ConstellationIndex.RescanReason == null
                 ? DisplayStyle.Flex
                 : DisplayStyle.None;
 
             if (graph == null)
             {
-                _statusLabel.text = "No index";
+                _statusLabel.text = Tr("status.no_index");
                 _staleBox.style.display = DisplayStyle.None;
                 _binaryBox.style.display = DisplayStyle.None;
                 return;
@@ -554,27 +570,25 @@ namespace Constellation.Editor.UI
 
             string scope = ScanScopes.GetLabel(ConstellationIndex.Scope);
             string origin = ConstellationIndex.LoadedFromCache
-                ? $"cached scan of {ConstellationIndex.LastScanTime:g} (loaded in {ConstellationIndex.LoadDuration.TotalMilliseconds:0} ms)"
-                : $"scanned at {ConstellationIndex.LastScanTime:HH:mm:ss} in {ConstellationIndex.LastScanDuration.TotalSeconds:0.0} s";
+                ? Tr("status.cached_scan", ConstellationIndex.LastScanTime, ConstellationIndex.LoadDuration.TotalMilliseconds)
+                : Tr("status.scanned", ConstellationIndex.LastScanTime, ConstellationIndex.LastScanDuration.TotalSeconds);
             string update = ConstellationIndex.LastUpdateCount > 0
-                ? $" · updated {ConstellationIndex.LastUpdateTime:HH:mm:ss} ({ConstellationIndex.LastUpdateCount} assets, "
-                  + $"{ConstellationIndex.LastUpdateDuration.TotalMilliseconds:0} ms)"
+                ? " · " + Tr("status.updated", ConstellationIndex.LastUpdateTime, ConstellationIndex.LastUpdateCount, ConstellationIndex.LastUpdateDuration.TotalMilliseconds)
                 : string.Empty;
-            _statusLabel.text = $"{graph.NodeCount} assets · {graph.EdgeCount} links · {scope} · {origin}{update}";
+            _statusLabel.text = Tr("status.counts", graph.NodeCount, graph.EdgeCount) + $" · {scope} · {origin}{update}";
 
             string warning = null;
             if (ConstellationIndex.RescanReason != null)
-                warning = ConstellationIndex.RescanReason + " Rescan to update the links.";
+                warning = ConstellationIndex.RescanReason + " " + Tr("stale.rescan_to_update");
             else if (pending > 0 && !ConstellationIndex.AutoUpdate)
-                warning = $"{pending} assets changed since the last update. Click Update to apply them (automatic updates are off).";
+                warning = Tr("stale.assets_changed_no_auto_update", pending);
             else if (ConstellationIndex.CodeLinksPending)
-                warning = "Scripts changed: code links (inheritance, fields, requires, editors) will be updated after compilation.";
+                warning = Tr("stale.scripts_changed");
             _staleBox.text = warning ?? string.Empty;
             _staleBox.style.display = warning == null ? DisplayStyle.None : DisplayStyle.Flex;
 
             int binary = ConstellationIndex.BinaryFilesSkipped;
-            _binaryBox.text = $"{binary} binary-serialized assets were skipped: their links have no GameObject/field details. "
-                + "Use Project Settings > Editor > Asset Serialization > Force Text to get them.";
+            _binaryBox.text = Tr("status.binary_skipped", binary);
             _binaryBox.style.display = binary > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 

@@ -1,4 +1,5 @@
 using System;
+using Constellation.Editor.Core;
 using UnityEditor;
 
 namespace Constellation.Editor.UI
@@ -16,6 +17,31 @@ namespace Constellation.Editor.UI
 
         /// <summary>Raised when a setting changes; open windows redraw.</summary>
         public static event Action Changed;
+
+        // ---------- General ----------
+
+        private const string LanguageKey = "Constellation.Settings.LanguageCode";
+
+        /// <summary>Code of the language of the interface, "fr". Unlike the other settings, the same for every project.</summary>
+        public static string Language
+        {
+            get
+            {
+                string code = EditorPrefs.GetString(LanguageKey, Localization.English);
+                return Localization.GetLanguages().Contains(code) ? code : Localization.English;
+            }
+            set
+            {
+                EditorPrefs.SetString(LanguageKey, value);
+                if (value == Localization.Current)
+                    return;
+                Localization.Current = value;
+                Changed?.Invoke();
+            }
+        }
+
+        [InitializeOnLoadMethod]
+        private static void ApplyLanguage() => Localization.Current = Language;
 
         // ---------- Constellation & project map ----------
 

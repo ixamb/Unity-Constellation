@@ -13,7 +13,7 @@ namespace Constellation.Editor.Collectors
     {
         private const int ProgressInterval = 64;
 
-        public string DisplayName => "Asset dependencies";
+        public string DisplayName => "scan_step.assets";
 
         private readonly Dictionary<string, Node> _nodesByPath = new(StringComparer.Ordinal);
 

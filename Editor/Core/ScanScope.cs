@@ -1,4 +1,5 @@
 using System;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.Core
 {
@@ -80,10 +81,10 @@ namespace Constellation.Editor.Core
             string label;
             switch (GetBase(scope))
             {
-                case ScanScope.AssetsAndPackages: label = "Assets + Packages"; break;
-                default: label = "Assets (+ referenced packages & settings)"; break;
+                case ScanScope.AssetsAndPackages: label = Tr("scope.assets_and_packages"); break;
+                default: label = Tr("scope.assets"); break;
             }
-            return ExcludesPlugins(scope) ? label + ", without Plugins" : label;
+            return ExcludesPlugins(scope) ? label + ", " + Tr("scope.without_plugins") : label;
         }
     }
 }

@@ -8,6 +8,7 @@ using Constellation.Editor.Collectors.Code;
 using Constellation.Editor.Core;
 using UnityEditor;
 using Debug = UnityEngine.Debug;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.Index
 {
@@ -102,7 +103,9 @@ namespace Constellation.Editor.Index
         public static int PendingChangeCount => PendingChanged.Count + PendingDeleted.Count;
 
         /// <summary>Why only a full rescan can bring the index up to date, or null.</summary>
-        public static string RescanReason { get; private set; }
+        public static string RescanReason => _rescanReason?.Invoke();
+
+        private static Func<string> _rescanReason;
 
         /// <summary>Code links (inheritance, fields…) wait for the scripts to compile.</summary>
         public static bool CodeLinksPending => _snapshot != null && _snapshot.CodeLinksPending;
@@ -172,7 +175,7 @@ namespace Constellation.Editor.Index
             PendingChanged.Clear();
             PendingDeleted.Clear();
             _settingsChanged = false;
-            RescanReason = null;
+            _rescanReason = null;
             LastUpdateCount = 0;
             Save();
             OnGraphChanged();
@@ -185,7 +188,7 @@ namespace Constellation.Editor.Index
             {
                 IGraphCollector collector = collectors[i];
                 int step = i;
-                string title = $"{titlePrefix} — {collector.DisplayName} ({i + 1}/{collectors.Count})";
+                string title = $"{titlePrefix} — {Tr(collector.DisplayName)} ({i + 1}/{collectors.Count})";
                 bool completed = collector.Collect(graph, scope, (info, progress) =>
                     EditorUtility.DisplayCancelableProgressBar(title, info, (step + progress) / collectors.Count));
                 if (!completed)
@@ -230,7 +233,7 @@ namespace Constellation.Editor.Index
             foreach (EditorBuildSettingsScene scene in EditorBuildSettings.scenes)
             {
                 if (scene.enabled)
-                    roots.Add((scene.guid.ToString(), "scene in build"));
+                    roots.Add((scene.guid.ToString(), "build.root.scene"));
             }
             foreach (string guid in AddressableGuids)
                 roots.Add((guid, "Addressables"));
@@ -243,9 +246,9 @@ namespace Constellation.Editor.Index
             {
                 string path = "/" + node.Path;
                 if (node.Kind != NodeKind.Settings && path.Contains("/Resources/") && !path.Contains("/Editor/"))
-                    roots.Add((node.Id, "Resources folder"));
+                    roots.Add((node.Id, "build.root.resources"));
                 else if (node.Kind == NodeKind.Settings && Array.IndexOf(BuildSettingsFiles, node.Path) >= 0)
-                    roots.Add((node.Id, "project settings"));
+                    roots.Add((node.Id, "build.root.settings"));
             }
             return _buildAnalysis = new BuildAnalysis(graph, roots, scriptIsRuntime);
         }
@@ -285,7 +288,7 @@ namespace Constellation.Editor.Index
             {
                 // Scanned with a scope that no longer exists ("Assets only"): usable, but incomplete.
                 _snapshot.Scope = ScanScopes.WithPluginsExcluded(ScanScope.Assets, ScanScopes.ExcludesPlugins(_snapshot.Scope));
-                RescanReason = "The index was made with an option that no longer exists.";
+                _rescanReason = () => Tr("stale.unsupported_option");
             }
 
             // What changed while the index was not in memory (editor closed, version control update…).
@@ -293,9 +296,9 @@ namespace Constellation.Editor.Index
             PendingChanged.UnionWith(changed);
             PendingDeleted.UnionWith(deleted);
             if (ScanScopes.GetBase(_snapshot.Scope) == ScanScope.AssetsAndPackages && _snapshot.PackagesStamp != ComputePackagesStamp())
-                RescanReason = "Packages changed since the last scan.";
+                _rescanReason = () => Tr("stale.packages_changed");
             else if (PendingChangeCount > MaxIncrementalChanges)
-                RescanReason = $"{PendingChangeCount} assets changed since the last scan.";
+                _rescanReason = () => Tr("stale.assets_changed", PendingChangeCount);
 
             Revision++;
             _unusedAssets = null;
@@ -378,7 +381,7 @@ namespace Constellation.Editor.Index
             LoadedFromCache = false;
             PendingChanged.Clear();
             PendingDeleted.Clear();
-            RescanReason = null;
+            _rescanReason = null;
             OnGraphChanged();
         }
 
@@ -454,7 +457,7 @@ namespace Constellation.Editor.Index
             if (!any)
                 return;
             if (PendingChangeCount > MaxIncrementalChanges && RescanReason == null)
-                RescanReason = $"{PendingChangeCount} assets changed since the last scan.";
+                _rescanReason = () => Tr("stale.assets_changed", PendingChangeCount);
             ScheduleUpdate();
             Changed?.Invoke();
         }
@@ -522,7 +525,7 @@ namespace Constellation.Editor.Index
                 {
                     string path = changed[i];
                     if (showProgress && i % 64 == 0)
-                        EditorUtility.DisplayProgressBar("Constellation — update", path, 0.5f * i / changed.Count);
+                        EditorUtility.DisplayProgressBar(Tr("progress.update"), path, 0.5f * i / changed.Count);
 
                     string guid = AssetDatabase.AssetPathToGUID(path);
                     Type mainType = string.IsNullOrEmpty(guid) || AssetDatabase.IsValidFolder(path) ? null : AssetDatabase.GetMainAssetTypeAtPath(path);
@@ -613,7 +616,7 @@ namespace Constellation.Editor.Index
                 for (int i = 0; i < collectors.Count; i++)
                 {
                     if (showProgress)
-                        EditorUtility.DisplayProgressBar("Constellation — update", collectors[i].DisplayName, 0.5f + 0.5f * i / collectors.Count);
+                        EditorUtility.DisplayProgressBar(Tr("progress.update"), Tr(collectors[i].DisplayName), 0.5f + 0.5f * i / collectors.Count);
                     collectors[i].Collect(graph, scope, null);
                 }
                 if (soft != null)

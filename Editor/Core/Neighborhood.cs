@@ -35,14 +35,14 @@ namespace Constellation.Editor.Core
         public bool Contains(string id) => _depths.ContainsKey(id);
 
         /// <summary>Distance from the center (0 for the center).</summary>
-        public int GetDepth(string id) => _depths.TryGetValue(id, out int depth) ? depth : -1;
+        public int GetDepth(string id) => _depths.GetValueOrDefault(id, -1);
 
         /// <summary>
         /// Links of the node that the view does not show, in the directions explored from it (beyond the depth, or
         /// left out when the view was truncated); links and nodes removed by the filters are not counted.
         /// Recentering on the node shows them.
         /// </summary>
-        public int GetHiddenLinks(string id) => _hiddenLinks.TryGetValue(id, out int count) ? count : 0;
+        public int GetHiddenLinks(string id) => _hiddenLinks.GetValueOrDefault(id, 0);
 
         /// <summary>Side the node was reached from; null for the center.</summary>
         public LinkDirection? GetSide(string id) => _sides.TryGetValue(id, out LinkDirection side) ? side : (LinkDirection?)null;

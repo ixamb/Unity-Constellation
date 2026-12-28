@@ -7,6 +7,7 @@ using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.UI
 {
@@ -108,7 +109,7 @@ namespace Constellation.Editor.UI
             if (found != null)
                 window.ShowCyclesOf(found.Id);
             else
-                window.ShowNotification(new GUIContent($"No circular dependency for {asset.Name}"));
+                window.ShowNotification(new GUIContent(Tr("message.no_cycle", asset.Name)));
         }
 
         [MenuItem("Assets/Constellation/Show Circular Dependencies", true)]
@@ -166,8 +167,8 @@ namespace Constellation.Editor.UI
             _graphView.Actions.Add(CreateMapActions());
             _leaveCyclesButton = new Button(() => ShowCyclesOf(string.Empty))
             {
-                text = "Only circular dependencies  ×",
-                tooltip = "Show the whole constellation of this element again",
+                text = Tr("map.only_cycles") + "  ×",
+                tooltip = Tr("map.only_cycles.tooltip"),
             };
             _leaveCyclesButton.AddToClassList("cst-graph-action");
             _leaveCyclesButton.AddToClassList("cst-graph-action--on");
@@ -207,14 +208,14 @@ namespace Constellation.Editor.UI
             _mapControls.style.display = view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
             _mapActions.style.display = _mapControls.style.display;
             _showAllButton.style.display = string.IsNullOrEmpty(mapOnly) ? DisplayStyle.None : DisplayStyle.Flex;
-            _showAllButton.text = $"Only {mapOnly.Substring(mapOnly.LastIndexOf('/') + 1)}  ×";
-            _groupingMenu.text = mapGrouping == MapGrouping.Assemblies ? "By assembly"
-                : mapGrouping == MapGrouping.Namespaces ? "By namespace" : "By folder";
+            _showAllButton.text = Tr("map.only", MapModelBuilder.TranslateName(mapOnly.Substring(mapOnly.LastIndexOf('/') + 1))) + "  ×";
+            _groupingMenu.text = mapGrouping == MapGrouping.Assemblies ? Tr("map.grouping.assembly")
+                : mapGrouping == MapGrouping.Namespaces ? Tr("map.grouping.namespace") : Tr("map.grouping.folder");
             _zonesToggle.SetValueWithoutNotify(showZones);
             _assemblyReferencesToggle.style.display = mapGrouping == MapGrouping.Assemblies ? DisplayStyle.Flex : DisplayStyle.None;
-            _depthMenu.text = $"Depth {graphDepth}";
-            _directionMenu.text = graphDirection == NeighborhoodDirection.Both ? "Both ways"
-                : graphDirection == NeighborhoodDirection.Dependencies ? "Dependencies" : "Referenced by";
+            _depthMenu.text = Tr("map.depth", graphDepth);
+            _directionMenu.text = graphDirection == NeighborhoodDirection.Both ? Tr("map.direction.both")
+                : graphDirection == NeighborhoodDirection.Dependencies ? Tr("map.direction.dependencies") : Tr("map.direction.dependents");
             if (view == View.Constellation && graph != null)
             {
                 _shownCycle = !string.IsNullOrEmpty(cyclesOf) && cyclesOf == targetGuid ? ProblemAnalysis.FindCycle(graph, targetGuid) : null;
@@ -284,9 +285,9 @@ namespace Constellation.Editor.UI
         {
             DependencyCycle cycle = ProblemAnalysis.FindCycle(ConstellationIndex.Graph, node.Id);
             if (cycle == null)
-                menu.AppendAction("No circular dependency", null, DropdownMenuAction.Status.Disabled);
+                menu.AppendAction(Tr("menu.no_cycle"), null, DropdownMenuAction.Status.Disabled);
             else
-                menu.AppendAction($"Show circular dependencies ({cycle.Members.Count} elements)", _ => ShowCyclesOf(node.Id));
+                menu.AppendAction(Tr("menu.show_cycles", cycle.Members.Count), _ => ShowCyclesOf(node.Id));
         }
 
         private GraphSlice GetCurrentSlice()
@@ -304,7 +305,7 @@ namespace Constellation.Editor.UI
             AddCurrent("JSON…", ExportFormat.Json);
             AddCurrent("Graphviz (.dot)…", ExportFormat.Dot);
             AddCurrent("Mermaid (.mmd)…", ExportFormat.Mermaid);
-            menu.menu.AppendAction("Current constellation/Copy Mermaid to clipboard", _ =>
+            menu.menu.AppendAction(Tr("export.menu.copy_mermaid"), _ =>
             {
                 GraphSlice slice = GetCurrentSlice();
                 if (slice != null)
@@ -317,7 +318,7 @@ namespace Constellation.Editor.UI
                     ? DropdownMenuAction.Status.Normal
                     : DropdownMenuAction.Status.Disabled;
 
-            void AddCurrent(string label, ExportFormat format) => menu.menu.AppendAction($"Current constellation/{label}", _ =>
+            void AddCurrent(string label, ExportFormat format) => menu.menu.AppendAction(Tr("export.menu.constellation", label), _ =>
             {
                 GraphSlice slice = GetCurrentSlice();
                 if (slice != null)
@@ -330,6 +331,13 @@ namespace Constellation.Editor.UI
         private NodeStyle? _shownNodeStyle;
 
         /// <summary>A setting changed (settings window): the view is rebuilt; with a new node style, nodes make room for their shape.</summary>
+        protected override void RebuildGUI()
+        {
+            SaveShownLayout();
+            _shownLayoutKey = null; // read again by the new map view
+            base.RebuildGUI();
+        }
+
         protected override void OnSettingsChanged()
         {
             if (_graphView != null)
@@ -339,14 +347,14 @@ namespace Constellation.Editor.UI
                 _shownNodeStyle = ConstellationSettings.NodeStyle;
                 _restyleRequested = true;
             }
-            Refresh();
+            base.OnSettingsChanged();
         }
 
         protected override void AddIndexActions(DropdownMenu menu)
         {
-            menu.AppendAction("Reset layout of this map", _ => ResetLayout(),
+            menu.AppendAction(Tr("menu.reset_map_layout"), _ => ResetLayout(),
                 _ => _shownLayoutKey != null ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
-            menu.AppendAction("Forget all saved layouts", _ =>
+            menu.AppendAction(Tr("menu.forget_layouts"), _ =>
             {
                 ConstellationLayouts.Clear();
                 ResetLayout();
@@ -365,16 +373,16 @@ namespace Constellation.Editor.UI
             _mapActions = new VisualElement();
             _mapActions.AddToClassList("cst-graph-actions-group");
 
-            _showAllButton = new Button(() => ShowOnly(string.Empty)) { tooltip = "Show the whole map again" };
+            _showAllButton = new Button(() => ShowOnly(string.Empty)) { tooltip = Tr("map.show_whole_map.tooltip") };
             _showAllButton.AddToClassList("cst-graph-action");
             _showAllButton.AddToClassList("cst-graph-action--on");
             _mapActions.Add(_showAllButton);
 
             _zonesToggle = new Toggle
             {
-                text = "Zones",
+                text = Tr("map.zones"),
                 value = showZones,
-                tooltip = "Outline each open folder, assembly or namespace and keep its content together.",
+                tooltip = Tr("map.zones.tooltip"),
             };
             _zonesToggle.AddToClassList("cst-graph-action-toggle");
             _zonesToggle.RegisterValueChangedCallback(evt => SetShowZones(evt.newValue));
@@ -382,9 +390,9 @@ namespace Constellation.Editor.UI
 
             Toggle unusedToggle = new()
             {
-                text = "Highlight unused",
+                text = Tr("map.highlight_unused"),
                 value = highlightUnused,
-                tooltip = "Mark the assets that no project root reaches (red ring; red arc on clusters for their share).",
+                tooltip = Tr("map.highlight_unused.tooltip"),
             };
             unusedToggle.AddToClassList("cst-graph-action-toggle");
             unusedToggle.RegisterValueChangedCallback(evt =>
@@ -394,10 +402,10 @@ namespace Constellation.Editor.UI
             });
             _mapActions.Add(unusedToggle);
 
-            Button expand = new(ExpandOneLevel) { text = "Expand one level", tooltip = "Open every visible cluster one level deeper." };
+            Button expand = new(ExpandOneLevel) { text = Tr("map.expand_level"), tooltip = Tr("map.expand_level.tooltip") };
             expand.AddToClassList("cst-graph-action");
             _mapActions.Add(expand);
-            Button collapse = new(() => SetExpanded(new List<string>())) { text = "Collapse all", tooltip = "Close every open folder or group." };
+            Button collapse = new(() => SetExpanded(new List<string>())) { text = Tr("map.collapse_all"), tooltip = Tr("map.collapse_all.tooltip") };
             collapse.AddToClassList("cst-graph-action");
             _mapActions.Add(collapse);
             return _mapActions;
@@ -408,7 +416,7 @@ namespace Constellation.Editor.UI
         {
             VisualElement group = new();
             group.AddToClassList("cst-graph-actions-group");
-            Button frame = new(() => _graphView.Frame()) { tooltip = "Frame everything (F)" };
+            Button frame = new(() => _graphView.Frame()) { tooltip = Tr("map.frame.tooltip") };
             frame.AddToClassList("cst-graph-action");
             frame.AddToClassList("cst-graph-action--icon");
 
@@ -457,23 +465,21 @@ namespace Constellation.Editor.UI
             for (int depth = 1; depth <= 5; depth++)
             {
                 int value = depth;
-                _depthMenu.menu.AppendAction($"Depth {value}", _ => { graphDepth = value; Refresh(); },
+                _depthMenu.menu.AppendAction(Tr("map.depth", value), _ => { graphDepth = value; Refresh(); },
                     _ => graphDepth == value ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             }
             _constellationControls.Add(_depthMenu);
 
             _directionMenu = new ToolbarMenu();
-            AddDirection("Both ways", NeighborhoodDirection.Both);
-            AddDirection("Dependencies only", NeighborhoodDirection.Dependencies);
-            AddDirection("Referenced by only", NeighborhoodDirection.Dependents);
+            AddDirection(Tr("map.direction.both"), NeighborhoodDirection.Both);
+            AddDirection(Tr("map.direction.dependencies_only"), NeighborhoodDirection.Dependencies);
+            AddDirection(Tr("map.direction.dependents_only"), NeighborhoodDirection.Dependents);
             _constellationControls.Add(_directionMenu);
 
-            Toggle buildToggle = new("In build")
+            Toggle buildToggle = new(Tr("map.in_build"))
             {
                 value = showBuildStatus,
-                tooltip = "Outline with dashes the assets that a player build does not include: not reached from the "
-                          + "scenes in build, Resources folders, Addressables, AssetBundles or project settings "
-                          + "(editor-only scripts too). Hover an asset to see why it is, or is not, in the build.",
+                tooltip = Tr("map.in_build.tooltip"),
             };
             buildToggle.AddToClassList("cst-toolbar-checkbox");
             buildToggle.RegisterValueChangedCallback(evt =>
@@ -486,17 +492,17 @@ namespace Constellation.Editor.UI
             _mapControls = new VisualElement { style = { flexDirection = FlexDirection.Row } };
             toolbar.Add(_mapControls);
             _groupingMenu = new ToolbarMenu();
-            _groupingMenu.menu.AppendAction("Group by folders", _ => SetMapGrouping(MapGrouping.Folders),
+            _groupingMenu.menu.AppendAction(Tr("map.group_by.folders"), _ => SetMapGrouping(MapGrouping.Folders),
                 _ => mapGrouping == MapGrouping.Folders ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
-            _groupingMenu.menu.AppendAction("Group by assemblies (scripts)", _ => SetMapGrouping(MapGrouping.Assemblies),
+            _groupingMenu.menu.AppendAction(Tr("map.group_by.assemblies"), _ => SetMapGrouping(MapGrouping.Assemblies),
                 _ => mapGrouping == MapGrouping.Assemblies ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
-            _groupingMenu.menu.AppendAction("Group by namespaces (scripts)", _ => SetMapGrouping(MapGrouping.Namespaces),
+            _groupingMenu.menu.AppendAction(Tr("map.group_by.namespaces"), _ => SetMapGrouping(MapGrouping.Namespaces),
                 _ => mapGrouping == MapGrouping.Namespaces ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             _mapControls.Add(_groupingMenu);
             _assemblyReferencesToggle = new ToolbarToggle
             {
-                text = "Unused references",
-                tooltip = "Show assembly references (asmdef) that no script link uses, as dashed lines.",
+                text = Tr("map.unused_references"),
+                tooltip = Tr("map.unused_references.tooltip"),
                 value = showAssemblyReferences,
             };
             _assemblyReferencesToggle.RegisterValueChangedCallback(evt =>
@@ -507,10 +513,10 @@ namespace Constellation.Editor.UI
             _mapControls.Add(_assemblyReferencesToggle);
 
 
-            ToolbarMenu linksMenu = _linksMenu = new() { text = "Links" };
-            linksMenu.menu.AppendAction("Select all", _ => { visibleLinks = LinkGroup.All; Refresh(); },
+            ToolbarMenu linksMenu = _linksMenu = new() { text = Tr("map.links") };
+            linksMenu.menu.AppendAction(Tr("menu.select_all"), _ => { visibleLinks = LinkGroup.All; Refresh(); },
                 _ => (visibleLinks & LinkGroup.All) == LinkGroup.All ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
-            linksMenu.menu.AppendAction("Deselect all", _ => { visibleLinks = LinkGroup.None; Refresh(); },
+            linksMenu.menu.AppendAction(Tr("menu.deselect_all"), _ => { visibleLinks = LinkGroup.None; Refresh(); },
                 _ => (visibleLinks & LinkGroup.All) == LinkGroup.None ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
             linksMenu.menu.AppendSeparator();
             foreach (LinkGroup group in new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft,
@@ -521,19 +527,19 @@ namespace Constellation.Editor.UI
             }
             toolbar.Add(linksMenu);
 
-            ToolbarMenu kindsMenu = _kindsMenu = new() { text = "Types" };
+            ToolbarMenu kindsMenu = _kindsMenu = new() { text = Tr("map.types") };
             int allKinds = 0;
             foreach (NodeKind kind in System.Enum.GetValues(typeof(NodeKind)))
                 allKinds |= 1 << (int)kind;
-            kindsMenu.menu.AppendAction("Select all", _ => { hiddenKinds = 0; Refresh(); },
+            kindsMenu.menu.AppendAction(Tr("menu.select_all"), _ => { hiddenKinds = 0; Refresh(); },
                 _ => (hiddenKinds & allKinds) == 0 ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
-            kindsMenu.menu.AppendAction("Deselect all", _ => { hiddenKinds = allKinds; Refresh(); },
+            kindsMenu.menu.AppendAction(Tr("menu.deselect_all"), _ => { hiddenKinds = allKinds; Refresh(); },
                 _ => (hiddenKinds & allKinds) == allKinds ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
             kindsMenu.menu.AppendSeparator();
             foreach (NodeKind kind in System.Enum.GetValues(typeof(NodeKind)))
             {
                 int bit = 1 << (int)kind;
-                kindsMenu.menu.AppendAction(kind.ToString(), _ => { hiddenKinds ^= bit; Refresh(); },
+                kindsMenu.menu.AppendAction(TrEnum(kind), _ => { hiddenKinds ^= bit; Refresh(); },
                     _ => (hiddenKinds & bit) == 0 ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             }
             toolbar.Add(kindsMenu);
@@ -644,9 +650,9 @@ namespace Constellation.Editor.UI
         private void AppendShowOnly(DropdownMenu menu, ProjectMap.Folder folder)
         {
             if (folder != null && folder.Path != mapOnly)
-                menu.AppendAction($"Show only {folder.Name}", _ => ShowOnly(folder.Path));
+                menu.AppendAction(Tr("menu.show_only", MapModelBuilder.TranslateName(folder.Name)), _ => ShowOnly(folder.Path));
             if (!string.IsNullOrEmpty(mapOnly))
-                menu.AppendAction("Show the whole map", _ => ShowOnly(string.Empty));
+                menu.AppendAction(Tr("menu.show_whole_map"), _ => ShowOnly(string.Empty));
         }
 
         private void ShowProjectMap(DependencyGraph graph)
@@ -778,13 +784,13 @@ namespace Constellation.Editor.UI
             {
                 if (item?.Node == null)
                 {
-                    menu.AppendAction("Frame", _ => _graphView.Frame());
-                    menu.AppendAction("Reset layout", _ => ResetLayout());
+                    menu.AppendAction(Tr("menu.frame"), _ => _graphView.Frame());
+                    menu.AppendAction(Tr("menu.reset_layout"), _ => ResetLayout());
                     return;
                 }
-                menu.AppendAction("Center here", _ => FocusOn(item.Node.Id, scanIfNeeded: false));
-                menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
-                menu.AppendAction("Show impact", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
+                menu.AppendAction(Tr("menu.center_here"), _ => FocusOn(item.Node.Id, scanIfNeeded: false));
+                menu.AppendAction(Tr("menu.show_links"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
+                menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
                 AppendShowPath(menu, item.Node);
                 AppendShowCycles(menu, item.Node);
                 return;
@@ -793,25 +799,25 @@ namespace Constellation.Editor.UI
             if (item == null)
             {
                 AppendShowOnly(menu, null);
-                menu.AppendAction("Expand one level", _ => ExpandOneLevel());
-                menu.AppendAction("Collapse all", _ => SetExpanded(new List<string>()));
-                menu.AppendAction("Frame", _ => _graphView.Frame());
-                menu.AppendAction("Reset layout", _ => ResetLayout());
+                menu.AppendAction(Tr("map.expand_level"), _ => ExpandOneLevel());
+                menu.AppendAction(Tr("map.collapse_all"), _ => SetExpanded(new List<string>()));
+                menu.AppendAction(Tr("menu.frame"), _ => _graphView.Frame());
+                menu.AppendAction(Tr("menu.reset_layout"), _ => ResetLayout());
                 return;
             }
 
             ProjectMap.Item mapItem = item.Tag as ProjectMap.Item;
             if (item.Node != null)
             {
-                menu.AppendAction("Show constellation", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Constellation));
-                menu.AppendAction("Show links", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
-                menu.AppendAction("Show impact", _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
+                menu.AppendAction(Tr("menu.show_constellation"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Constellation));
+                menu.AppendAction(Tr("menu.show_links"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
+                menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
                 AppendShowPath(menu, item.Node);
                 AppendShowCycles(menu, item.Node);
             }
             else
             {
-                menu.AppendAction("Expand", _ => Expand(item.Id));
+                menu.AppendAction(Tr("menu.expand"), _ => Expand(item.Id));
                 if (mapItem != null)
                 {
                     AppendShowOnly(menu, mapItem.Folder);
@@ -821,7 +827,7 @@ namespace Constellation.Editor.UI
 
             ProjectMap.Folder parent = mapItem?.Parent;
             if (parent != null && parent.Parent != null)
-                menu.AppendAction($"Collapse {parent.Name}", _ => Collapse(parent));
+                menu.AppendAction(Tr("menu.collapse", MapModelBuilder.TranslateName(parent.Name)), _ => Collapse(parent));
         }
 
         private void SetShowZones(bool show)
@@ -845,11 +851,11 @@ namespace Constellation.Editor.UI
             if (!(zone.Tag is ProjectMap.Folder folder))
                 return;
             AppendShowOnly(menu, folder);
-            menu.AppendAction($"Collapse {zone.Label}", _ => Collapse(folder));
+            menu.AppendAction(Tr("menu.collapse", zone.Label), _ => Collapse(folder));
             AppendPingFolder(menu, folder);
             menu.AppendSeparator();
-            menu.AppendAction("Hide zones", _ => SetShowZones(false));
-            menu.AppendAction("Frame", _ => _graphView.Frame());
+            menu.AppendAction(Tr("menu.hide_zones"), _ => SetShowZones(false));
+            menu.AppendAction(Tr("menu.frame"), _ => _graphView.Frame());
         }
 
         /// <summary>"Ping folder" or "Ping assembly definition"; namespaces have nothing to ping.</summary>
@@ -858,7 +864,7 @@ namespace Constellation.Editor.UI
             if (mapGrouping == MapGrouping.Namespaces)
                 return;
             bool isAssembly = mapGrouping == MapGrouping.Assemblies && folder.Parent?.Parent == null;
-            menu.AppendAction(isAssembly ? "Ping assembly definition" : "Ping folder", _ => PingFolder(folder));
+            menu.AppendAction(isAssembly ? Tr("menu.ping_assembly") : Tr("menu.ping_folder"), _ => PingFolder(folder));
         }
 
         private void PingFolder(ProjectMap.Folder folder)

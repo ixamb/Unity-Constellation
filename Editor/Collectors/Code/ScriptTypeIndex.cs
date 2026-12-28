@@ -76,7 +76,7 @@ namespace Constellation.Editor.Collectors.Code
                         _typesByFullName.TryAdd(type.FullName, type);
                 }
             }
-            return _typesByFullName.TryGetValue(fullName, out Type found) ? found : null;
+            return _typesByFullName.GetValueOrDefault(fullName);
         }
 
         /// <summary>Types of the loaded assemblies that are not the framework's nor Unity's.</summary>

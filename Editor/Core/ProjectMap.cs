@@ -15,6 +15,7 @@ namespace Constellation.Editor.Core
 
         public const string FolderPrefix = "dir:";
         public const string KindGroupPrefix = "kind:";
+        public const string RootFolder = "(root)";
         public const string UnresolvedFolder = "(missing or unresolved)";
 
         public sealed class Folder
@@ -168,7 +169,7 @@ namespace Constellation.Editor.Core
 
         public Folder GetFolder(string path) => path != null && _folders.TryGetValue(path, out Folder folder) ? folder : null;
 
-        public Folder GetFolderOf(Node node) => _folderOfNode.TryGetValue(node.Id, out Folder folder) ? folder : null;
+        public Folder GetFolderOf(Node node) => _folderOfNode.GetValueOrDefault(node.Id);
 
         public bool Contains(Node node) => _folderOfNode.ContainsKey(node.Id);
 
@@ -183,7 +184,7 @@ namespace Constellation.Editor.Core
             if (node.IsCodeType && node.FileTypeCount > 1)
                 return node.Path;
             int slash = node.Path.LastIndexOf('/');
-            return slash > 0 ? node.Path.Substring(0, slash) : "(root)";
+            return slash > 0 ? node.Path.Substring(0, slash) : RootFolder;
         }
 
         public static string GetKindGroupId(Folder folder, NodeKind kind) => $"{KindGroupPrefix}{folder.Path}#{kind}";

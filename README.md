@@ -42,7 +42,7 @@ The index then follows your changes. When a full scan is needed, the window says
 | **Unused assets** | What can no root of the project reach (scenes in build, Resources, Addressables…)? |
 
 The project map and the constellation share one window; the lists have their own. Switch views with the first menu of each
-window. The gear opens the settings of that window; **Window > Constellation > Settings** has them all. The **?** button at the bottom right of the maps lists their controls.
+window. The gear opens the settings of that window; **Window > Constellation > Settings** has them all. Under **General**, choose the language: English (default) or French. The **?** button at the bottom right of the maps lists their controls.
 
 ### Reading the maps
 
@@ -130,6 +130,18 @@ Unity -batchmode -quit -projectPath . \
 | `-constellationDepth <n>` | Depth around that asset (2 by default) |
 
 The two scan options above work here too. The windows have the same exports in their **Export** menu.
+
+## Languages
+
+Each language is a file in `Editor/Localization`: `en.csv`, `fr.csv`. To add one, copy `en.csv` under the code of the
+language (`es.csv`), then translate the `value` column, starting with `language.name`. It then shows in the settings,
+with no code to change.
+
+- Keep the keys and the values in braces (`{0}`). In a menu entry, a `/` opens a submenu.
+- Save as UTF-8, with commas as separators.
+- A text left empty or missing shows in English. The package tests list what is missing.
+
+The menus of Unity, the exports, the logs and the command line stay in English.
 
 ## Limits
 

@@ -26,7 +26,7 @@ namespace Constellation.Editor.Collectors
             ".fontsettings", ".signal", ".brush", ".giparams", ".cubemap",
         };
 
-        public string DisplayName => "Serialized references";
+        public string DisplayName => "scan_step.serialized";
 
         /// <summary>Number of files parsed during the last collection.</summary>
         public int ParsedFiles { get; private set; }

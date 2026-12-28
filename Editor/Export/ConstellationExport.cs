@@ -5,6 +5,7 @@ using Constellation.Editor.Index;
 using Constellation.Editor.UI;
 using UnityEditor;
 using UnityEngine;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.Export
 {
@@ -53,21 +54,20 @@ namespace Constellation.Editor.Export
         public static string SaveWithDialog(GraphSlice slice, ExportFormat format, string defaultName)
         {
             if (format == ExportFormat.Mermaid && slice.Nodes.Count > MermaidWarningThreshold
-                && !EditorUtility.DisplayDialog("Constellation export",
-                    $"This graph has {slice.Nodes.Count} nodes. Mermaid renderers struggle above ~{MermaidWarningThreshold}: "
-                    + "consider JSON or Graphviz, or export a constellation instead.", "Export anyway", "Cancel"))
+                && !EditorUtility.DisplayDialog(Tr("export.title"),
+                    Tr("export.mermaid_too_large", slice.Nodes.Count, MermaidWarningThreshold), Tr("export.mermaid_too_large.confirm"), Tr("common.cancel")))
             {
                 return null;
             }
 
             string extension = GetExtension(format);
-            string path = EditorUtility.SaveFilePanel("Export Constellation", GetProjectRoot(), $"{defaultName}.{extension}", extension);
+            string path = EditorUtility.SaveFilePanel(Tr("export.save_title"), GetProjectRoot(), $"{defaultName}.{extension}", extension);
             return string.IsNullOrEmpty(path) ? null : WriteText(path, Render(slice, format), interactive: true);
         }
 
         public static string SaveUnusedCsvWithDialog()
         {
-            string path = EditorUtility.SaveFilePanel("Export unused assets", GetProjectRoot(), "UnusedAssets.csv", "csv");
+            string path = EditorUtility.SaveFilePanel(Tr("export.save_unused_title"), GetProjectRoot(), "UnusedAssets.csv", "csv");
             return string.IsNullOrEmpty(path)
                 ? null
                 : WriteText(path, GraphExporter.UnusedToCsv(ConstellationIndex.GetUnusedAssets()), interactive: true);
@@ -85,8 +85,8 @@ namespace Constellation.Editor.Export
             string fullPath = Path.GetFullPath(path);
             string assetsPath = Path.GetFullPath(Application.dataPath) + Path.DirectorySeparatorChar;
             if (interactive && fullPath.StartsWith(assetsPath, StringComparison.Ordinal)
-                && !EditorUtility.DisplayDialog("Constellation export",
-                    "This file is inside Assets/: Unity will import it into the project. Save it there anyway?", "Save", "Cancel"))
+                && !EditorUtility.DisplayDialog(Tr("export.title"),
+                    Tr("export.inside_assets"), Tr("common.save"), Tr("common.cancel")))
             {
                 return null;
             }
@@ -111,6 +111,7 @@ namespace Constellation.Editor.Export
         /// </summary>
         public static void ExportFromCommandLine()
         {
+            Localization.Current = Localization.English;
             try
             {
                 string[] args = Environment.GetCommandLineArgs();

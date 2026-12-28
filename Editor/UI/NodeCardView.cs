@@ -1,6 +1,7 @@
 using Constellation.Editor.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.UI
 {
@@ -43,7 +44,7 @@ namespace Constellation.Editor.UI
                 header.Add(chip);
             }
             if (card.IsCenter)
-                header.Add(Text("center", "cst-card-tag", "cst-card-tag--center"));
+                header.Add(Text(Tr("card.center"), "cst-card-tag", "cst-card-tag--center"));
             Add(header);
 
             // Where it is.
@@ -55,7 +56,7 @@ namespace Constellation.Editor.UI
                 pathRow.Add(Text("· " + card.PathNote, "cst-card-subtitle", "cst-card-note"));
             Add(pathRow);
             if (card.Assembly != null)
-                Add(Field("Assembly", card.Assembly));
+                Add(Field(Tr("card.assembly"), card.Assembly));
 
             // Links.
             if (card.Uses.HasValue || card.HiddenLinks > 0)
@@ -63,22 +64,22 @@ namespace Constellation.Editor.UI
                 VisualElement stats = Row("cst-card-stats");
                 if (card.Uses.HasValue)
                 {
-                    stats.Add(Stat("uses", card.Uses.Value, null));
-                    stats.Add(Stat("used by", card.UsedBy ?? 0, null));
+                    stats.Add(Stat(Tr("card.uses"), card.Uses.Value, null));
+                    stats.Add(Stat(Tr("card.used_by"), card.UsedBy ?? 0, null));
                 }
                 if (card.HiddenLinks > 0)
-                    stats.Add(Stat("not shown", card.HiddenLinks, ConstellationPalette.Highlight));
+                    stats.Add(Stat(Tr("card.not_shown"), card.HiddenLinks, ConstellationPalette.Highlight));
                 Add(stats);
                 if (card.HiddenLinks > 0 && !card.IsCenter)
-                    Add(Text("Double-click to recenter on it", "cst-card-hint"));
+                    Add(Text(Tr("card.recenter_hint"), "cst-card-hint"));
             }
 
             // Status.
             if (card.Build.Known)
-                Add(Status(card.Build.Included ? "In build" : "Not in build", card.Build.Reason,
+                Add(Status(card.Build.Included ? Tr("build.included") : Tr("build.excluded"), card.Build.Reason,
                     card.Build.Included ? InBuildColor : NotInBuildColor));
             if (card.Unused)
-                Add(Status("Unused", "not reachable from any root", ConstellationPalette.Unused));
+                Add(Status(Tr("card.unused"), Tr("card.unused.reason"), ConstellationPalette.Unused));
 
             // Documentation.
             if (card.Summary != null)

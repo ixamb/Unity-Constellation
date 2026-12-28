@@ -1,0 +1,432 @@
+key,value
+language.name,English
+NodeKind.Other,Other
+NodeKind.Scene,Scene
+NodeKind.Prefab,Prefab
+NodeKind.Script,Script
+NodeKind.ScriptableObject,ScriptableObject
+NodeKind.Material,Material
+NodeKind.Shader,Shader
+NodeKind.Texture,Texture
+NodeKind.Model,Model
+NodeKind.Animation,Animation
+NodeKind.Audio,Audio
+NodeKind.Font,Font
+NodeKind.Missing,Missing
+NodeKind.Settings,Settings
+CodeTypeKind.Class,Class
+CodeTypeKind.Interface,Interface
+CodeTypeKind.Struct,Struct
+CodeTypeKind.Record,Record
+CodeTypeKind.Enum,Enum
+CodeTypeKind.Delegate,Delegate
+CodeTypeKind.None,Type
+view.map,Project map
+view.constellation,Constellation
+view.links,Links
+view.impact,Impact
+view.path,Path
+view.diagnostics,Diagnostics
+view.changes,Changes
+view.unused,Unused assets
+ArchitectureCriterion.Circularity,Circularity
+ArchitectureCriterion.Propagation,Propagation
+ArchitectureCriterion.Concentration,Concentration
+ArchitectureCriterion.GlobalAccess,Global access
+ArchitectureCriterion.Rules,Architecture rules
+group.unresolved,(missing or unresolved)
+group.root,(root)
+group.global_namespace,(global namespace)
+group.class_not_resolved,(class not resolved)
+group.no_assembly,(no assembly)
+EdgeKind.References,Reference
+EdgeKind.UsesScript,Script on object
+EdgeKind.PrefabInstance,Prefab instance
+EdgeKind.PrefabVariant,Prefab variant
+EdgeKind.Inherits,Inherits
+EdgeKind.FieldType,Field type
+EdgeKind.RequiresComponent,RequireComponent
+EdgeKind.EditorFor,Editor / drawer
+EdgeKind.SoftReference,Soft reference
+EdgeKind.SingletonAccess,Singleton access
+EdgeKind.StaticAccess,Static access
+EdgeKind.ComponentLookup,Component lookup
+EdgeKind.TypeUse,Type use
+EdgeKind.DeclaredIn,Declared in
+LinkGroup.AssetReferences,Asset references
+LinkGroup.Scripts,Scripts on objects
+LinkGroup.Prefabs,Prefab instances & variants
+LinkGroup.Code,"Code (inheritance, fields, requires, editors)"
+LinkGroup.Soft,Soft references (by name)
+LinkGroup.Singletons,Singleton accesses (X.Instance…)
+LinkGroup.StaticAccesses,Static accesses (other static members)
+LinkGroup.ComponentLookups,Component lookups (GetComponent<T>…)
+LinkGroup.TypeUses,"Other type uses (parameters, variables, calls…)"
+LinkGroup.Declarations,Declarations (type → its script file)
+phrase.reference.uses,references
+phrase.reference.used_by,is referenced by
+phrase.script.uses,uses the script
+phrase.script.used_by,is a script on
+phrase.prefab_instance.uses,contains an instance of
+phrase.prefab_instance.used_by,is instantiated in
+phrase.prefab_variant.uses,is a variant of
+phrase.prefab_variant.used_by,has the variant
+phrase.implements.uses,implements
+phrase.implements.used_by,is implemented by
+phrase.inherits.uses,inherits from
+phrase.inherits.used_by,is inherited by
+phrase.field_type.uses,has a field of type
+phrase.field_type.used_by,is a field type in
+phrase.requires.uses,requires the component
+phrase.requires.used_by,is required by
+phrase.editor.uses,is the editor of
+phrase.editor.used_by,has the editor
+phrase.soft_reference.uses,loads by name
+phrase.soft_reference.used_by,is loaded by name in
+phrase.singleton.uses,uses the singleton
+phrase.singleton.used_by,is a singleton used by
+phrase.static_access.uses,uses static members of
+phrase.static_access.used_by,has static members used by
+phrase.component_lookup.uses,looks up
+phrase.component_lookup.used_by,is looked up by
+phrase.declared_in.uses,is declared in
+phrase.declared_in.used_by,declares
+phrase.type_use.uses,uses the type
+phrase.type_use.used_by,is a type used by
+phrase.other.uses,uses
+phrase.other.used_by,is used by
+detail.asset,(asset)
+detail.prefab_instance,(prefab instance)
+detail.variant_base,(variant base)
+detail.script,(script)
+detail.override,override
+count.file,1 file
+count.files,{0} files
+count.link,1 link
+count.links,{0} links
+count.type,1 type
+count.types,{0} types
+count.assets,{0} assets
+count.scripts,{0} scripts
+cycle.summary,{0} elements: {1}
+architecture.criterion,{0}: {1} — {2}
+count.asset_links,{0} asset links
+count.unused,{0} unused
+count.more,… {0} more
+common.none,None
+common.cancel,Cancel
+common.ok,OK
+common.save,Save
+common.replace,Replace
+common.delete,Delete
+tag.missing,missing
+tag.unresolved,unresolved
+tag.cycle,cycle
+tag.out_of_scope,out of scope
+window.lists.title,Constellation Lists
+toolbar.follow_selection,Follow selection
+toolbar.follow_selection.tooltip,Recenter on the asset selected in the Project window (folders are ignored).
+toolbar.include_packages,Include Packages
+toolbar.include_packages.tooltip,Also scan the packages under Packages/.
+toolbar.exclude_plugins,Exclude Plugins
+toolbar.exclude_plugins.tooltip,"Leave the ""Plugins"" (or ""Plugin"") folders out of the scan, wherever they are: their assets are neither read nor shown, and links to them are dropped."
+toolbar.scan,Scan
+toolbar.rescan,Rescan
+toolbar.update,Update ({0})
+export.menu,Export
+export.menu.whole_project,Whole project/{0}
+export.menu.constellation,Current constellation/{0}
+export.menu.copy_mermaid,Current constellation/Copy Mermaid to clipboard
+export.menu.unused,Unused assets (.csv)…
+index.menu,Index
+index.menu.auto_update,Update automatically
+index.menu.apply_changes,Apply changes now
+index.menu.full_rescan,Full rescan
+index.menu.delete_cache,Delete cache (Library/Constellation)
+index.delete_cache.confirm,Delete the cached index and saved layouts? The project will need a new scan. Project files are not affected.
+message.not_scanned,The project has not been scanned yet. Click Scan to build the index.
+message.pick_asset,"Pick an asset in the field above, enable Follow selection, or right-click an asset in the Project window > Constellation."
+message.not_in_index,This asset is not in the index: it is outside the scanned scope or was created after the last scan.
+status.no_index,No index
+status.cached_scan,cached scan of {0:g} (loaded in {1:0} ms)
+status.scanned,scanned at {0:HH:mm:ss} in {1:0.0} s
+status.updated,"updated {0:HH:mm:ss} ({1} assets, {2:0} ms)"
+status.counts,{0} assets · {1} links
+scope.assets_and_packages,Assets + Packages
+scope.assets,Assets (+ referenced packages & settings)
+scope.without_plugins,without Plugins
+stale.rescan_to_update,Rescan to update the links.
+stale.unsupported_option,The index was made with an option that no longer exists.
+stale.packages_changed,Packages changed since the last scan.
+stale.assets_changed,{0} assets changed since the last scan.
+stale.assets_changed_no_auto_update,{0} assets changed since the last update. Click Update to apply them (automatic updates are off).
+stale.scripts_changed,"Scripts changed: code links (inheritance, fields, requires, editors) will be updated after compilation."
+status.binary_skipped,{0} binary-serialized assets were skipped: their links have no GameObject/field details. Use Project Settings > Editor > Asset Serialization > Force Text to get them.
+progress.update,Constellation — update
+scan_step.assets,Asset dependencies
+scan_step.serialized,Serialized references
+scan_step.project_settings,Project settings
+scan_step.types,Script types and code usages
+scan_step.soft_references,Soft references in code
+export.title,Constellation export
+export.mermaid_too_large,"This graph has {0} nodes. Mermaid renderers struggle above ~{1}: consider JSON or Graphviz, or export a constellation instead."
+export.mermaid_too_large.confirm,Export anyway
+export.save_title,Export Constellation
+export.save_unused_title,Export unused assets
+export.inside_assets,This file is inside Assets/: Unity will import it into the project. Save it there anyway?
+map.only,Only {0}
+map.only_cycles,Only circular dependencies
+map.only_cycles.tooltip,Show the whole constellation of this element again
+map.grouping.folder,By folder
+map.grouping.assembly,By assembly
+map.grouping.namespace,By namespace
+map.group_by.folders,Group by folders
+map.group_by.assemblies,Group by assemblies (scripts)
+map.group_by.namespaces,Group by namespaces (scripts)
+map.depth,Depth {0}
+map.direction.both,Both ways
+map.direction.dependencies,Dependencies
+map.direction.dependents,Referenced by
+map.direction.dependencies_only,Dependencies only
+map.direction.dependents_only,Referenced by only
+menu.no_cycle,No circular dependency
+message.no_cycle,No circular dependency for {0}
+menu.show_cycles,Show circular dependencies ({0} elements)
+menu.reset_map_layout,Reset layout of this map
+menu.forget_layouts,Forget all saved layouts
+menu.show_whole_map,Show the whole map
+map.show_whole_map.tooltip,Show the whole map again
+map.zones,Zones
+map.zones.tooltip,"Outline each open folder, assembly or namespace and keep its content together."
+map.highlight_unused,Highlight unused
+map.highlight_unused.tooltip,Mark the assets that no project root reaches (red ring; red arc on clusters for their share).
+map.expand_level,Expand one level
+map.expand_level.tooltip,Open every visible cluster one level deeper.
+map.collapse_all,Collapse all
+map.collapse_all.tooltip,Close every open folder or group.
+map.frame.tooltip,Frame everything (F)
+map.in_build,In build
+map.in_build.tooltip,"Outline with dashes the assets that a player build does not include: not reached from the scenes in build, Resources folders, Addressables, AssetBundles or project settings (editor-only scripts too). Hover an asset to see why it is, or is not, in the build."
+map.unused_references,Unused references
+map.unused_references.tooltip,"Show assembly references (asmdef) that no script link uses, as dashed lines."
+menu.select_all,Select all
+menu.deselect_all,Deselect all
+map.types,Types
+map.links,Links
+menu.show_only,Show only {0}
+menu.frame,Frame
+menu.reset_layout,Reset layout
+menu.center_here,Center here
+menu.show_links,Show links
+menu.show_impact,Show impact
+menu.show_constellation,Show constellation
+menu.show_path_with,Show path with {0}
+menu.expand,Expand
+menu.collapse,Collapse {0}
+menu.hide_zones,Hide zones
+menu.ping_assembly,Ping assembly definition
+menu.ping_folder,Ping folder
+help.show,Show the mouse and keyboard controls
+help.hide,Hide the controls
+help.wheel,Wheel
+help.wheel.action,zoom
+help.drag,Drag
+help.drag.action,pan · move and pin an item
+help.click,Click
+help.click.ping,ping in the Project window
+help.click.highlight,highlight its direct links (stays) · ping it
+help.clear,Click bg / Esc
+help.clear.action,clear the highlight
+help.double_click,Double-click
+help.double_click.recenter,recenter on it
+help.double_click.open,expand a cluster · open an asset
+help.double_click_zone,Double-click zone
+help.double_click_zone.action,collapse it
+help.hover,Hover
+help.hover.action,highlight its direct links
+help.right_click,Right-click
+help.right_click.action,menu
+help.frame,F
+help.frame.action,frame
+build.excluded,Not in build
+build.included,In build
+legend.hidden_links,Links not shown
+legend.declared_unused,"Declared, unused (dashed)"
+legend.breaks_rule,Breaks a rule
+info.breaks_rule,Breaks a rule: {0}
+info.link_breaks_rule,1 link breaks a rule
+info.links_break_rule,{0} links break a rule
+info.uses_in_view,uses {0} · used by {1} (in this view)
+info.hidden_link,+1 link not shown
+info.hidden_links,+{0} links not shown
+info.recenter_hint,double-click to recenter on it
+card.recenter_hint,Double-click to recenter on it
+map.summary.constellation,{0} · {1} assets · {2} links
+map.summary.truncated,(truncated)
+info.unused,Not reachable from any root (unused)
+card.unused,Unused
+card.unused.reason,not reachable from any root
+info.assembly_definition,Assembly definition: {0}
+info.assembly_definition_zone,"Assembly definition: {0} (its scripts and those of its subfolders, down to the next .asmdef)"
+info.declared_reference,"Assembly reference declared in the assembly definition, used by no script link (dashed)"
+map.summary.namespaces,"Namespaces · {0} scripts in {1} namespaces · showing {2} clusters, {3} scripts, {4} links"
+map.summary.assemblies,"Assemblies · {0} scripts in {1} assemblies · showing {2} clusters, {3} scripts, {4} links"
+map.summary.project,"Project · {0} assets in {1} folders · showing {2} clusters, {3} assets, {4} links"
+map.summary.declared_unused,{0} references declared but unused (dashed)
+info.collapse_hint,Double-click: collapse
+info.assembly_group,Assembly {0}
+info.assembly,Assembly: {0}
+card.assembly,Assembly
+info.namespace_group,Namespace {0}
+info.declares_types,declares {0} types
+info.assets_in,{0} assets in {1}
+card.center,center
+card.uses,uses
+card.used_by,used by
+card.not_shown,not shown
+build.compiled,compiled into the player
+build.editor_only,editor-only code
+build.not_reached,"not reached from any build root (scenes in build, Resources, Addressables, AssetBundles)"
+build.used_by,used by {0}
+build.root.scene,scene in build
+build.root.resources,Resources folder
+build.root.settings,project settings
+links.uses,Uses
+links.uses.meaning,what {0} needs
+links.used_by,Used by
+links.used_by.meaning,what needs {0}
+links.outside_scope,This asset is outside the scanned scope: its own dependencies were not collected.
+links.toggle_uses,Show or hide what {0} uses ({1})
+links.toggle_used_by,Show or hide what uses {0} ({1})
+menu.show_asset_links,Show links of this asset
+menu.show_in_constellation,Show in constellation
+menu.select_in_project,Select in Project
+menu.copy_path,Copy path
+menu.copy_guid,Copy GUID
+menu.copy_details,Copy link details
+path.other_end.tooltip,The other end of the path (the order of the two does not matter).
+path.pick_other,"Pick the other element in the second field, or right-click an element > Show path with…"
+path.other_not_in_index,The second asset is not in the index: it is outside the scanned scope or was created after the last scan.
+path.same_element,Both fields hold the same element: pick two different ones.
+path.none,"No chain of links joins {0} and {1}, in either direction. Uses the scan cannot see (names built in code, reflection…) are not followed."
+path.direct,{0} uses {1} directly
+path.in_links,{0} uses {1} in {2} links
+impact.none,"No link found from anything else to this element. Uses the scan cannot see (names built in code, reflection…) are not listed."
+impact.summary,"{0} elements may be affected if you change or delete it: {1} directly, {2} through others. Uses the scan cannot see (names built in code, reflection…) are not listed."
+impact.other_types,Its file declares {0} types; only the impact of {1} is listed.
+impact.through,reaches {0} through {1}
+changes.replace_reference,Replace the reference of {0:g} with the project as it is now?
+changes.save_failed,The reference could not be saved (see the console)
+changes.set_reference,Set current state as reference
+changes.set_reference.tooltip,"Later scans are compared with it. Kept in Library/Constellation, on this computer only."
+changes.index_behind,The index is behind the project: update or rescan it first. What follows may be incomplete.
+changes.no_reference,"No reference yet. Save one now, change the project (or switch branch) and rescan: this view then lists the elements and links added or removed."
+changes.unreadable_reference,"The reference of {0:g} could not be read, save a new one: {1}"
+changes.other_scope,"The reference was scanned with another scope (packages, Plugins folders): rescan with the same one, or save a new reference."
+changes.nothing,No element or link changed since the reference of {0:g}.
+changes.summary,"Since the reference of {0:g}: {1} elements added, {2} removed, {3} moved; {4} links added, {5} removed."
+changes.links_added,Links added
+changes.links_added.why,Elements that were already there and now use something more.
+changes.links_removed,Links removed
+changes.links_removed.why,These uses no longer exist; both elements are listed as they were.
+changes.elements_added,Elements added
+changes.elements_added.why,Unfold one to see what it uses.
+changes.elements_removed,Elements removed
+changes.elements_removed.why,A renamed class counts as one removed and one added.
+changes.elements_moved,Elements moved or renamed
+changes.elements_moved.why,"Same element, other path."
+architecture.grade,Architecture: {0} ({1}/100)
+architecture.no_grade,Architecture: not graded
+architecture.too_few_types,"Under {0} types, a grade would mean little: only the criteria are measured."
+architecture.why,"How the {0} types of the game code depend on each other (no plugin, test or editor code). Best used to follow one project over time."
+architecture.priorities,Look at these first
+architecture.priorities.tooltip,Measured by grading the project again without the links of each suspect. In this order: each one is the worst left once those above are untangled. The points are the most it could bring.
+architecture.gain,up to +{0} points
+architecture.part,{0:0}% of it
+architecture.no_cause,No element stands out.
+architecture.circularity,{0} of {1} types are in a loop
+architecture.propagation,a change to a type can reach {0} of the others on average
+architecture.concentration,the {0} busiest crossroads hold {1} of the links
+architecture.global_access,{0} of the links go through singletons or static members
+architecture.rules,{0} of the links break a rule
+architecture.rules.none,no rule to check: does not count
+architecture.cause.circularity,"in a loop of {0} types; without it, {1} fewer types are in loops"
+architecture.cause.propagation,"passes on changes: depends on {0}, reaches {1}, directly or not"
+architecture.cause.concentration,"uses {0}, used by {1}"
+architecture.cause.global_access,singletons or static members: {0}
+architecture.cause.rules,broken rules: {0}
+diagnostics.edit_rules,Edit rules
+diagnostics.edit_rules.tooltip,"Architecture rules of the project, in the settings: what must not depend on what"
+diagnostics.nothing,"Nothing to report: no broken architecture rule, missing reference, circular dependency, unused assembly reference or highly connected type."
+diagnostics.broken_rule,Broken rule: {0}
+diagnostics.broken_rule.why,Links that the architecture rules of the project forbid (see the settings).
+diagnostics.idle_rules,Rules that check nothing
+diagnostics.idle_rules.why,"One side matches no folder, assembly or namespace of the index: a typo, or something renamed."
+diagnostics.idle_rules.row,"{0}: ""{1}"" not found"
+diagnostics.missing,Missing references
+diagnostics.missing.why,"The asset no longer exists, or a name in code matches nothing."
+diagnostics.cycles,Circular dependencies
+diagnostics.cycles.why,"Elements that depend on each other: none can be changed, moved or tested alone."
+diagnostics.cycles.more,A shortest loop; {0} more elements are tied to it by other loops.
+diagnostics.unused_references,Unused assembly references
+diagnostics.unused_references.why,"Declared in an .asmdef, but the scan sees no link that needs them. It does not see everything (reflection, types reached through another assembly…): check that the code compiles after removing one."
+diagnostics.unused_references.tooltip,Click to ping the assembly definition
+diagnostics.hubs,Highly connected types
+diagnostics.hubs.why,At least {0} links with other code: a change there spreads far. Not always a fault.
+diagnostics.hubs.tag,uses {0} · used by {1}
+unused.summary,"{0} elements are used by nothing. {1} others are used, but only by elements that the project roots do not reach (a scene that is not in the build, for example). Roots: project settings and scenes in build, Resources, Addressables, Editor/Tests folders, plugins and assembly definitions. Names built at runtime and reflection are not seen: check before deleting."
+unused.orphans,used by nothing
+unused.not_reached,"used, but not reached from the build"
+unused.select_files,Select all ({0} files)
+unused.cannot_delete,"Cannot be deleted from here: outside Assets, or a script in which no type was found"
+unused.delete_menu,Delete…
+unused.delete_files,Delete {0}…
+unused.delete.title,Delete unused files
+unused.delete.index_behind,"The project changed since the last scan: some of these files may be in use now. Wait for the scripts to compile without errors, or update the index (Rescan), then try again."
+unused.delete.still_used,"Warning: {0} of them are used by elements that you keep, which will lose these links."
+unused.delete.confirm,Are you sure you want to delete {0}?
+unused.delete.destination,They go to the system trash.
+unused.delete.failed,{0} could not be deleted (see the Console).
+settings.title,Constellation Settings
+settings.general,General
+settings.language,Language
+settings.language.tooltip,"Language of the Constellation windows, for all your projects. The menus of Unity, the exports and the logs stay in English."
+settings.maps,Constellation & project map
+settings.node_style,Node style
+NodeStyle.Circles,Circles
+NodeStyle.Boxes,Boxes
+settings.node_style.tooltip,"Circles: a star per asset, its name beside it.
+Boxes: a box per asset in the color of its kind, its name written inside.
+Collapsed folders stay round (their size tells how many assets they hold)."
+settings.highlight,Highlight links on
+HighlightTrigger.Hover,Hover
+HighlightTrigger.Click,Click
+settings.highlight.tooltip,"Hover: passing the mouse over an item brings out its direct links.
+Click: click an item, a link or a zone to bring them out; they stay while the mouse moves on (handy on tangled maps). Click it again, click the background or press Esc to clear."
+settings.physics,Physics
+settings.physics.tooltip,"On: items attract and repel each other until the map settles.
+Off: items are placed at once, in columns, with room for their names; nothing moves by itself. Best for large projects, where the simulation slows the editor down.
+Each mode keeps its own layouts."
+settings.lists,Lists
+settings.link_details,Show link details
+settings.link_details.tooltip,"Under each link, show where the reference is inside the source asset: object, component and field (""Player/Body › Health (script)"", ""Player › Hud.target""), overrides marked."
+settings.link_tags,Show link tags
+settings.link_tags.tooltip,"How elements are linked, in words: ""contains an instance of"", ""inherits from"", ""is looked up by""… Without them, only the arrow is shown: → uses, ← is used by."
+settings.link_counts,Show link counts
+settings.link_counts.tooltip,"After each asset, how many links it has in the same direction: what expanding it shows."
+settings.summaries,Show code summaries
+settings.summaries.tooltip,"Under each class, interface, struct… the summary of its documentation (///), on one line; in full in the header. The tooltip of a row always has it."
+settings.rules,Architecture rules (shared with the team)
+settings.rules.where,Saved in {0}: commit it. Links that break a rule are red on the maps and listed in Diagnostics.
+rules.unreadable,"{0} could not be read, no rule is checked: {1}"
+rules.rule,{0} must not depend on {1}
+rules.must_not_depend_on,must not depend on
+rules.add,Add a rule
+rules.remove,Remove this rule
+rules.side.tooltip,"A folder (""Assets/Scripts/UI""), an assembly (""Game.Runtime"") or a namespace (""Game.UI"")."
+rules.pick.tooltip,"Pick a folder, an assembly or a namespace"
+rules.pick.title,"Folder, assembly or namespace"
+rules.pick.folders,Folders
+rules.pick.assemblies,Assemblies
+rules.pick.namespaces,Namespaces
+rules.scan_first,Scan the project first (Constellation window)

@@ -83,7 +83,7 @@ namespace Constellation.Editor.Core
             foreach (Node node in graph.Nodes)
             {
                 if (node.IsCodeType)
-                    node.FileTypeCount = countOfPath.TryGetValue(node.Path, out int count) ? count : 1;
+                    node.FileTypeCount = countOfPath.GetValueOrDefault(node.Path, 1);
             }
         }
 

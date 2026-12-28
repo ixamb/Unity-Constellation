@@ -58,7 +58,7 @@ namespace Constellation.Editor.Index
         {
             if (node.Kind != NodeKind.Script || !node.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                 return null;
-            return _assemblyOfPath.TryGetValue(node.Path, out string assembly) ? assembly : NoAssembly;
+            return _assemblyOfPath.GetValueOrDefault(node.Path, NoAssembly);
         }
 
         /// <summary>

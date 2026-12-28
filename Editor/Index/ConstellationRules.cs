@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Constellation.Editor.Core;
 using UnityEngine;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.Index
 {
@@ -28,7 +29,9 @@ namespace Constellation.Editor.Index
         public static event Action Changed;
 
         /// <summary>Why the file could not be read (merge conflict, typo…), or null.</summary>
-        public static string Error { get; private set; }
+        public static string Error => _readError == null ? null : Tr("rules.unreadable", FilePath, _readError);
+
+        private static string _readError;
 
         /// <summary>Current rules; the file is read again when it changed. The same list as long as it did not.</summary>
         public static IReadOnlyList<ArchitectureRule> Get()
@@ -38,7 +41,7 @@ namespace Constellation.Editor.Index
                 return _rules;
             _readTime = time;
             _rules = new List<ArchitectureRule>();
-            Error = null;
+            _readError = null;
             if (time == default)
                 return _rules;
             try
@@ -47,7 +50,7 @@ namespace Constellation.Editor.Index
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is ArgumentException)
             {
-                Error = $"{FilePath} could not be read, no rule is checked: {exception.Message}";
+                _readError = exception.Message;
             }
             return _rules;
         }

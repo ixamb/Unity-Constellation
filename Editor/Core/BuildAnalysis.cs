@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.Core
 {
@@ -87,14 +88,14 @@ namespace Constellation.Editor.Core
             {
                 bool runtime = _scriptIsRuntime?.Invoke(node) ?? !IsUnderEditorFolder(node.Path);
                 return runtime
-                    ? new BuildStatus(true, "compiled into the player")
-                    : new BuildStatus(false, "editor-only code");
+                    ? new BuildStatus(true, Tr("build.compiled"))
+                    : new BuildStatus(false, Tr("build.editor_only"));
             }
 
             if (!_parents.TryGetValue(node.Id, out string parent))
-                return new BuildStatus(false, "not reached from any build root (scenes in build, Resources, Addressables, AssetBundles)");
+                return new BuildStatus(false, Tr("build.not_reached"));
             if (parent == null)
-                return new BuildStatus(true, _rootReasons[node.Id]);
+                return new BuildStatus(true, Tr(_rootReasons[node.Id]));
 
             // "scene in build Main.unity → Level.prefab → Player.prefab": from the root down to the asset's user.
             List<string> steps = new List<string>();
@@ -107,9 +108,9 @@ namespace Constellation.Editor.Core
             steps.Reverse();
             if (steps.Count > MaxStepsDescribed)
                 steps.RemoveRange(0, steps.Count - MaxStepsDescribed);
-            string root = $"{_rootReasons[current]} {NameOf(current)}";
+            string root = $"{Tr(_rootReasons[current])} {NameOf(current)}";
             if (steps.Count == 0)
-                return new BuildStatus(true, $"used by {root}");
+                return new BuildStatus(true, Tr("build.used_by", root));
             string gap = DepthOf(parent) > MaxStepsDescribed ? " → …" : string.Empty;
             return new BuildStatus(true, $"{root}{gap} → {string.Join(" → ", steps)}");
         }

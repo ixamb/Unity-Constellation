@@ -211,7 +211,7 @@ namespace Constellation.Editor.UI
         public List<MapZone> Zones = new();
 
         /// <summary>Text shown when nothing is hovered.</summary>
-        /// <summary>Mouse and keyboard controls of the view, shown at the bottom right: (input, what it does).</summary>
+        /// <summary>Mouse and keyboard controls of the view, shown at the bottom right: keys of (input, what it does).</summary>
         public readonly List<(string input, string action)> Controls = new();
 
         public string Summary;

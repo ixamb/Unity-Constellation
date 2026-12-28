@@ -23,6 +23,7 @@ namespace Constellation.Editor.Export
         /// </summary>
         public static void RunFromCommandLine()
         {
+            Localization.Current = Localization.English; // the same log for everyone
             int exitCode;
             try
             {

@@ -11,6 +11,7 @@ namespace Constellation.Editor.Collectors
     /// </summary>
     public interface IGraphCollector
     {
+        /// <summary>Key of its name, for the progress bar.</summary>
         string DisplayName { get; }
 
         /// <summary>Fills <paramref name="graph"/>. Returns false if the user canceled.</summary>

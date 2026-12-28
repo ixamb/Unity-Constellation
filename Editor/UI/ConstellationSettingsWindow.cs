@@ -7,6 +7,7 @@ using UnityEditor.IMGUI.Controls;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.UI
 {
@@ -31,14 +32,20 @@ namespace Constellation.Editor.UI
 
         internal static void Open(SettingsScope scope)
         {
-            ConstellationSettingsWindow window = GetWindow<ConstellationSettingsWindow>(utility: true, title: "Constellation Settings");
+            ConstellationSettingsWindow window = GetWindow<ConstellationSettingsWindow>(utility: true, title: Tr("settings.title"));
             window.minSize = new Vector2(480f, 200f);
             window.scope = scope;
-            window.rootVisualElement.Clear(); // already open, maybe for the other window
-            window.CreateGUI();
+            window.Rebuild(); // already open, maybe for the other window
             window.Show();
         }
 
+        private void Rebuild()
+        {
+            rootVisualElement.Clear();
+            CreateGUI();
+        }
+
+        private string _shownLanguage;
         private VisualElement _rulesList;
         private IReadOnlyList<ArchitectureRule> _shownRules;
         private List<ArchitectureRule> _editedRules;
@@ -70,7 +77,7 @@ namespace Constellation.Editor.UI
             {
                 value = value,
                 isDelayed = true,
-                tooltip = "A folder (\"Assets/Scripts/UI\"), an assembly (\"Game.Runtime\") or a namespace (\"Game.UI\").",
+                tooltip = Tr("rules.side.tooltip"),
             };
             field.RegisterValueChangedCallback(evt =>
             {
@@ -83,11 +90,11 @@ namespace Constellation.Editor.UI
             pick.clicked += () =>
             {
                 if (ConstellationIndex.Graph == null)
-                    ShowNotification(new GUIContent("Scan the project first (Constellation window)"));
+                    ShowNotification(new GUIContent(Tr("rules.scan_first")));
                 else
                     new RuleNameDropdown(name => field.value = name).Show(field.worldBound);
             };
-            pick.tooltip = "Pick a folder, an assembly or a namespace";
+            pick.tooltip = Tr("rules.pick.tooltip");
             row.Add(pick);
         }
 
@@ -106,8 +113,8 @@ namespace Constellation.Editor.UI
             {
                 (List<string> folders, List<string> assemblies, List<string> namespaces) =
                     ArchitectureRules.GetNames(ConstellationIndex.Graph, ScriptAssemblies.Build().GetAssembly);
-                AdvancedDropdownItem root = new("Folder, assembly or namespace");
-                foreach ((string title, List<string> names) in new[] { ("Folders", folders), ("Assemblies", assemblies), ("Namespaces", namespaces) })
+                AdvancedDropdownItem root = new(Tr("rules.pick.title"));
+                foreach ((string title, List<string> names) in new[] { (Tr("rules.pick.folders"), folders), (Tr("rules.pick.assemblies"), assemblies), (Tr("rules.pick.namespaces"), namespaces) })
                 {
                     if (names.Count == 0)
                         continue;
@@ -135,27 +142,29 @@ namespace Constellation.Editor.UI
                 VisualElement row = new();
                 row.AddToClassList("cst-rule");
                 AddRuleSide(row, rule.from, name => rule.from = name);
-                row.Add(new Label("must not depend on"));
+                row.Add(new Label(Tr("rules.must_not_depend_on")));
                 AddRuleSide(row, rule.to, name => rule.to = name);
                 row.Add(new Button(() =>
                 {
                     _editedRules.Remove(rule);
                     SaveRules();
                     BuildRules();
-                }) { text = "×", tooltip = "Remove this rule" });
+                }) { text = "×", tooltip = Tr("rules.remove") });
                 _rulesList.Add(row);
             }
             _rulesList.Add(new Button(() =>
             {
                 _editedRules.Add(new ArchitectureRule());
                 BuildRules();
-            }) { text = "Add a rule" });
+            }) { text = Tr("rules.add") });
         }
 
         private void CreateGUI()
         {
             if (rootVisualElement.childCount > 0)
                 return; // built by Open already
+            _shownLanguage = Localization.Current;
+            titleContent = new GUIContent(Tr("settings.title"));
             StyleSheet styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(ConstellationWindow.StyleSheetPath);
             if (styleSheet != null)
                 rootVisualElement.styleSheets.Add(styleSheet);
@@ -164,79 +173,73 @@ namespace Constellation.Editor.UI
             ScrollView sections = new(ScrollViewMode.Vertical) { style = { flexGrow = 1 } };
             rootVisualElement.Add(sections);
 
+            // ---------- General: in every scope ----------
+            VisualElement general = AddSection(sections, Tr("settings.general"));
+            PopupField<string> language = new(Tr("settings.language"), Localization.GetLanguages(), ConstellationSettings.Language,
+                Localization.GetLanguageName, Localization.GetLanguageName);
+            language.tooltip = Tr("settings.language.tooltip");
+            language.RegisterValueChangedCallback(evt => ConstellationSettings.Language = evt.newValue);
+            general.Add(language);
+
             // ---------- Constellation & project map ----------
-            VisualElement map = AddSection(sections, "Constellation & project map");
+            VisualElement map = AddSection(sections, Tr("settings.maps"));
             map.style.display = scope == SettingsScope.Lists ? DisplayStyle.None : DisplayStyle.Flex;
-            EnumField nodeStyle = new("Node style", ConstellationSettings.NodeStyle)
-            {
-                tooltip = "Circles: a star per asset, its name beside it.\n"
-                          + "Boxes: a box per asset in the color of its kind, its name written inside.\n"
-                          + "Collapsed folders stay round (their size tells how many assets they hold).",
-            };
-            nodeStyle.RegisterValueChangedCallback(evt => ConstellationSettings.NodeStyle = (NodeStyle)evt.newValue);
+            PopupField<NodeStyle> nodeStyle = CreateChoice(Tr("settings.node_style"), ConstellationSettings.NodeStyle, style => TrEnum(style));
+            nodeStyle.tooltip = Tr("settings.node_style.tooltip");
+            nodeStyle.RegisterValueChangedCallback(evt => ConstellationSettings.NodeStyle = evt.newValue);
             map.Add(nodeStyle);
 
-            EnumField highlight = new("Highlight links on", ConstellationSettings.HighlightTrigger)
-            {
-                tooltip = "Hover: passing the mouse over an item brings out its direct links.\n"
-                          + "Click: click an item, a link or a zone to bring them out; they stay while the mouse moves "
-                          + "on (handy on tangled maps). Click it again, click the background or press Esc to clear.",
-            };
-            highlight.RegisterValueChangedCallback(evt => ConstellationSettings.HighlightTrigger = (HighlightTrigger)evt.newValue);
+            PopupField<HighlightTrigger> highlight = CreateChoice(Tr("settings.highlight"), ConstellationSettings.HighlightTrigger, trigger => TrEnum(trigger));
+            highlight.tooltip = Tr("settings.highlight.tooltip");
+            highlight.RegisterValueChangedCallback(evt => ConstellationSettings.HighlightTrigger = evt.newValue);
             map.Add(highlight);
 
-            Toggle physics = new("Physics")
+            Toggle physics = new(Tr("settings.physics"))
             {
                 value = ConstellationSettings.Physics,
-                tooltip = "On: items attract and repel each other until the map settles.\n"
-                          + "Off: items are placed at once, in columns, with room for their names; nothing moves by itself. "
-                          + "Best for large projects, where the simulation slows the editor down.\n"
-                          + "Each mode keeps its own layouts.",
+                tooltip = Tr("settings.physics.tooltip"),
             };
             physics.RegisterValueChangedCallback(evt => ConstellationSettings.Physics = evt.newValue);
             map.Add(physics);
 
             // ---------- Links list ----------
-            VisualElement links = AddSection(sections, "Lists");
+            VisualElement links = AddSection(sections, Tr("settings.lists"));
             links.style.display = scope == SettingsScope.Maps ? DisplayStyle.None : DisplayStyle.Flex;
-            Toggle details = new("Show link details")
+            Toggle details = new(Tr("settings.link_details"))
             {
                 value = ConstellationSettings.ShowLinkDetails,
-                tooltip = "Under each link, show where the reference is inside the source asset: object, component "
-                          + "and field (\"Player/Body › Health (script)\", \"Player › Hud.target\"), overrides marked.",
+                tooltip = Tr("settings.link_details.tooltip"),
             };
             details.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkDetails = evt.newValue);
             links.Add(details);
 
-            Toggle tags = new("Show link tags")
+            Toggle tags = new(Tr("settings.link_tags"))
             {
                 value = ConstellationSettings.ShowLinkTags,
-                tooltip = "How elements are linked, in words: \"contains an instance of\", \"inherits from\", \"is looked up by\"… "
-                          + "Without them, only the arrow is shown: → uses, ← is used by.",
+                tooltip = Tr("settings.link_tags.tooltip"),
             };
             tags.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkTags = evt.newValue);
             links.Add(tags);
 
-            Toggle counts = new("Show link counts")
+            Toggle counts = new(Tr("settings.link_counts"))
             {
                 value = ConstellationSettings.ShowLinkCounts,
-                tooltip = "After each asset, how many links it has in the same direction: what expanding it shows.",
+                tooltip = Tr("settings.link_counts.tooltip"),
             };
             counts.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkCounts = evt.newValue);
             links.Add(counts);
 
-            Toggle summaries = new("Show code summaries")
+            Toggle summaries = new(Tr("settings.summaries"))
             {
                 value = ConstellationSettings.ShowLinkSummaries,
-                tooltip = "Under each class, interface, struct… the summary of its documentation (///), on one line; "
-                          + "in full in the header. The tooltip of a row always has it.",
+                tooltip = Tr("settings.summaries.tooltip"),
             };
             summaries.RegisterValueChangedCallback(evt => ConstellationSettings.ShowLinkSummaries = evt.newValue);
             links.Add(summaries);
 
             // ---------- Architecture rules ----------
-            VisualElement rules = AddSection(sections, "Architecture rules (shared with the team)");
-            Label where = new($"Saved in {ConstellationRules.FilePath}: commit it. Links that break a rule are red on the maps and listed in Diagnostics.");
+            VisualElement rules = AddSection(sections, Tr("settings.rules"));
+            Label where = new(Tr("settings.rules.where", ConstellationRules.FilePath));
             where.AddToClassList("cst-message");
             rules.Add(where);
             _rulesList = new VisualElement();
@@ -255,6 +258,11 @@ namespace Constellation.Editor.UI
             // Kept in sync when a setting changes elsewhere (another window, a script).
             void OnChanged()
             {
+                if (_shownLanguage != Localization.Current)
+                {
+                    rootVisualElement.schedule.Execute(Rebuild); // not while one of its fields is being changed
+                    return;
+                }
                 nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
                 highlight.SetValueWithoutNotify(ConstellationSettings.HighlightTrigger);
                 physics.SetValueWithoutNotify(ConstellationSettings.Physics);
@@ -264,6 +272,9 @@ namespace Constellation.Editor.UI
                 summaries.SetValueWithoutNotify(ConstellationSettings.ShowLinkSummaries);
             }
         }
+
+        private static PopupField<TValue> CreateChoice<TValue>(string label, TValue value, System.Func<TValue, string> nameOf) =>
+            new(label, System.Enum.GetValues(typeof(TValue)).Cast<TValue>().ToList(), value, nameOf, nameOf);
 
         private static VisualElement AddSection(VisualElement parent, string title)
         {

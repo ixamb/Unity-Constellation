@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.Core
 {
@@ -97,25 +98,28 @@ namespace Constellation.Editor.Core
         /// <summary>Free-text description, used instead of the structured fields when set.</summary>
         public string Text { get; private set; }
 
-        public override string ToString()
+        public override string ToString() => Describe(TrEnglish);
+
+        /// <param name="translate">Applied to the words around the names (exports keep them in English).</param>
+        public string Describe(Func<string, string> translate)
         {
             if (Text != null)
                 return Text;
 
-            StringBuilder text = new(string.IsNullOrEmpty(ObjectPath) ? "(asset)" : ObjectPath);
+            StringBuilder text = new(string.IsNullOrEmpty(ObjectPath) ? translate("detail.asset") : ObjectPath);
             switch (Kind)
             {
                 case EdgeKind.PrefabInstance:
-                    return text.Append(" (prefab instance)").ToString();
+                    return text.Append(' ').Append(translate("detail.prefab_instance")).ToString();
                 case EdgeKind.PrefabVariant:
-                    return text.Append(" (variant base)").ToString();
+                    return text.Append(' ').Append(translate("detail.variant_base")).ToString();
                 case EdgeKind.UsesScript:
-                    return text.Append(" › ").Append(Component).Append(" (script)").ToString();
+                    return text.Append(" › ").Append(Component).Append(' ').Append(translate("detail.script")).ToString();
             }
 
             text.Append(" › ");
             if (IsOverride)
-                text.Append("override ");
+                text.Append(translate("detail.override")).Append(' ');
             if (!string.IsNullOrEmpty(Component))
             {
                 text.Append(Component);

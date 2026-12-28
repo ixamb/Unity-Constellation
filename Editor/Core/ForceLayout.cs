@@ -315,7 +315,7 @@ namespace Constellation.Editor.Core
             foreach (LayoutGroup group in declared)
             {
                 int[] members = group.Members
-                    .Select(id => indexOfBody.TryGetValue(id, out int index) ? index : -1)
+                    .Select(id => indexOfBody.GetValueOrDefault(id, -1))
                     .Where(index => index >= 0)
                     .Distinct()
                     .ToArray();
@@ -1346,7 +1346,7 @@ namespace Constellation.Editor.Core
                 List<Node> members = group.OrderBy(n => n.Kind).ThenBy(n => n.Path, StringComparer.Ordinal).ToList();
                 double baseAngle = group.Key.side == LinkDirection.Dependents ? Math.PI : 0.0;
                 double spread = Math.Min(Math.PI * 0.85, 0.35 * members.Count);
-                float previous = lastRadius.TryGetValue(group.Key.side, out float r) ? r : 0f;
+                float previous = lastRadius.GetValueOrDefault(group.Key.side, 0f);
                 float needed = (float)(members.Count * (MinSpacing + 8f) / Math.Max(spread, 0.1));
                 float radius = Math.Max(previous + SpringLength * 1.3f, needed);
                 lastRadius[group.Key.side] = radius;

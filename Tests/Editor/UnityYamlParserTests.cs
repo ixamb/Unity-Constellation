@@ -27,8 +27,8 @@ namespace Constellation.Tests.Tests.Editor
                 { EnemyGuid, "Enemy" },
             };
 
-            public string GetScriptName(string guid, long fileId) => names.TryGetValue(guid, out string n) ? n : "?";
-            public string GetAssetName(string guid) => names.TryGetValue(guid, out string n) ? n : null;
+            public string GetScriptName(string guid, long fileId) => names.GetValueOrDefault(guid, "?");
+            public string GetAssetName(string guid) => names.GetValueOrDefault(guid);
         }
 
         private const string PlayerPrefab = @"%YAML 1.1
