@@ -2,6 +2,10 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.38.1] - 2026-12-28
+
+- Changed: the **Problems** view is now called **Diagnostics**: what it lists is not always a fault.
+
 ## [1.38.0] - 2026-12-28
 
 - Added: right-click an element on the maps, or an asset in the Project window, to show its circular dependencies alone, as a constellation.

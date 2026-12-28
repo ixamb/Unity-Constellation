@@ -37,7 +37,7 @@ The index then follows your changes. When a full scan is needed, the window says
 | **Project map** | How is the project organized? Grouped by folder, assembly or namespace. |
 | **Impact** | What may be affected if I change or delete this, directly or not? |
 | **Path** | How are these two elements linked? A shortest chain, in each direction. |
-| **Problems** | What looks wrong? See [below](#problems). |
+| **Diagnostics** | What deserves a look? See [below](#diagnostics). |
 | **Changes** | What was added, removed or moved since a scan I kept as a reference? |
 | **Unused assets** | What can no root of the project reach (scenes in build, Resources, Addressables…)? |
 
@@ -51,7 +51,7 @@ window. The gear opens the settings of that window; **Window > Constellation > S
 - On the map grouped by folder, folders that hold an `.asmdef` have a dashed orange outline and a badge.
 - To see one part only, right-click a zone or a cluster and choose **Show only…**.
 
-### Problems
+### Diagnostics
 
 - **Broken rules**: links that your [architecture rules](#architecture-rules) forbid.
 - **Missing references**: the asset no longer exists, or a name in code (`Resources.Load`, `LoadScene`…) matches nothing.
@@ -69,7 +69,7 @@ A rule says that one part of the project must not depend on another:
 Add them in **Window > Constellation > Settings**, under *Architecture rules*. Each side is a folder or file
 (`Assets/Scripts/UI`), an assembly (`Game.Runtime`), or a namespace with those inside it (`Game.UI`).
 
-Links that break a rule are red on the maps and listed in **Problems**. Only direct links are checked.
+Links that break a rule are red on the maps and listed in **Diagnostics**. Only direct links are checked.
 
 Rules are saved in `ProjectSettings/ConstellationRules.json`. Commit this file to share them with your team.
 

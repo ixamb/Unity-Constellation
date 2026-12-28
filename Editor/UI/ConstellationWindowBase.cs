@@ -29,7 +29,7 @@ namespace Constellation.Editor.UI
             Map,
             Impact,
             Path,
-            Problems,
+            Diagnostics,
             Changes,
         }
 
@@ -41,7 +41,7 @@ namespace Constellation.Editor.UI
             (View.Links, "Links"),
             (View.Impact, "Impact"),
             (View.Path, "Path"),
-            (View.Problems, "Problems"),
+            (View.Diagnostics, "Diagnostics"),
             (View.Changes, "Changes"),
             (View.Unused, "Unused assets"),
         };

@@ -11,7 +11,7 @@ using UnityEngine.UIElements;
 namespace Constellation.Editor.UI
 {
     /// <summary>
-    /// The lists: links of an element (lazily expandable), its impact, the path to another one, and the problems,
+    /// The lists: links of an element (lazily expandable), its impact, the path to another one, and the diagnostics,
     /// changes and unused assets of the project.
     /// </summary>
     public sealed class ConstellationListWindow : ConstellationWindowBase
@@ -37,8 +37,8 @@ namespace Constellation.Editor.UI
         [MenuItem("Window/Constellation/Links", false, 2000)]
         private static void OpenLinks() => Open().SetView(View.Links);
 
-        [MenuItem("Window/Constellation/Problems", false, 2020)]
-        private static void OpenProblems() => OpenView(View.Problems);
+        [MenuItem("Window/Constellation/Diagnostics", false, 2020)]
+        private static void OpenDiagnostics() => OpenView(View.Diagnostics);
 
         [MenuItem("Window/Constellation/Unused Assets", false, 2021)]
         private static void OpenUnused() => OpenView(View.Unused);
@@ -111,8 +111,8 @@ namespace Constellation.Editor.UI
                 case View.Unused:
                     BuildUnusedView();
                     break;
-                case View.Problems:
-                    BuildProblemsView(graph);
+                case View.Diagnostics:
+                    BuildDiagnosticsView(graph);
                     break;
                 case View.Changes:
                     BuildChangesView(graph);
@@ -302,7 +302,7 @@ namespace Constellation.Editor.UI
         }
 
         /// <summary>One section per sort of problem; the sorts without any are left out.</summary>
-        private void BuildProblemsView(DependencyGraph graph)
+        private void BuildDiagnosticsView(DependencyGraph graph)
         {
             List<Edge> missing = ProblemAnalysis.FindMissing(graph);
             List<DependencyCycle> cycles = ProblemAnalysis.FindCycles(graph);
@@ -322,7 +322,7 @@ namespace Constellation.Editor.UI
                 AddMessage(ConstellationRules.Error);
             if (missing.Count + cycles.Count + references.Count + hubs.Count + rules.Violations.Count + rules.Unmatched.Count == 0)
             {
-                AddMessage("No problem found: no broken architecture rule, missing reference, circular dependency, unused assembly reference or highly connected type.");
+                AddMessage("Nothing to report: no broken architecture rule, missing reference, circular dependency, unused assembly reference or highly connected type.");
                 return;
             }
 

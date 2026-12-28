@@ -236,7 +236,7 @@ namespace Constellation.Editor.UI
 
             // ---------- Architecture rules ----------
             VisualElement rules = AddSection(sections, "Architecture rules (shared with the team)");
-            Label where = new($"Saved in {ConstellationRules.FilePath}: commit it. Links that break a rule are red on the maps and listed in Problems.");
+            Label where = new($"Saved in {ConstellationRules.FilePath}: commit it. Links that break a rule are red on the maps and listed in Diagnostics.");
             where.AddToClassList("cst-message");
             rules.Add(where);
             _rulesList = new VisualElement();
