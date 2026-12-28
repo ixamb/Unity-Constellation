@@ -39,7 +39,7 @@ namespace Constellation.Tests.Tests.Editor
             foreach (EdgeKind kind in AllKinds)
             {
                 int groups = new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft,
-                        LinkGroup.Singletons, LinkGroup.StaticAccesses, LinkGroup.ComponentLookups, LinkGroup.Declarations }
+                        LinkGroup.Singletons, LinkGroup.StaticAccesses, LinkGroup.ComponentLookups, LinkGroup.TypeUses, LinkGroup.Declarations }
                     .Count(g => (ConstellationPalette.GetKinds(g) & kind) != 0);
                 Assert.AreEqual(1, groups, kind + " belongs to exactly one group of the Links menu");
             }

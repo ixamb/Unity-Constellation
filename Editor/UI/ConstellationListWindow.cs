@@ -381,7 +381,7 @@ namespace Constellation.Editor.UI
             });
 
             AddProblems("Unused assembly references", "Declared in an .asmdef, but the scan sees no link that needs them. "
-                + "It does not see every use (method calls, local variables…): check that the code compiles after removing one.", references, reference =>
+                + "It does not see everything (reflection, types reached through another assembly…): check that the code compiles after removing one.", references, reference =>
             {
                 VisualElement row = new() { tooltip = "Click to ping the assembly definition" };
                 row.AddToClassList("cst-row");
@@ -424,20 +424,20 @@ namespace Constellation.Editor.UI
         private void BuildUnusedView()
         {
             IReadOnlyList<UnusedAsset> unused = ConstellationIndex.GetUnusedAssets();
-            AddMessage($"{unused.Count} assets are not reachable from the project roots: project settings and scenes in build, "
-                + "Resources, Addressables, Editor/Tests folders, plugins and assembly definitions. "
-                + "Assets used only from code (GetComponent, AddComponent, constants…) can appear here: check before deleting.");
+            int orphans = unused.Count(u => u.IsOrphan);
+            AddMessage($"{orphans} elements are used by nothing. {unused.Count - orphans} others are used, but only by elements that "
+                + "the project roots do not reach (a scene that is not in the build, for example). Roots: project settings and "
+                + "scenes in build, Resources, Addressables, Editor/Tests folders, plugins and assembly definitions. "
+                + "Names built at runtime and reflection are not seen: check before deleting.");
 
-            foreach (IGrouping<NodeKind, UnusedAsset> group in unused.GroupBy(u => u.Node.Kind))
+            foreach (var group in unused.GroupBy(u => (u.IsOrphan, u.Node.Kind)).OrderByDescending(g => g.Key.IsOrphan))
             {
-                Foldout section = new() { text = $"{group.Key} ({group.Count()})", value = true };
+                string reason = group.Key.IsOrphan ? "used by nothing" : "used, but not reached from the build";
+                Foldout section = new() { text = $"{group.Key.Kind} — {reason} ({group.Count()})", value = group.Key.IsOrphan };
                 section.AddToClassList("cst-section");
                 foreach (UnusedAsset item in group.Take(MaxChildrenShown))
                 {
-                    VisualElement row = CreateRow(item.Node, null, LinkDirection.Dependents, new Ancestry(null, null));
-                    if (item.IsOrphan)
-                        row.Q(className: "cst-row").Add(CreateTag("orphan", "cst-tag--orphan"));
-                    section.Add(row);
+                    section.Add(CreateRow(item.Node, null, LinkDirection.Dependents, new Ancestry(null, null)));
                 }
                 if (group.Count() > MaxChildrenShown)
                 {

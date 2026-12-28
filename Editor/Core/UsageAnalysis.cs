@@ -34,12 +34,14 @@ namespace Constellation.Editor.Core
         };
 
         /// <summary>
-        /// Default root rule: settings files, assets loaded by path at runtime or used by the editor, and file
+        /// Default root rule: settings files, types that Unity calls by itself, assets loaded by path at runtime or used by the editor, and file
         /// types that Unity uses without serialized references (assembly definitions, plugins, shader includes…).
         /// </summary>
         public static bool IsDefaultRoot(Node node, ISet<string> addressableGuids)
         {
             if (node.Kind == NodeKind.Settings)
+                return true;
+            if ((node.CodeTraits & CodeTypeTraits.EntryPoint) != 0)
                 return true;
             if (addressableGuids != null && addressableGuids.Contains(node.Id))
                 return true;

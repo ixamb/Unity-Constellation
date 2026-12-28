@@ -118,6 +118,11 @@ namespace Constellation.Editor.UI
                     Line(P(0.64f, 0.64f), P(0.92f, 0.92f));
                     break;
 
+                case EdgeKind.TypeUse: // T
+                    Line(P(0.18f, 0.16f), P(0.82f, 0.16f));
+                    Line(P(0.5f, 0.16f), P(0.5f, 0.88f));
+                    break;
+
                 case EdgeKind.DeclaredIn: // a page with a folded corner (the script file)
                     Shape(false, P(0.2f, 0.06f), P(0.62f, 0.06f), P(0.82f, 0.26f), P(0.82f, 0.94f), P(0.2f, 0.94f));
                     Line(P(0.62f, 0.06f), P(0.62f, 0.26f), P(0.82f, 0.26f));

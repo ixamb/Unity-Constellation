@@ -44,6 +44,9 @@ namespace Constellation.Editor.Core
         None = 0,
         Abstract = 1 << 0,
         Static = 1 << 1,
+
+        /// <summary>Called by Unity itself ([RuntimeInitializeOnLoadMethod], [MenuItem], custom editors…).</summary>
+        EntryPoint = 1 << 2,
     }
 
     /// <summary>

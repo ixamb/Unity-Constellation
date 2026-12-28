@@ -235,10 +235,6 @@
     margin: 0;
 }
 
-.cst-tag--orphan {
-    background-color: rgba(220, 60, 60, 0.35);
-}
-
 /* ---------- Constellation view ---------- */
 
 .cst-graph {

@@ -2,6 +2,16 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.36.0] - 2026-12-28
+
+- Fixed: types used in code only as a parameter, return type, variable, cast, attribute, constant or enum value were
+  reported as unused. Every use of a type is now a link, also taken into account by Impact, Path, Problems and the rules.
+- Added: "Other type uses" in the **Links** menu, to show or hide these links on the maps.
+- Fixed: types that Unity calls by itself (`[RuntimeInitializeOnLoadMethod]`, `[MenuItem]`…) are no longer reported as unused.
+- Changed: **Unused assets** separates what nothing uses from what is used only by elements the build does not reach.
+- Changed: types of a same file that use each other are no longer reported as a circular dependency.
+- A full rescan is needed, and a reference saved for **Changes** has to be saved again.
+
 ## [1.35.1] - 2026-12-28
 
 - Added: an icon, on the tabs of the windows and in the README.

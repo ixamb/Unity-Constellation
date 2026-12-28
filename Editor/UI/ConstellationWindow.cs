@@ -439,7 +439,7 @@ namespace Constellation.Editor.UI
                 _ => (visibleLinks & LinkGroup.All) == LinkGroup.None ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
             linksMenu.menu.AppendSeparator();
             foreach (LinkGroup group in new[] { LinkGroup.AssetReferences, LinkGroup.Scripts, LinkGroup.Prefabs, LinkGroup.Code, LinkGroup.Soft,
-                         LinkGroup.Singletons, LinkGroup.StaticAccesses, LinkGroup.ComponentLookups, LinkGroup.Declarations })
+                         LinkGroup.Singletons, LinkGroup.StaticAccesses, LinkGroup.ComponentLookups, LinkGroup.TypeUses, LinkGroup.Declarations })
             {
                 linksMenu.menu.AppendAction(ConstellationPalette.GetLabel(group), _ => { visibleLinks ^= group; Refresh(); },
                     _ => (visibleLinks & group) != 0 ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);

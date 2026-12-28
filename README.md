@@ -115,12 +115,15 @@ The two scan options above work here too. The windows have the same exports in t
 
 **An element without any known link is not always safe to delete.** The scan does not see:
 
-- ordinary method calls, local variables and fields that Unity does not serialize;
-- constants and enum values, which the compiler replaces by their value;
-- names built at runtime (`Resources.Load("Items/" + id)`) and reflection.
+- names built at runtime (`Resources.Load("Items/" + id)`) and reflection;
+- classes that only a third-party framework creates (dependency injection, serialization by name…).
 
 In code, it sees inheritance, interfaces, serialized fields, `[RequireComponent]`, custom editors and property drawers,
-singletons and other static members, component lookups (`GetComponent<T>`…), and assets loaded by a literal name.
+singletons and other static members, component lookups (`GetComponent<T>`…), assets loaded by a literal name, and every
+other use of a type: parameters, return types, fields, local variables, calls, casts, attributes, constants, enum values.
+
+**Unused assets** lists apart what nothing uses, and what is used only by elements that the build does not reach. Types that Unity calls by itself
+(`[RuntimeInitializeOnLoadMethod]`, `[MenuItem]`, custom editors…) count as used.
 
 Object and field details need assets saved as text (**Project Settings > Editor > Asset Serialization > Force Text**).
 Links of assets saved as binary are found, without these details.

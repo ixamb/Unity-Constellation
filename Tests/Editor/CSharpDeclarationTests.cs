@@ -12,6 +12,43 @@ namespace Constellation.Tests.Tests.Editor
                 + (t.Traits != CodeTypeTraits.None ? " " + t.Traits : string.Empty) + (t.IsPartial ? " partial" : string.Empty)));
 
         [Test]
+        public void Mentions_FindWhatTheCompilerErases()
+        {
+            const string source = @"
+using Game.Data;
+using static Game.Tools.Maths;
+namespace Game.Play
+{
+    class Weapon
+    {
+        enum State { Idle }
+        int Health;
+        int A = Limits.Max;
+        string B = nameof(Element);
+        string C = $""{Texts.Title}!"";
+        State D = State.Idle;
+        object E = this.Hidden.X;
+        // Comment.Only
+        string F = ""Quoted.Name"";
+        bool G() => Health is 3;
+#if NEVER
+        void H(Platform p) { }
+#endif
+    }
+}";
+            CodeMentions mentions = new();
+            CSharpDeclarationReader.Read(source, mentions);
+            ILookup<string, string> declared = CodeMentions.Index(new[]
+            {
+                "Game.Data.Limits", "Game.Element", "Game.Data.Texts", "Game.Play.Weapon+State", "Game.Tools.Maths", "Game.Platform",
+                "Game.Health", "Game.Hidden", "Game.Comment", "Game.Quoted", "Other.Limits",
+            });
+            CollectionAssert.AreEquivalent(
+                new[] { "Game.Data.Limits", "Game.Element", "Game.Data.Texts", "Game.Play.Weapon+State", "Game.Tools.Maths", "Game.Platform" },
+                mentions.Names.Select(m => mentions.Resolve(m, declared)).Where(n => n != null).Distinct());
+        }
+
+        [Test]
         public void ReadsEveryKindAndTheNamespace()
         {
             const string source = @"

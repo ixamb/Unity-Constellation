@@ -14,7 +14,8 @@ namespace Constellation.Editor.Collectors.Code
     /// the scanned script files becomes a node (read from the source, so a file declaring several types gives
     /// several nodes), linked to its file. Then, from the compiled types: inheritance and implemented interfaces,
     /// serialized field types, [RequireComponent], [CustomEditor] and [CustomPropertyDrawer]; and what their code
-    /// uses (singletons, other static members, component lookups: see <see cref="CodeUsageScanner"/>).
+    /// uses (singletons, other static members, component lookups: see <see cref="CodeUsageScanner"/>). Two types
+    /// without any of these links get a plain one when one names the other in any other way.
     /// Read-only (source text and reflection).
     /// </summary>
     public sealed class TypeLinkCollector : IGraphCollector
@@ -60,6 +61,7 @@ namespace Constellation.Editor.Collectors.Code
 
             // 1. Types declared in each script, read from the source.
             CodeTypeNodes.Unbind(graph);
+            List<(Node file, CodeMentions mentions)> sources = new List<(Node file, CodeMentions mentions)>();
             List<Node> files = graph.Nodes
                 .Where(n => n.InScope && !n.IsCodeType && n.Kind == NodeKind.Script && n.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(n => n.Path, StringComparer.Ordinal)
@@ -71,9 +73,10 @@ namespace Constellation.Editor.Collectors.Code
                     return false;
 
                 List<DeclaredCodeType> declared;
+                CodeMentions mentions = new();
                 try
                 {
-                    declared = CSharpDeclarationReader.Read(ReadSource(file));
+                    declared = CSharpDeclarationReader.Read(ReadSource(file), mentions);
                 }
                 catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
                 {
@@ -84,6 +87,7 @@ namespace Constellation.Editor.Collectors.Code
                 DeclaredCodeType main = CodeTypeNodes.ChooseMain(file, declared, unityClass?.FullName);
                 file.ClassName = main?.FullName ?? unityClass?.FullName ?? context.Index.GetType(file)?.FullName;
                 CodeTypeNodes.Declare(graph, file, declared);
+                sources.Add((file, mentions));
             }
             CodeTypeNodes.UpdateCounts(graph);
 
@@ -111,6 +115,8 @@ namespace Constellation.Editor.Collectors.Code
                     CollectFrom(node, type, context);
                     foreach (CodeUsage usage in CodeUsageScanner.ScanOwnCode(type, used => ProjectTypeOf(used, context)))
                         Link(node, usage.Target, usage.Kind, usage.Description, context);
+                    foreach (CodeUsage usage in CodeUsageScanner.ScanTypeUses(type, used => ProjectTypeOf(used, context)))
+                        LinkTypeUse(graph, node, ResolveTarget(usage.Target, context), usage.Description);
                 }
                 catch (Exception exception)
                 {
@@ -124,7 +130,20 @@ namespace Constellation.Editor.Collectors.Code
             if (failed > MaxReportedFailures)
                 Debug.LogWarning($"[Constellation] Code links skipped for {failed} types in all (only the first {MaxReportedFailures} are detailed).");
 
-            // 3. Links of assets to scripts now go to the scripts' main types.
+            // 3. Uses that the compiled code no longer shows: constants, enum values, nameof, code of an #if that is off.
+            ILookup<string, string> declaredNames = CodeMentions.Index(graph.Nodes.Where(n => n.IsCodeType).Select(n => n.ClassName));
+            foreach ((Node file, CodeMentions mentions) in sources)
+            {
+                foreach (CodeMention mention in mentions.Names)
+                {
+                    string target = mentions.Resolve(mention, declaredNames);
+                    if (target != null && graph.TryGetNode(CodeTypeNodes.GetId(mention.Owner ?? file.ClassName), out Node source)
+                                       && graph.TryGetNode(CodeTypeNodes.GetId(target), out Node used))
+                        LinkTypeUse(graph, source, used, $"{source.Name}: {mention.Name} in the source");
+                }
+            }
+
+            // 4. Links of assets to scripts now go to the scripts' main types.
             CodeTypeNodes.Bind(graph);
             progress?.Invoke("Done", 1f);
             return true;
@@ -151,6 +170,8 @@ namespace Constellation.Editor.Collectors.Code
                 traits |= CodeTypeTraits.Static;
             else if (type.IsClass && type.IsAbstract)
                 traits |= CodeTypeTraits.Abstract;
+            if (CodeUsageScanner.IsEntryPoint(type))
+                traits |= CodeTypeTraits.EntryPoint;
             node.CodeTraits = traits;
 
             for (Type current = type.BaseType; current != null; current = current.BaseType)
@@ -212,6 +233,15 @@ namespace Constellation.Editor.Collectors.Code
                 if (PropertyDrawerTarget?.GetValue(drawer) is Type drawn)
                     Link(node, drawn, EdgeKind.EditorFor, $"[CustomPropertyDrawer(typeof({drawn.Name}))] {type.Name}", context);
             }
+        }
+
+        /// <summary>A plain "uses" link, unless a more precise one already joins the two types.</summary>
+        private static void LinkTypeUse(DependencyGraph graph, Node source, Node target, string text)
+        {
+            if (target == null || target.Id == source.Id)
+                return;
+            if (!graph.TryGetEdge(source.Id, target.Id, out Edge edge) || (edge.Kinds & ~EdgeKind.DeclaredIn) == EdgeKind.None || edge.Has(EdgeKind.TypeUse))
+                graph.AddEdge(source.Id, target.Id, EdgeKind.TypeUse, LinkDetail.FromText(EdgeKind.TypeUse, text));
         }
 
         private static void Link(Node source, Type targetType, EdgeKind kind, string text, Context context)

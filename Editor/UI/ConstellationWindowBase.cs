@@ -392,6 +392,8 @@ namespace Constellation.Editor.UI
                 preferences.visibleLinks |= LinkGroup.Declarations;
             if (preferences.version < 3)
                 preferences.listFollowSelection = preferences.followSelection;
+            if (preferences.version < 4)
+                preferences.visibleLinks |= LinkGroup.TypeUses;
             return preferences;
         }
 
@@ -412,7 +414,7 @@ namespace Constellation.Editor.UI
         private void SavePreferences()
         {
             Preferences preferences = GetPreferences();
-            preferences.version = 3;
+            preferences.version = 4;
             preferences.showDetails = ConstellationSettings.ShowLinkDetails;
             if (ShowsMaps)
                 preferences.followSelection = followSelection;

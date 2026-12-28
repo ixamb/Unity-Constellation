@@ -66,7 +66,8 @@ namespace Constellation.Editor.Core
             public string DisplayName;
         }
 
-        public static List<DeclaredCodeType> Read(string source)
+        /// <param name="mentions">When given, receives the type names written in the code.</param>
+        public static List<DeclaredCodeType> Read(string source, CodeMentions mentions = null)
         {
             List<DeclaredCodeType> result = new List<DeclaredCodeType>();
             Dictionary<string, DeclaredCodeType> byFullName = new Dictionary<string, DeclaredCodeType>(StringComparer.Ordinal);
@@ -80,6 +81,8 @@ namespace Constellation.Editor.Core
             for (int i = 0; i < tokens.Count; i++)
             {
                 string token = tokens[i];
+                if (mentions != null)
+                    ReadMention(tokens, i, pending?.Type ?? stack.FindLast(s => s.Kind == ScopeKind.Type)?.Type, mentions);
                 if (token == "{")
                 {
                     stack.Add(pending ?? new Scope { Kind = ScopeKind.Other });
@@ -185,6 +188,54 @@ namespace Constellation.Editor.Core
                 i = nameIndex;
             }
             return result;
+        }
+
+        /// <summary>Words after a variable, not after a type: "health is null", "a in b".</summary>
+        private static readonly HashSet<string> Operators = new(StringComparer.Ordinal)
+        {
+            "is", "as", "in", "and", "or", "when", "switch", "with", "where", "select", "orderby", "group", "join", "let", "on",
+            "equals", "by", "into", "from", "ascending", "descending",
+        };
+
+        /// <summary>
+        /// Notes the name at <paramref name="i"/> when it is where a type is expected: "Name.Member", "Name variable",
+        /// "new Name", "typeof(Name)", "nameof(Name)", "is Name", "&lt;Name&gt;"; and the namespaces of "using" lines.
+        /// </summary>
+        private static void ReadMention(List<string> tokens, int i, DeclaredCodeType owner, CodeMentions mentions)
+        {
+            if (!IsIdentifier(tokens[i]))
+                return;
+            string next = i + 1 < tokens.Count ? tokens[i + 1] : string.Empty;
+
+            if (owner == null)
+            {
+                if (tokens[i] != "using")
+                    return;
+                int start = next == "static" ? i + 1 : i;
+                string imported = ReadQualifiedName(tokens, ref start);
+                if (imported == null)
+                    return;
+                if (next == "static")
+                    mentions.Names.Add(new CodeMention(null, imported, false));
+                else
+                    mentions.Usings.Add(imported);
+                return;
+            }
+
+            int first = i;
+            while (first >= 2 && tokens[first - 1] == "." && IsIdentifier(tokens[first - 2]))
+                first -= 2;
+            string previous = first > 0 ? tokens[first - 1] : string.Empty;
+            if (previous == ".")
+                return; // member of an expression: "Get().Name"
+            string beforePrevious = first > 1 ? tokens[first - 2] : string.Empty;
+            bool isType = next == "."
+                          || (IsIdentifier(next) && !Operators.Contains(next))
+                          || previous == "new" || previous == "is" || previous == "as"
+                          || (previous == "(" && (beforePrevious == "typeof" || beforePrevious == "nameof" || beforePrevious == "default"))
+                          || ((previous == "<" || previous == ",") && next == ">");
+            if (isType)
+                mentions.Names.Add(new CodeMention(owner.FullName, string.Concat(tokens.GetRange(first, i - first + 1)), next == "<"));
         }
 
         /// <summary>
@@ -440,7 +491,7 @@ namespace Constellation.Editor.Core
                 }
                 if (i + prefix < text.Length && text[i + prefix] == '"' && (prefix > 0 || c == '"'))
                 {
-                    i = SkipString(text, i + prefix + 1, verbatim, interpolated);
+                    i = SkipString(text, i + prefix + 1, verbatim, interpolated, tokens);
                     continue;
                 }
                 if (c == '\'')
@@ -500,8 +551,11 @@ namespace Constellation.Editor.Core
             return Math.Min(i + 1, text.Length);
         }
 
-        /// <summary>Index after the closing quote of a string whose content starts at <paramref name="i"/>.</summary>
-        private static int SkipString(string text, int i, bool verbatim, bool interpolated)
+        /// <summary>
+        /// Index after the closing quote of a string whose content starts at <paramref name="i"/>; the code of its
+        /// interpolation holes is added to <paramref name="holes"/>.
+        /// </summary>
+        private static int SkipString(string text, int i, bool verbatim, bool interpolated, List<string> holes = null)
         {
             while (i < text.Length)
             {
@@ -529,7 +583,10 @@ namespace Constellation.Editor.Core
                         i += 2;
                         continue;
                     }
-                    i = SkipInterpolation(text, i + 1);
+                    int end = SkipInterpolation(text, i + 1);
+                    if (holes != null && text[end - 1] == '}')
+                        holes.AddRange(Tokenize(text.Substring(i + 1, end - i - 2)));
+                    i = end;
                     continue;
                 }
                 i++;

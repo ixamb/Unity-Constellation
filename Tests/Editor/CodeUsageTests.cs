@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using Constellation.Editor.Collectors.Code;
 using NUnit.Framework;
@@ -69,6 +70,46 @@ namespace Constellation.Tests.Tests.Editor
         private void Factory() => Manager.GetInstance();
     }
 
+    public enum Element { Fire, Ice }
+
+    public struct Hit { }
+
+    public class Tracker { public void Ping() { } }
+
+    public class Marker : Attribute { }
+
+    public interface ITarget { }
+
+    public class Bag<T> { }
+
+    public class Exotic : Exception { }
+
+    public class Consumer
+    {
+        private Bag<Tracker> _bag;
+        public void Take(Element element) { }
+        private Hit[] Give() => null;
+        [Marker] private void Constrained<T>() where T : ITarget { }
+
+        private void Body(object value)
+        {
+            try
+            {
+                Action later = () => ((Audio)value).ToString();
+                later();
+            }
+            catch (Exotic)
+            {
+            }
+        }
+    }
+
+    public static class Bootstrap
+    {
+        [UnityEngine.RuntimeInitializeOnLoadMethod]
+        private static void Run() { }
+    }
+
     public class CodeUsageTests
     {
         private static bool IsSample(Type type) => type.Namespace == typeof(Manager).Namespace;
@@ -94,6 +135,23 @@ namespace Constellation.Tests.Tests.Editor
                 "StaticAccess Manager: Player.Lambda (lambda) → Manager.Reset()",
                 "SingletonAccess Manager: Player.Factory → Manager.GetInstance()",
             }, Describe(typeof(Player)));
+        }
+
+        [Test]
+        public void ScanTypeUses_FindsEveryTypeNamedInTheCode()
+        {
+            List<CodeUsage> uses = CodeUsageScanner.ScanTypeUses(typeof(Consumer), t => IsSample(t) ? t : null);
+            CollectionAssert.AreEquivalent(
+                new[] { typeof(Element), typeof(Hit), typeof(Tracker), typeof(Marker), typeof(ITarget), typeof(Bag<>), typeof(Exotic), typeof(Audio) },
+                uses.Select(u => u.Target).Where(t => !t.Name.StartsWith("<")).Distinct());
+            Assert.IsTrue(uses.Any(u => u.Description == "Consumer: Take (parameter element)"));
+        }
+
+        [Test]
+        public void EntryPoints_AreTypesUnityCalls()
+        {
+            Assert.IsTrue(CodeUsageScanner.IsEntryPoint(typeof(Bootstrap)));
+            Assert.IsFalse(CodeUsageScanner.IsEntryPoint(typeof(Consumer)));
         }
 
         [Test]

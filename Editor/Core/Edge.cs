@@ -57,6 +57,12 @@ namespace Constellation.Editor.Core
         /// file. A file can declare several types; a partial type can be declared in several files.
         /// </summary>
         DeclaredIn = 1 << 12,
+
+        /// <summary>
+        /// The source type names the target type in any other way: parameter, return type, field that Unity does not
+        /// serialize, local variable, creation, cast, call, type argument, attribute, constant, enum value.
+        /// </summary>
+        TypeUse = 1 << 13,
     }
 
     /// <summary>Where, inside the source asset, a link comes from (GameObject, component, field).</summary>

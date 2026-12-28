@@ -19,7 +19,8 @@ namespace Constellation.Editor.UI
         StaticAccesses = 1 << 6,
         ComponentLookups = 1 << 7,
         Declarations = 1 << 8,
-        All = AssetReferences | Scripts | Prefabs | Code | Soft | Singletons | StaticAccesses | ComponentLookups | Declarations,
+        TypeUses = 1 << 9,
+        All = AssetReferences | Scripts | Prefabs | Code | Soft | Singletons | StaticAccesses | ComponentLookups | Declarations | TypeUses,
     }
 
     /// <summary>Colors and groupings shared by the constellation view and its legend.</summary>
@@ -71,6 +72,7 @@ namespace Constellation.Editor.UI
             EdgeKind.SingletonAccess,
             EdgeKind.ComponentLookup,
             EdgeKind.StaticAccess,
+            EdgeKind.TypeUse,
             EdgeKind.UsesScript,
             EdgeKind.SoftReference,
             EdgeKind.References,
@@ -94,6 +96,7 @@ namespace Constellation.Editor.UI
                 case EdgeKind.SingletonAccess: return new Color32(255, 70, 70, 255);     // red
                 case EdgeKind.StaticAccess: return new Color32(40, 190, 170, 255);       // teal
                 case EdgeKind.ComponentLookup: return new Color32(255, 140, 220, 255);   // pink
+                case EdgeKind.TypeUse: return new Color32(150, 175, 195, 255);           // steel
                 case EdgeKind.DeclaredIn: return new Color32(120, 110, 160, 255);        // dim lavender
                 default: return new Color32(205, 212, 232, 255);
             }
@@ -115,6 +118,7 @@ namespace Constellation.Editor.UI
                 case EdgeKind.SingletonAccess: return "Singleton access";
                 case EdgeKind.StaticAccess: return "Static access";
                 case EdgeKind.ComponentLookup: return "Component lookup";
+                case EdgeKind.TypeUse: return "Type use";
                 case EdgeKind.DeclaredIn: return "Declared in";
                 default: return kind.ToString();
             }
@@ -154,6 +158,7 @@ namespace Constellation.Editor.UI
             if ((groups & LinkGroup.StaticAccesses) != 0) kinds |= EdgeKind.StaticAccess;
             if ((groups & LinkGroup.ComponentLookups) != 0) kinds |= EdgeKind.ComponentLookup;
             if ((groups & LinkGroup.Declarations) != 0) kinds |= EdgeKind.DeclaredIn;
+            if ((groups & LinkGroup.TypeUses) != 0) kinds |= EdgeKind.TypeUse;
             return kinds;
         }
 
@@ -169,6 +174,7 @@ namespace Constellation.Editor.UI
             if ((kinds & EdgeKind.StaticAccess) != 0) groups |= LinkGroup.StaticAccesses;
             if ((kinds & EdgeKind.ComponentLookup) != 0) groups |= LinkGroup.ComponentLookups;
             if ((kinds & EdgeKind.DeclaredIn) != 0) groups |= LinkGroup.Declarations;
+            if ((kinds & EdgeKind.TypeUse) != 0) groups |= LinkGroup.TypeUses;
             return groups;
         }
 
@@ -184,6 +190,7 @@ namespace Constellation.Editor.UI
                 case LinkGroup.Singletons: return "Singleton accesses (X.Instance…)";
                 case LinkGroup.StaticAccesses: return "Static accesses (other static members)";
                 case LinkGroup.ComponentLookups: return "Component lookups (GetComponent<T>…)";
+                case LinkGroup.TypeUses: return "Other type uses (parameters, variables, calls…)";
                 case LinkGroup.Declarations: return "Declarations (type → its script file)";
                 default: return group.ToString();
             }

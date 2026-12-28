@@ -92,7 +92,8 @@ namespace Constellation.Editor.Core
                         if (graph.TryGetNode(member, out Node node))
                             members.Add(node);
                     } while (member != id);
-                    if (members.Count > 1 && members.Any(n => n.InScope))
+                    if (members.Count > 1 && members.Any(n => n.InScope)
+                                          && members.Any(n => n.Path != members[0].Path)) // a type and those declared with it
                     {
                         members.Sort((a, b) => string.CompareOrdinal(a.Path + a.Id, b.Path + b.Id));
                         cycles.Add(new DependencyCycle(members, FindLoop(graph, members)));

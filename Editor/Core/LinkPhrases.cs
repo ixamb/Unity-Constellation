@@ -28,6 +28,7 @@ namespace Constellation.Editor.Core
                 case EdgeKind.StaticAccess: return uses ? "uses static members of" : "has static members used by";
                 case EdgeKind.ComponentLookup: return uses ? "looks up" : "is looked up by";
                 case EdgeKind.DeclaredIn: return uses ? "is declared in" : "declares";
+                case EdgeKind.TypeUse: return uses ? "uses the type" : "is a type used by";
                 default: return uses ? "uses" : "is used by";
             }
         }

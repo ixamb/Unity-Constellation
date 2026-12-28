@@ -27,7 +27,7 @@ namespace Constellation.Editor.Index
 
         private const EdgeKind AssetKinds = EdgeKind.References | EdgeKind.UsesScript | EdgeKind.PrefabInstance | EdgeKind.PrefabVariant;
         private const EdgeKind CodeKinds = EdgeKind.Inherits | EdgeKind.FieldType | EdgeKind.RequiresComponent | EdgeKind.EditorFor
-            | EdgeKind.SingletonAccess | EdgeKind.StaticAccess | EdgeKind.ComponentLookup | EdgeKind.DeclaredIn;
+            | EdgeKind.SingletonAccess | EdgeKind.StaticAccess | EdgeKind.ComponentLookup | EdgeKind.DeclaredIn | EdgeKind.TypeUse;
         private const EdgeKind AllKinds = AssetKinds | CodeKinds | EdgeKind.SoftReference;
 
         private static IndexSnapshot _snapshot;

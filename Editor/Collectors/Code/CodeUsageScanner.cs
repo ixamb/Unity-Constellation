@@ -32,7 +32,8 @@ namespace Constellation.Editor.Collectors.Code
     /// of other classes: singletons (static field or property returning its own class, whatever its name), other
     /// static members, and component lookups (<c>GetComponent&lt;T&gt;</c>, <c>AddComponent</c>, <c>FindObjectOfType</c>…).
     /// Lambdas, iterators and async methods (compiler-generated nested classes) count for the class that declares them.
-    /// Constants and enum values are inlined by the compiler and are not seen.
+    /// <see cref="ScanTypeUses"/> lists every other use of a type. Constants and enum values are inlined by the
+    /// compiler and are not seen here: see <see cref="CodeMentions"/>.
     /// </summary>
     public static class CodeUsageScanner
     {
@@ -103,6 +104,163 @@ namespace Constellation.Editor.Collectors.Code
             return usages;
         }
 
+        /// <summary>
+        /// Every type that <paramref name="type"/> names in its declaration, its members and their code: parameters,
+        /// return types, fields, local variables, creations, casts, calls, type arguments, constraints, attributes.
+        /// </summary>
+        /// <param name="projectTypeOf">See <see cref="ScanOwnCode"/>.</param>
+        public static List<CodeUsage> ScanTypeUses(Type type, Func<Type, Type> projectTypeOf)
+        {
+            List<CodeUsage> usages = new List<CodeUsage>();
+            HashSet<(Type, string)> seen = new HashSet<(Type, string)>();
+
+            Add(type.BaseType, "base type");
+            foreach (Type implemented in type.GetInterfaces())
+                Add(implemented, "interface");
+            AddConstraints(type.GetGenericArguments(), "constraint");
+            AddAttributes(type, "attribute");
+
+            foreach (Type declaring in SelfAndGenerated(type))
+            {
+                bool generated = declaring != type;
+                foreach (FieldInfo field in declaring.GetFields(AllDeclared))
+                {
+                    if (generated)
+                    {
+                        Add(field.FieldType, "local variable");
+                        continue;
+                    }
+                    Add(field.FieldType, field.Name);
+                    AddAttributes(field, field.Name);
+                }
+                foreach (MemberInfo member in declaring.GetProperties(AllDeclared).Cast<MemberInfo>().Concat(declaring.GetEvents(AllDeclared)))
+                    AddAttributes(member, member.Name);
+
+                foreach (MethodBase method in declaring.GetMethods(AllDeclared).Cast<MethodBase>().Concat(declaring.GetConstructors(AllDeclared)))
+                {
+                    string name = GetMethodName(method);
+                    AddAttributes(method, name);
+                    foreach (ParameterInfo parameter in method.GetParameters())
+                    {
+                        Add(parameter.ParameterType, $"{name} (parameter {parameter.Name})");
+                        AddAttributes(parameter, name);
+                    }
+                    if (method is MethodInfo returning)
+                    {
+                        Add(returning.ReturnType, $"{name} (return type)");
+                        foreach (Type modifier in returning.ReturnParameter.GetRequiredCustomModifiers()) // init accessors
+                            Add(modifier, name);
+                    }
+                    if (method.IsGenericMethodDefinition)
+                        AddConstraints(method.GetGenericArguments(), $"{name} (constraint)");
+                    foreach (Type used in ReadBodyTypes(method))
+                        Add(used, name);
+                }
+            }
+            return usages;
+
+            void Add(Type used, string place)
+            {
+                foreach (Type named in Expand(used))
+                {
+                    Type target = projectTypeOf(named);
+                    if (target != null && target != type && seen.Add((target, place)))
+                        usages.Add(new CodeUsage(target, EdgeKind.TypeUse, $"{type.Name}: {place}"));
+                }
+            }
+
+            void AddConstraints(Type[] arguments, string place)
+            {
+                foreach (Type constraint in arguments.Where(a => a.IsGenericParameter).SelectMany(a => a.GetGenericParameterConstraints()))
+                    Add(constraint, place);
+            }
+
+            void AddAttributes(object member, string place)
+            {
+                foreach (CustomAttributeData attribute in ReadAttributes(member))
+                {
+                    Add(attribute.AttributeType, $"{place} ([{attribute.AttributeType.Name}])");
+                    foreach (CustomAttributeTypedArgument argument in attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(n => n.TypedValue)))
+                    {
+                        Add(argument.ArgumentType, place);
+                        Add(argument.Value as Type, place);
+                    }
+                }
+            }
+        }
+
+        private static readonly HashSet<string> EntryPointAttributes = new(StringComparer.Ordinal)
+        {
+            "RuntimeInitializeOnLoadMethodAttribute", "InitializeOnLoadAttribute", "InitializeOnLoadMethodAttribute", "MenuItem",
+            "DidReloadScripts", "PostProcessBuildAttribute", "SettingsProviderAttribute", "CustomEditor", "CustomPropertyDrawer",
+            "PreserveAttribute", "TestAttribute", "UnityTestAttribute",
+        };
+
+        /// <summary>Unity calls this type by itself, without any reference to it: [RuntimeInitializeOnLoadMethod], [MenuItem]…</summary>
+        public static bool IsEntryPoint(Type type)
+        {
+            for (Type current = type.BaseType; current != null; current = current.BaseType)
+            {
+                if (current.FullName == "UnityEditor.AssetPostprocessor")
+                    return true;
+            }
+            return type.GetMethods(AllDeclared).Cast<MemberInfo>().Append(type)
+                .SelectMany(ReadAttributes).Any(a => EntryPointAttributes.Contains(a.AttributeType.Name));
+        }
+
+        private static IList<CustomAttributeData> ReadAttributes(object member)
+        {
+            try
+            {
+                return member is ParameterInfo parameter
+                    ? CustomAttributeData.GetCustomAttributes(parameter)
+                    : CustomAttributeData.GetCustomAttributes((MemberInfo)member);
+            }
+            catch (Exception)
+            {
+                return Array.Empty<CustomAttributeData>(); // attribute of a missing assembly: skipped
+            }
+        }
+
+        /// <summary>The type (see <see cref="Normalize"/>) and its type arguments, at any depth.</summary>
+        private static IEnumerable<Type> Expand(Type type)
+        {
+            while (type != null && type.HasElementType)
+                type = type.GetElementType();
+            Type normalized = Normalize(type);
+            if (normalized == null)
+                yield break;
+            yield return normalized;
+            if (!type.IsGenericType)
+                yield break;
+            foreach (Type argument in type.GetGenericArguments().SelectMany(Expand))
+                yield return argument;
+        }
+
+        /// <summary>Types of the local variables of a method and of everything its code creates, casts, calls or reads.</summary>
+        private static IEnumerable<Type> ReadBodyTypes(MethodBase method)
+        {
+            MethodBody body = GetBody(method);
+            if (body == null)
+                yield break;
+            foreach (LocalVariableInfo local in body.LocalVariables)
+                yield return local.LocalType;
+            foreach (ExceptionHandlingClause clause in body.ExceptionHandlingClauses)
+            {
+                if (clause.Flags == ExceptionHandlingClauseOptions.Clause)
+                    yield return clause.CatchType;
+            }
+            foreach ((OpCode _, MemberInfo member) in ReadMembers(method, body))
+            {
+                yield return member as Type ?? member?.DeclaringType;
+                if (member is MethodInfo { IsGenericMethod: true } called)
+                {
+                    foreach (Type argument in called.GetGenericArguments())
+                        yield return argument;
+                }
+            }
+        }
+
         /// <summary>The type itself and the compiler-generated types inside it (closures, iterators, async state machines).</summary>
         private static IEnumerable<Type> SelfAndGenerated(Type type)
         {
@@ -171,15 +329,32 @@ namespace Constellation.Editor.Collectors.Code
 
         private static IEnumerable<(Type target, EdgeKind kind, string member)> ScanMethod(MethodBase method)
         {
-            byte[] il;
+            Type lastToken = null; // typeof(X) just before a call: GetComponent(typeof(X))
+            foreach ((OpCode opCode, MemberInfo member) in ReadMembers(method, GetBody(method)))
+            {
+                if (opCode.OperandType == OperandType.InlineType)
+                    continue;
+                foreach ((Type, EdgeKind, string) usage in Classify(opCode, member, ref lastToken))
+                    yield return usage;
+            }
+        }
+
+        private static MethodBody GetBody(MethodBase method)
+        {
             try
             {
-                il = method.GetMethodBody()?.GetILAsByteArray();
+                return method.GetMethodBody();
             }
             catch (Exception)
             {
-                yield break;
+                return null;
             }
+        }
+
+        /// <summary>The members (types included) named by the instructions of a method; null for one that cannot be resolved.</summary>
+        private static IEnumerable<(OpCode opCode, MemberInfo member)> ReadMembers(MethodBase method, MethodBody body)
+        {
+            byte[] il = body?.GetILAsByteArray();
             if (il == null || il.Length == 0)
                 yield break;
 
@@ -187,8 +362,6 @@ namespace Constellation.Editor.Collectors.Code
                 ? method.DeclaringType.GetGenericArguments()
                 : null;
             Type[] methodArguments = method.IsGenericMethod ? method.GetGenericArguments() : null;
-            Module module = method.Module;
-            Type lastToken = null; // typeof(X) just before a call: GetComponent(typeof(X))
 
             int position = 0;
             while (position < il.Length)
@@ -200,13 +373,8 @@ namespace Constellation.Editor.Collectors.Code
                     yield break;
 
                 if (opCode.OperandType == OperandType.InlineField || opCode.OperandType == OperandType.InlineMethod
-                    || opCode.OperandType == OperandType.InlineTok)
-                {
-                    int token = BitConverter.ToInt32(il, position);
-                    MemberInfo member = Resolve(module, token, typeArguments, methodArguments);
-                    foreach ((Type, EdgeKind, string) usage in Classify(opCode, member, ref lastToken))
-                        yield return usage;
-                }
+                    || opCode.OperandType == OperandType.InlineTok || opCode.OperandType == OperandType.InlineType)
+                    yield return (opCode, Resolve(method.Module, BitConverter.ToInt32(il, position), typeArguments, methodArguments));
                 position += operandSize;
             }
         }
