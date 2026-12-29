@@ -4,10 +4,13 @@
     "email": "maxime.barre.dev@gmail.com"
   },
   "name": "com.ixamb.unity-constellation",
-  "version": "1.49.0",
+  "version": "1.49.1",
   "displayName": "Constellation",
   "unity": "2022.3",
   "license": "MIT",
+  "documentationUrl": "https://github.com/ixamb/Unity-Constellation/blob/main/README.md",
+  "changelogUrl": "https://github.com/ixamb/Unity-Constellation/blob/main/CHANGELOG.md",
+  "licensesUrl": "https://github.com/ixamb/Unity-Constellation/blob/main/LICENSE.md",
   "dependencies": {},
   "description": "See how your project holds together: interactive maps and lists of the links between assets, prefabs, scenes and code. Check what a change may affect, find missing references, circular dependencies and unused files, and enforce architecture rules, in the editor or in CI."
 }

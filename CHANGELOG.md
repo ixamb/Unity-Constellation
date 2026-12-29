@@ -2,6 +2,10 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.49.1] - 2026-12-29
+
+- Fixed: the documentation, changelog and license links of the Package Manager open those of the package.
+
 ## [1.49.0] - 2026-12-29
 
 - Added: MIT license, and pictures in the README.
