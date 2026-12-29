@@ -109,6 +109,7 @@
 }
 
 .cst-part-bar {
+    flex-wrap: wrap;
     flex-direction: row;
     align-items: center;
     flex-shrink: 0;
@@ -255,6 +256,39 @@
 }
 
 /* A part of the grade section: framed, with a colored edge for those to read first. */
+/* What the diagnostics hold, on top of them. */
+.cst-overview {
+    flex-shrink: 0;
+    margin: 6px 6px 2px 6px;
+    padding: 5px 8px;
+    border-width: 1px;
+    border-radius: 4px;
+    border-color: rgba(128, 128, 128, 0.35);
+}
+
+.cst-overview-title {
+    font-size: 13px;
+    -unity-font-style: bold;
+    margin-bottom: 2px;
+}
+
+.cst-overview-line {
+    align-self: flex-start;
+    max-width: 100%;
+    min-height: 20px;
+    margin: 0;
+    padding: 1px 6px;
+    border-width: 0;
+    -unity-text-align: middle-left;
+    white-space: normal;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.cst-overview-line:hover,
+.cst-overview-line:focus {
+    background-color: rgba(128, 128, 128, 0.25);
+}
+
 .cst-block {
     flex-shrink: 0;
     margin: 6px 4px 2px 0;

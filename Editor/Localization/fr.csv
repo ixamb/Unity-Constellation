@@ -99,6 +99,16 @@ detail.asset,(asset)
 detail.prefab_instance,(instance de prefab)
 detail.variant_base,(base de la variante)
 detail.script,(script)
+detail.return_type,type de retour
+detail.parameter,paramètre
+detail.constraint,contrainte
+detail.lambda,lambda
+detail.base_type,type de base
+detail.local_variable,variable locale
+detail.attribute,attribut
+detail.in_source,dans le code
+detail.in,dans
+detail.on,sur
 detail.override,surcharge
 count.file,1 fichier
 count.files,{0} fichiers
@@ -168,7 +178,7 @@ status.no_index,Aucun index
 status.cached_scan,scan en cache du {0:g} (chargé en {1:0} ms)
 status.scanned,scanné à {0:HH:mm:ss} en {1:0.0} s
 status.updated,"mis à jour à {0:HH:mm:ss} ({1} assets, {2:0} ms)"
-status.counts,{0} assets · {1} liens
+status.counts,{0} éléments du projet (+ {1} référencés) · {2} liens
 scope.assets_and_packages,Assets + Packages
 scope.assets,Assets (+ packages et réglages référencés)
 scope.without_plugins,sans Plugins
@@ -426,6 +436,8 @@ report.score,Note
 report.finding,Constat
 diagnostics.edit_rules,Modifier les règles
 diagnostics.edit_rules.tooltip,"Règles d'architecture du projet, dans les réglages : ce qui ne doit pas dépendre de quoi"
+diagnostics.overview,{0} points à regarder
+diagnostics.overview.priorities,À regarder en premier : {0}
 diagnostics.nothing,"Rien à signaler : ni règle d'architecture enfreinte, ni référence manquante, ni dépendance circulaire, ni référence d'assembly inutilisée, ni type très connecté."
 diagnostics.broken_rule,Règle enfreinte : {0}
 diagnostics.broken_rule.why,Liens interdits par les règles d'architecture du projet (voir les réglages).

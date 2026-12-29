@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.RegularExpressions;
 using static Constellation.Editor.Core.Localization;
 
 namespace Constellation.Editor.Core
@@ -100,11 +101,31 @@ namespace Constellation.Editor.Core
 
         public override string ToString() => Describe(TrEnglish);
 
+        /// <summary>The words that the collectors write around the names, in English, in <see cref="Text"/>.</summary>
+        private static readonly Dictionary<string, string> WordKeys = new()
+        {
+            ["return type"] = "detail.return_type",
+            ["parameter"] = "detail.parameter",
+            ["constraint"] = "detail.constraint",
+            ["lambda"] = "detail.lambda",
+            ["base type"] = "detail.base_type",
+            ["local variable"] = "detail.local_variable",
+            ["attribute"] = "detail.attribute",
+            ["in the source"] = "detail.in_source",
+            ["in"] = "detail.in",
+            ["on"] = "detail.on",
+        };
+
+        private static readonly Regex Words = new(
+            @"(?<=\()(return type|constraint|lambda)(?=\))|(?<=\()parameter(?= \S+\)$)|(?<=: )(base type|local variable|constraint)$"
+            + @"|(?<=: )attribute(?= \(\[|$)|(?<= )in the source$|(?<= )in(?= \S+\.cs$)|(?<=\] )on(?= \S+$)");
+
         /// <param name="translate">Applied to the words around the names (exports keep them in English).</param>
         public string Describe(Func<string, string> translate)
         {
+            // Scripts can hold any text in their strings: those of soft references are shown as they are.
             if (Text != null)
-                return Text;
+                return Kind == EdgeKind.SoftReference ? Text : Words.Replace(Text, word => translate(WordKeys[word.Value]));
 
             StringBuilder text = new(string.IsNullOrEmpty(ObjectPath) ? translate("detail.asset") : ObjectPath);
             switch (Kind)

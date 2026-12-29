@@ -637,7 +637,7 @@ namespace Constellation.Editor.UI
                 else
                 {
                     _projectMap = new ProjectMap(graph,
-                        node => (node.InScope || node.Kind == NodeKind.Missing) && !node.IsFileWithTypes && (hidden & (1 << (int)node.Kind)) == 0,
+                        node => node.IsProjectElement && (hidden & (1 << (int)node.Kind)) == 0,
                         unusedIds, only: mapOnly);
                 }
                 _projectMapRevision = ConstellationIndex.Revision;
@@ -892,62 +892,48 @@ namespace Constellation.Editor.UI
             if (AppendSelection(item, menu) && item != null)
                 return; // the rest is about one element
 
-            if (view == View.Constellation)
+            bool inConstellation = view == View.Constellation;
+            if (item?.Node != null)
             {
-                if (item?.Node == null)
-                {
-                    menu.AppendAction(Tr("menu.frame"), _ => _graphView.Frame());
-                    menu.AppendAction(Tr("menu.reset_layout"), _ => ResetLayout());
-                    return;
-                }
-                menu.AppendAction(Tr("menu.center_here"), _ => FocusOn(item.Node.Id, scanIfNeeded: false));
-                menu.AppendAction(Tr("menu.show_links"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
-                menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
-                AppendShowPath(menu, item.Node);
+                AppendViews(menu, item.Node, Tr("menu.show_links"), inConstellation ? Tr("menu.center_here") : Tr("menu.show_constellation"));
                 AppendShowCycles(menu, item.Node);
+                menu.AppendSeparator();
+                AppendCollapseParent();
+                menu.AppendSeparator();
                 AppendEntryPoint(menu, item.Node);
                 return;
             }
-
-            if (item == null && cutLinks.Count > 0)
-            {
-                menu.AppendAction(Tr("menu.frame"), _ => _graphView.Frame());
-                menu.AppendAction(Tr("menu.reset_layout"), _ => ResetLayout());
-                return;
-            }
-            if (item == null)
-            {
-                AppendShowOnly(menu, null);
-                menu.AppendAction(Tr("map.expand_level"), _ => ExpandOneLevel());
-                menu.AppendAction(Tr("map.collapse_all"), _ => SetExpanded(new List<string>()));
-                menu.AppendAction(Tr("menu.frame"), _ => _graphView.Frame());
-                menu.AppendAction(Tr("menu.reset_layout"), _ => ResetLayout());
-                return;
-            }
-
-            ProjectMap.Item mapItem = item.Tag as ProjectMap.Item;
-            if (item.Node != null)
-            {
-                menu.AppendAction(Tr("menu.show_constellation"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Constellation));
-                menu.AppendAction(Tr("menu.show_links"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Links));
-                menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
-                AppendShowPath(menu, item.Node);
-                AppendShowCycles(menu, item.Node);
-                AppendEntryPoint(menu, item.Node);
-            }
-            else
+            if (item != null && !inConstellation)
             {
                 menu.AppendAction(Tr("menu.expand"), _ => Expand(item.Id));
-                if (mapItem != null)
+                AppendCollapseParent();
+                if (item.Tag is ProjectMap.Item mapItem)
                 {
+                    menu.AppendSeparator();
                     AppendShowOnly(menu, mapItem.Folder);
+                    menu.AppendSeparator();
                     AppendPingFolder(menu, mapItem.Folder);
                 }
+                return;
             }
 
-            ProjectMap.Folder parent = mapItem?.Parent;
-            if (parent != null && parent.Parent != null && cutLinks.Count == 0)
-                menu.AppendAction(Tr("menu.collapse", MapModelBuilder.TranslateName(parent.Name)), _ => Collapse(parent));
+            if (!inConstellation && cutLinks.Count == 0)
+            {
+                menu.AppendAction(Tr("map.expand_level"), _ => ExpandOneLevel());
+                menu.AppendAction(Tr("map.collapse_all"), _ => SetExpanded(new List<string>()));
+                menu.AppendSeparator();
+                AppendShowOnly(menu, null);
+                menu.AppendSeparator();
+            }
+            menu.AppendAction(Tr("menu.frame"), _ => _graphView.Frame());
+            menu.AppendAction(Tr("menu.reset_layout"), _ => ResetLayout());
+
+            void AppendCollapseParent()
+            {
+                ProjectMap.Folder parent = inConstellation ? null : (item.Tag as ProjectMap.Item)?.Parent;
+                if (parent != null && parent.Parent != null && cutLinks.Count == 0)
+                    menu.AppendAction(Tr("menu.collapse", MapModelBuilder.TranslateName(parent.Name)), _ => Collapse(parent));
+            }
         }
 
         private void SetShowZones(bool show)
@@ -976,12 +962,14 @@ namespace Constellation.Editor.UI
                 AppendPingFolder(menu, folder);
                 return;
             }
-            AppendShowOnly(menu, folder);
             menu.AppendAction(Tr("menu.collapse", zone.Label), _ => Collapse(folder));
+            menu.AppendSeparator();
+            AppendShowOnly(menu, folder);
+            menu.AppendSeparator();
             AppendPingFolder(menu, folder);
             menu.AppendSeparator();
-            menu.AppendAction(Tr("menu.hide_zones"), _ => SetShowZones(false));
             menu.AppendAction(Tr("menu.frame"), _ => _graphView.Frame());
+            menu.AppendAction(Tr("menu.hide_zones"), _ => SetShowZones(false));
         }
 
         /// <summary>"Ping folder" or "Ping assembly definition"; namespaces have nothing to ping.</summary>

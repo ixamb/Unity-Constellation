@@ -31,6 +31,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>What the diagnostics show, for the report: title and entries of each list.</summary>
         private readonly List<(string title, List<string> entries)> _reported = new();
+
+        /// <summary>What the summary on top of the diagnostics lists, and where it leads.</summary>
+        private readonly List<(string text, string tooltip, Foldout section)> _toLookAt = new();
         private System.Func<string> _createReport;
 
         private ObjectField _pathField;
@@ -408,6 +411,8 @@ namespace Constellation.Editor.UI
                 foreach (ArchitectureCause cause in report.Priorities)
                     first.Add(CreateCause(cause, cause.Gain > 0 ? Tr("architecture.gain", cause.Gain) : null));
                 AddBlock(section, first, "cst-block--first");
+                _toLookAt.Add((Tr("diagnostics.overview.priorities", string.Join(", ", report.Priorities.Take(3).Select(c => c.Node.Name))
+                    + (report.Priorities.Count > 3 ? "…" : string.Empty)), first.tooltip, first));
             }
             if (report.Score.HasValue)
                 AddParts(graph, section);
@@ -665,6 +670,7 @@ namespace Constellation.Editor.UI
         private void BuildDiagnosticsView(DependencyGraph graph)
         {
             _reported.Clear();
+            _toLookAt.Clear();
             ShowPartBar(graph);
             if (diagnosedPart != ProjectPart.Project && diagnosedName.Length == 0)
             {
@@ -800,6 +806,7 @@ namespace Constellation.Editor.UI
             }, hub => IgnoredDiagnostic.Hub(hub.node));
 
             AddIgnored(ignored, found);
+            AddOverview();
 
             if (unmatchedRules.Count > 0)
                 _reported.Add((Tr("diagnostics.idle_rules"), unmatchedRules.Select(u => Tr("diagnostics.idle_rules.row", u.rule, u.side)).ToList()));
@@ -841,6 +848,37 @@ namespace Constellation.Editor.UI
 
         /// <param name="identify">For problems that can be ignored, with a right click.</param>
         /// <param name="sourceOf">To ignore all those of the same source at once.</param>
+        /// <summary>On top of the page: what it holds, in a line each; a click goes there.</summary>
+        private void AddOverview()
+        {
+            if (_toLookAt.Count < 2)
+                return;
+            VisualElement overview = new();
+            overview.AddToClassList("cst-overview");
+            Label title = new(Tr("diagnostics.overview", _toLookAt.Count));
+            title.AddToClassList("cst-overview-title");
+            overview.Add(title);
+            foreach ((string text, string tooltip, Foldout section) in _toLookAt)
+            {
+                Button line = new(() => ShowSection(section)) { text = "→  " + text, tooltip = tooltip, enableRichText = false };
+                line.AddToClassList("cst-overview-line");
+                overview.Add(line);
+            }
+            _content.Insert(0, overview);
+        }
+
+        private void ShowSection(Foldout section)
+        {
+            for (VisualElement parent = section; parent != null && parent != _content; parent = parent.parent)
+            {
+                if (parent is Foldout foldout)
+                    foldout.value = true;
+            }
+            // Once unfolded and laid out: its title at the top of the view.
+            _content.schedule.Execute(() => _content.scrollOffset =
+                new Vector2(0f, section.worldBound.y - _content.contentContainer.worldBound.y)).ExecuteLater(50);
+        }
+
         private void AddProblems<T>(string title, string explanation, List<T> problems, System.Func<T, VisualElement> createRow,
             System.Func<T, IgnoredDiagnostic> identify = null, System.Func<T, string> sourceOf = null)
         {
@@ -850,6 +888,7 @@ namespace Constellation.Editor.UI
                 _reported.Add((title, problems.Select(p => identify(p).name).ToList()));
             Foldout section = new() { text = $"{title} ({problems.Count})", value = true };
             section.AddToClassList("cst-section");
+            _toLookAt.Add((section.text, explanation, section));
             Label why = new(explanation);
             why.AddToClassList("cst-message");
             section.Add(why);
@@ -923,7 +962,11 @@ namespace Constellation.Editor.UI
                     }
                     else
                     {
-                        row.RegisterCallback<ContextualMenuPopulateEvent>(evt => evt.menu.AppendAction(Tr("unused.delete_menu"), _ => DeleteFiles(files)));
+                        row.RegisterCallback<ContextualMenuPopulateEvent>(evt =>
+                        {
+                            evt.menu.AppendSeparator();
+                            evt.menu.AppendAction(Tr("unused.delete_menu"), _ => DeleteFiles(files));
+                        });
                     }
                     row.Insert(0, checkbox);
                     row.AddToClassList("cst-row--checkable");
@@ -1191,11 +1234,8 @@ namespace Constellation.Editor.UI
 
             row.AddManipulator(new ContextualMenuManipulator(evt =>
             {
-                evt.menu.AppendAction(Tr("menu.show_asset_links"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Links));
-                evt.menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Impact));
-                AppendShowPath(evt.menu, node);
-                AppendEntryPoint(evt.menu, node);
-                evt.menu.AppendAction(Tr("menu.show_in_constellation"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Constellation));
+                AppendViews(evt.menu, node, Tr("menu.show_asset_links"), Tr("menu.show_in_constellation"));
+                evt.menu.AppendSeparator();
                 evt.menu.AppendAction(Tr("menu.select_in_project"), _ =>
                 {
                     Object asset = AssetDatabase.LoadMainAssetAtPath(node.Path);
@@ -1209,6 +1249,8 @@ namespace Constellation.Editor.UI
                     evt.menu.AppendAction(Tr("menu.copy_details"), _ =>
                         EditorGUIUtility.systemCopyBuffer = string.Join("\n", edge.Details.Select(d => d.Describe(Tr))));
                 }
+                evt.menu.AppendSeparator();
+                AppendEntryPoint(evt.menu, node);
             }));
 
             return entry;
@@ -1341,6 +1383,10 @@ namespace Constellation.Editor.UI
             }
             result.Sort((a, b) =>
             {
+                // Which file declares a type says the least: last.
+                int byDeclaration = (a.Item2.Kinds == EdgeKind.DeclaredIn).CompareTo(b.Item2.Kinds == EdgeKind.DeclaredIn);
+                if (byDeclaration != 0)
+                    return byDeclaration;
                 int byKind = a.Item1.Kind.CompareTo(b.Item1.Kind);
                 return byKind != 0 ? byKind : string.CompareOrdinal(a.Item1.Path, b.Item1.Path);
             });

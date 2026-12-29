@@ -219,7 +219,19 @@ namespace Constellation.Editor.UI
         }
 
         /// <summary>"Show path with X": between this element and the one the window is centered on.</summary>
-        protected void AppendShowPath(DropdownMenu menu, Node node)
+        /// <summary>
+        /// Every menu about an element follows the same order, a separator between groups: the views that show it, what
+        /// acts on the map or finds the asset, then what marks it (entry point, ignored, deleted).
+        /// </summary>
+        protected void AppendViews(DropdownMenu menu, Node node, string links, string constellation)
+        {
+            menu.AppendAction(links, _ => FocusOn(node.Id, scanIfNeeded: false, View.Links));
+            menu.AppendAction(constellation, _ => FocusOn(node.Id, scanIfNeeded: false, View.Constellation));
+            menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Impact));
+            AppendShowPath(menu, node);
+        }
+
+        private void AppendShowPath(DropdownMenu menu, Node node)
         {
             if (ConstellationIndex.Graph == null || node.Id == targetGuid
                 || !ConstellationIndex.Graph.TryGetNode(targetGuid, out Node target))
@@ -594,7 +606,8 @@ namespace Constellation.Editor.UI
             string update = ConstellationIndex.LastUpdateCount > 0
                 ? " · " + Tr("status.updated", ConstellationIndex.LastUpdateTime, ConstellationIndex.LastUpdateCount, ConstellationIndex.LastUpdateDuration.TotalMilliseconds)
                 : string.Empty;
-            _statusLabel.text = Tr("status.counts", graph.NodeCount, graph.EdgeCount) + $" · {scope} · {origin}{update}";
+            _statusLabel.text = Tr("status.counts", graph.Nodes.Count(n => n.IsProjectElement),
+                graph.Nodes.Count(n => !n.InScope && n.Kind != NodeKind.Missing), graph.EdgeCount) + $" · {scope} · {origin}{update}";
 
             string warning = null;
             if (ConstellationIndex.RescanReason != null)

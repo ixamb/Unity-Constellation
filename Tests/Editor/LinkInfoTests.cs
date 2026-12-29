@@ -20,6 +20,24 @@ namespace Constellation.Tests.Tests.Editor
             return graph;
         }
 
+        [TestCase(EdgeKind.TypeUse, "Enemy: get_Current (return type)", "Enemy: get_Current (type de retour)")]
+        [TestCase(EdgeKind.TypeUse, "Enemy: Hit (parameter info)", "Enemy: Hit (paramètre info)")]
+        [TestCase(EdgeKind.TypeUse, "Enemy: base type", "Enemy: type de base")]
+        [TestCase(EdgeKind.TypeUse, "Enemy: attribute ([Tag])", "Enemy: attribut ([Tag])")]
+        [TestCase(EdgeKind.TypeUse, "Enemy: State in the source", "Enemy: State dans le code")]
+        [TestCase(EdgeKind.TypeUse, "Enemy: parameter", "Enemy: parameter")] // a field with that name
+        [TestCase(EdgeKind.StaticAccess, "Enemy.Awake (lambda) → GameEvents.ReportKill()", "Enemy.Awake (lambda) → GameEvents.ReportKill()")]
+        [TestCase(EdgeKind.RequiresComponent, "[RequireComponent(typeof(Health))] on Enemy", "[RequireComponent(typeof(Health))] sur Enemy")]
+        [TestCase(EdgeKind.DeclaredIn, "class Enemy in Enemy.cs", "class Enemy dans Enemy.cs")]
+        [TestCase(EdgeKind.SoftReference, "Loader:3 Resources.Load(\"a (return type)\")", "Loader:3 Resources.Load(\"a (return type)\")")]
+        public void CodeDetail_IsTranslated_ButNotItsNames(EdgeKind kind, string english, string french)
+        {
+            Dictionary<string, string> texts = Localization.Load("fr");
+            LinkDetail detail = LinkDetail.FromText(kind, english);
+            Assert.AreEqual(french, detail.Describe(key => texts[key]));
+            Assert.AreEqual(english, detail.ToString(), "exports stay in English");
+        }
+
         [Test]
         public void StarLink_ListsItsKindsAndDetails()
         {

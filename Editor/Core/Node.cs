@@ -112,6 +112,9 @@ namespace Constellation.Editor.Core
         /// <summary>Script file that declares code types: on the map, its types are shown instead of it.</summary>
         public bool IsFileWithTypes => !IsCodeType && FileTypeCount > 0;
 
+        /// <summary>An element of the project as counted to the user: missing ones included, but no script file besides its types.</summary>
+        public bool IsProjectElement => (InScope || Kind == NodeKind.Missing) && !IsFileWithTypes;
+
         /// <summary>Prefix of the ids of code type nodes ("type:Game.Player").</summary>
         public const string CodeTypeIdPrefix = "type:";
 

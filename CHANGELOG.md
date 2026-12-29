@@ -2,6 +2,15 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.49.0] - 2026-12-29
+
+- Added: **Diagnostics** starts with a short list of what there is to look at; a click goes to it.
+- Changed: the status bar counts the elements of the project like the map does, and apart from them those referenced
+  outside of it (packages, Unity).
+- Changed: right-click menus are in the same order everywhere, with separators: views, map or asset, then marks.
+- Changed: the file that declares a type comes last in its links.
+- Fixed: the details of code links stayed in English in the other languages.
+
 ## [1.48.0] - 2026-12-29
 
 - Changed: the views are tabs, with what each one answers in its tooltip, instead of a menu. Each window has a button to

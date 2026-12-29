@@ -99,6 +99,16 @@ detail.asset,(asset)
 detail.prefab_instance,(prefab instance)
 detail.variant_base,(variant base)
 detail.script,(script)
+detail.return_type,return type
+detail.parameter,parameter
+detail.constraint,constraint
+detail.lambda,lambda
+detail.base_type,base type
+detail.local_variable,local variable
+detail.attribute,attribute
+detail.in_source,in the source
+detail.in,in
+detail.on,on
 detail.override,override
 count.file,1 file
 count.files,{0} files
@@ -168,7 +178,7 @@ status.no_index,No index
 status.cached_scan,cached scan of {0:g} (loaded in {1:0} ms)
 status.scanned,scanned at {0:HH:mm:ss} in {1:0.0} s
 status.updated,"updated {0:HH:mm:ss} ({1} assets, {2:0} ms)"
-status.counts,{0} assets · {1} links
+status.counts,{0} project elements (+ {1} referenced) · {2} links
 scope.assets_and_packages,Assets + Packages
 scope.assets,Assets (+ referenced packages & settings)
 scope.without_plugins,without Plugins
@@ -426,6 +436,8 @@ report.score,Score
 report.finding,Finding
 diagnostics.edit_rules,Edit rules
 diagnostics.edit_rules.tooltip,"Architecture rules of the project, in the settings: what must not depend on what"
+diagnostics.overview,{0} things to look at
+diagnostics.overview.priorities,Look at these first: {0}
 diagnostics.nothing,"Nothing to report: no broken architecture rule, missing reference, circular dependency, unused assembly reference or highly connected type."
 diagnostics.broken_rule,Broken rule: {0}
 diagnostics.broken_rule.why,Links that the architecture rules of the project forbid (see the settings).

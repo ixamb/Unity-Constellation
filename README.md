@@ -63,6 +63,8 @@ The bar at the top chooses what is diagnosed: the whole project, or one assembly
 grade counts only the links inside it. The lists keep the problems that start in it, and the loops that go through it. Packages and
 `Plugins` folders are not offered, and never count in a part.
 
+The page starts with a short list of what there is to look at: click a line to go there.
+
 **Export report…** saves what is shown as a Markdown file, for a pull request, a wiki or to keep one per version of the
 game. Each list is limited to 20 entries, and ignored problems are only counted.
 
