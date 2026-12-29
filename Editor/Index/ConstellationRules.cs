@@ -9,8 +9,8 @@ using static Constellation.Editor.Core.Localization;
 namespace Constellation.Editor.Index
 {
     /// <summary>
-    /// The architecture rules of the project, in ProjectSettings/ConstellationRules.json: a file to commit, shared by
-    /// the team. Written only when the user edits the rules.
+    /// The architecture rules of the project and its entry points, in ProjectSettings/ConstellationRules.json: a file to
+    /// commit, shared by the team. Written only when the user edits them.
     /// </summary>
     public static class ConstellationRules
     {
@@ -20,9 +20,11 @@ namespace Constellation.Editor.Index
         private sealed class Content
         {
             public List<ArchitectureRule> rules = new();
+            public List<string> entryPoints = new(); // full names of types
         }
 
         private static List<ArchitectureRule> _rules;
+        private static List<string> _entryPoints = new();
         private static DateTime _readTime;
 
         /// <summary>Raised after the rules were edited here.</summary>
@@ -41,12 +43,15 @@ namespace Constellation.Editor.Index
                 return _rules;
             _readTime = time;
             _rules = new List<ArchitectureRule>();
+            _entryPoints = new List<string>();
             _readError = null;
             if (time == default)
                 return _rules;
             try
             {
-                _rules = JsonUtility.FromJson<Content>(File.ReadAllText(FilePath))?.rules ?? _rules;
+                Content content = JsonUtility.FromJson<Content>(File.ReadAllText(FilePath));
+                _rules = content?.rules ?? _rules;
+                _entryPoints = content?.entryPoints ?? _entryPoints;
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is ArgumentException)
             {
@@ -55,13 +60,41 @@ namespace Constellation.Editor.Index
             return _rules;
         }
 
+        /// <summary>
+        /// Ids of the types marked as entry points: they set everything up, so what they use does not count against the
+        /// project. Some may no longer exist.
+        /// </summary>
+        public static IReadOnlyList<string> GetEntryPoints()
+        {
+            Get();
+            return _entryPoints.Select(CodeTypeNodes.GetId).ToList();
+        }
+
+        /// <summary>Marks a type as an entry point, or no longer. Does nothing when the file is unreadable.</summary>
+        public static void ToggleEntryPoint(string typeId)
+        {
+            Get();
+            string name = typeId.Substring(Node.CodeTypeIdPrefix.Length);
+            List<string> names = _entryPoints.Where(n => n != name).ToList();
+            if (names.Count == _entryPoints.Count)
+                names.Add(name);
+            names.Sort(StringComparer.Ordinal);
+            if (Error == null)
+                Write(new Content { rules = _rules, entryPoints = names });
+        }
+
         /// <summary>Writes the complete rules. Does nothing when the file is unreadable: it is not ours to overwrite.</summary>
         public static void Save(IEnumerable<ArchitectureRule> rules)
         {
             IReadOnlyList<ArchitectureRule> current = Get();
-            Content content = new() { rules = rules.Where(r => r.IsComplete).ToList() };
+            Content content = new() { rules = rules.Where(r => r.IsComplete).ToList(), entryPoints = _entryPoints };
             if (Error != null || content.rules.Select(r => r.ToString()).SequenceEqual(current.Select(r => r.ToString())))
                 return;
+            Write(content);
+        }
+
+        private static void Write(Content content)
+        {
             try
             {
                 File.WriteAllText(FilePath, JsonUtility.ToJson(content, prettyPrint: true) + "\n");

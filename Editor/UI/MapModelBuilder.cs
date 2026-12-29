@@ -16,7 +16,10 @@ namespace Constellation.Editor.UI
         private static readonly (string input, string action)[] CommonControls =
         {
             ("help.wheel", "help.wheel.action"),
+            ("help.pan", "help.pan.action"),
             ("help.drag", "help.drag.action"),
+            ("help.drag_item", "help.drag_item.action"),
+            ("help.shift_click", "help.shift_click.action"),
             ("help.click", "help.click.ping"),
         };
 

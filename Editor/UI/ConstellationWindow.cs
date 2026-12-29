@@ -778,8 +778,40 @@ namespace Constellation.Editor.UI
                 Expand(item.Id);
         }
 
+        /// <summary>
+        /// Actions on the items selected together: the path between two of them. From the item under the mouse when it is
+        /// one of them, or else from the first. False when the menu is not about the selection.
+        /// </summary>
+        private bool AppendSelection(MapItem item, DropdownMenu menu)
+        {
+            const int MaxPaths = 30;
+            List<MapItem> selected = _graphView.Selection;
+            if (selected.Count < 2 || (item != null && !selected.Contains(item)))
+                return false;
+            menu.AppendAction(Tr("map.selected", selected.Count), null, DropdownMenuAction.Status.Disabled);
+            List<Node> nodes = selected.Where(i => i.Node != null).Select(i => i.Node).ToList(); // a cluster has no path
+            Node from = item != null ? item.Node : nodes.FirstOrDefault();
+            List<Node> others = nodes.Where(n => n != from).ToList();
+            if (from == null || others.Count == 0)
+                menu.AppendAction(Tr("menu.path_between"), null, DropdownMenuAction.Status.Disabled);
+            else if (others.Count == 1)
+                menu.AppendAction(Tr("menu.path_between_two", from.Name, others[0].Name), _ => ConstellationListWindow.OpenPath(from.Id, others[0].Id));
+            else
+            {
+                foreach (Node other in others.Take(MaxPaths))
+                    menu.AppendAction(Tr("menu.path_from", from.Name) + "/" + other.Name, _ => ConstellationListWindow.OpenPath(from.Id, other.Id));
+                if (others.Count > MaxPaths)
+                    menu.AppendAction(Tr("menu.path_from", from.Name) + "/" + Tr("count.more", others.Count - MaxPaths), null, DropdownMenuAction.Status.Disabled);
+            }
+            menu.AppendSeparator();
+            return true;
+        }
+
         private void FillMapContextMenu(MapItem item, DropdownMenu menu)
         {
+            if (AppendSelection(item, menu) && item != null)
+                return; // the rest is about one element
+
             if (view == View.Constellation)
             {
                 if (item?.Node == null)
@@ -793,6 +825,7 @@ namespace Constellation.Editor.UI
                 menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
                 AppendShowPath(menu, item.Node);
                 AppendShowCycles(menu, item.Node);
+                AppendEntryPoint(menu, item.Node);
                 return;
             }
 
@@ -814,6 +847,7 @@ namespace Constellation.Editor.UI
                 menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(item.Node.Id, scanIfNeeded: false, View.Impact));
                 AppendShowPath(menu, item.Node);
                 AppendShowCycles(menu, item.Node);
+                AppendEntryPoint(menu, item.Node);
             }
             else
             {
@@ -848,6 +882,7 @@ namespace Constellation.Editor.UI
 
         private void FillZoneContextMenu(MapZone zone, DropdownMenu menu)
         {
+            AppendSelection(null, menu);
             if (!(zone.Tag is ProjectMap.Folder folder))
                 return;
             AppendShowOnly(menu, folder);

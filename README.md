@@ -24,7 +24,8 @@ The package declares Unity 2022.3 as its minimum version. It is developed on Uni
 2. Double-click a cluster to open a folder. Click an element to highlight its direct links.
 3. Right-click an element for its links, its impact, or its own constellation.
 
-You can also right-click an asset in the Project window and use the **Constellation** menu.
+You can also right-click an asset in the Project window and use the **Constellation** menu. Only **Show Path Between** takes
+several assets: exactly two.
 
 The index then follows your changes. When a full scan is needed, the window says so: click **Rescan**.
 
@@ -49,6 +50,9 @@ window. The gear opens the settings of that window; **Window > Constellation > S
 - Each class, interface, struct, record, enum or delegate is an element of its own, with its own shape. The legend at the
   bottom left names the shapes and link colors on screen.
 - On the map grouped by folder, folders that hold an `.asmdef` have a dashed orange outline and a badge.
+- To move around, drag with the middle button, or hold Alt (Option on macOS) and drag. The wheel zooms.
+- Drag the background to select several elements, or Shift + click them. Dragging one moves them all. Right-click the
+  selection to show the path between two of its elements.
 - To see one part only, right-click a zone or a cluster and choose **Show only…**.
 
 ### Diagnostics
@@ -74,7 +78,15 @@ window. The gear opens the settings of that window; **Window > Constellation > S
 
 **Look at these first** lists the bottlenecks: each suspect is measured by grading the project again without its links, so
 its points are the most that untangling it could bring. They are in order: each one is the worst left once those above it
-are dealt with.
+are dealt with. On a large project the problem is often spread over many types: the heaviest are still listed, each
+measured alone, with a note that says so.
+
+**Loops between folders** lists the links to cut so that no loop goes through several folders. It puts the folders in the
+order that leaves few links going backwards; it is a suggestion, not always the shortest list.
+
+**Entry points**: a composition root or a bootstrapper uses almost everything, on purpose. Right-click it on a map or in a
+list and choose **Entry point**: what it uses no longer counts in the grade nor in the highly connected types, but what
+uses it still does. **Diagnostics** always lists the types left out this way. Its loops stay under *Circular dependencies*.
 
 These are shares of the project, not totals. The weights and limits are a judgment, not a standard: follow the grade of
 one project over time rather than comparing projects. Under 30 types, there is no grade.
@@ -90,7 +102,7 @@ Add them in **Window > Constellation > Settings**, under *Architecture rules*. E
 
 Links that break a rule are red on the maps and listed in **Diagnostics**. Only direct links are checked.
 
-Rules are saved in `ProjectSettings/ConstellationRules.json`. Commit this file to share them with your team.
+Rules and entry points are saved in `ProjectSettings/ConstellationRules.json`. Commit this file to share them with your team.
 
 ## Command line
 
@@ -172,6 +184,6 @@ deleted as a whole. Empty folders are left in place.
 |---|---|---|
 | `Library/Constellation` | Index, map layouts, reference scan | Scans and use of the maps |
 | Unity's editor preferences | Your settings and filters | When you change them |
-| `ProjectSettings/ConstellationRules.json` | Architecture rules | When you edit them |
+| `ProjectSettings/ConstellationRules.json` | Architecture rules, entry points | When you edit them |
 | Unused files you choose | Moved to the system trash | When you delete them from **Unused assets**, after a confirmation |
 | The file you choose | Exports | When you export. The window asks before writing in `Assets` |

@@ -221,6 +221,10 @@ menu.show_links,Afficher les liens
 menu.show_impact,Afficher l'impact
 menu.show_constellation,Afficher la constellation
 menu.show_path_with,Afficher le chemin avec {0}
+menu.path_between,Afficher le chemin entre deux éléments
+menu.path_between_two,Afficher le chemin entre {0} et {1}
+menu.path_from,Afficher le chemin entre {0} et
+menu.entry_point,Point d'entrée (ce qu'il utilise ne compte pas dans la note)
 menu.expand,Déplier
 menu.collapse,Replier {0}
 menu.hide_zones,Masquer les zones
@@ -230,8 +234,15 @@ help.show,Affiche les contrôles à la souris et au clavier
 help.hide,Masque les contrôles
 help.wheel,Molette
 help.wheel.action,zoomer
-help.drag,Glisser
-help.drag.action,se déplacer · déplacer et épingler un élément
+help.pan,Alt + glisser / bouton du milieu
+help.pan.mac,Option + glisser / bouton du milieu
+help.pan.action,se déplacer
+help.drag,Glisser sur le fond
+help.drag.action,sélectionner plusieurs éléments
+help.drag_item,Glisser un élément
+help.drag_item.action,"le déplacer et l'épingler, avec le reste de la sélection"
+help.shift_click,Maj + clic
+help.shift_click.action,"ajouter à la sélection, ou en retirer"
 help.click,Clic
 help.click.ping,montrer dans la fenêtre Project
 help.click.highlight,mettre en valeur ses liens directs (reste) · le montrer
@@ -248,6 +259,7 @@ help.right_click,Clic droit
 help.right_click.action,menu
 help.frame,F
 help.frame.action,cadrer
+map.selected,{0} éléments sélectionnés
 build.excluded,Hors du build
 build.included,Dans le build
 legend.hidden_links,Liens non affichés
@@ -343,7 +355,16 @@ architecture.why,"Chaque note va de 0 (la pire) à 100 (la meilleure). Comment l
 architecture.priorities,À regarder en premier
 architecture.priorities.tooltip,Mesuré en notant de nouveau le projet sans les liens de chaque suspect. Dans cet ordre : chacun est le pire restant une fois les précédents démêlés. Les points sont le gain maximal.
 architecture.gain,jusqu'à +{0} points
-architecture.part,{0:0} % du total
+architecture.part,{0:0.#} % du total
+architecture.part.tiny,"moins de 0,1 % du total"
+architecture.spread,"Aucun type n'est responsable à lui seul : le problème est réparti. Les plus lourds, s'il y en a :"
+architecture.priorities.spread,"Aucun type ne pèse beaucoup à lui seul : le problème est réparti dans le projet. Voici les plus lourds, chacun mesuré séparément."
+architecture.folders,Boucles entre dossiers : liens à couper ({0})
+architecture.folders.why,"Ces liens vont à contresens entre deux dossiers et ferment des boucles. Les couper tous ferait passer les types en boucle de {0} à {1} : seules les boucles internes à un dossier resteraient. C'est une suggestion : vérifie que le sens est logique."
+architecture.folders.cut,{0} → {1} — liens à couper : {2} (dans l'autre sens : {3})
+architecture.entry_points,Points d'entrée exemptés ({0})
+architecture.entry_points.why,Ce que ces types utilisent ne compte pas dans la note ; ce qui les utilise compte toujours. Clic droit sur l'un d'eux pour le compter de nouveau.
+architecture.entry_points.gone,{0} n'existe plus : retirer
 architecture.no_cause,Aucun élément ne ressort.
 architecture.circularity,{0} types sur {1} sont dans une boucle
 architecture.propagation,modifier un type peut toucher {0} des autres en moyenne

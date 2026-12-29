@@ -64,6 +64,82 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
+        public void SpreadProblem_StillNamesTheHeaviest_AndTheFoldersToCut()
+        {
+            // 400 types in two folders: each folder is one big tangle, A uses B a lot, and B uses A back twenty times.
+            DependencyGraph graph = new();
+            for (int i = 0; i < 400; i++)
+                graph.AddOrGetNode($"t{i:000}", $"Assets/{(i < 200 ? "A" : "B")}/T{i:000}.cs", NodeKind.Script, null, true).CodeType = CodeTypeKind.Class;
+            for (int i = 0; i < 200; i++)
+            {
+                foreach (int step in new[] { 1, 7, 31 })
+                {
+                    graph.AddEdge($"t{i:000}", $"t{(i + step) % 200:000}", EdgeKind.TypeUse);
+                    if (i < 100)
+                        graph.AddEdge($"t{200 + i:000}", $"t{200 + i + step:000}", EdgeKind.TypeUse);
+                }
+                graph.AddEdge($"t{i:000}", $"t{200 + i:000}", EdgeKind.TypeUse);
+            }
+            foreach (int i in Enumerable.Range(80, 20))
+                graph.AddEdge($"t{200 + i:000}", $"t{i:000}", EdgeKind.TypeUse);
+
+            ArchitectureReport report = Grade(graph);
+            CriterionScore loops = Get(report, ArchitectureCriterion.Circularity);
+            Assert.AreEqual(0, loops.Score);
+            Assert.IsTrue(loops.IsSpread, string.Join(", ", loops.Causes.Select(c => c.Node.Id + " " + c.Part)));
+            Assert.AreEqual(5, loops.Causes.Count);
+            Assert.IsTrue(report.IsSpread, string.Join(", ", report.Priorities.Select(c => c.Node.Id + " " + c.Part + " " + c.Fact)));
+            Assert.AreEqual(5, report.Priorities.Count);
+            Assert.IsTrue(report.Priorities.All(p => p.Fact.Length > 0));
+
+            FolderKnot knot = report.FolderKnots.Single();
+            Assert.AreEqual(("Assets/B", "Assets/A"), (knot.From, knot.To));
+            Assert.AreEqual(20, knot.ToCut.Count);
+            Assert.Greater(knot.Opposite, 50);
+            Assert.AreEqual(200, report.InLoopsAfterCuts, "only the tangle inside A is left");
+            Assert.Greater(report.InLoops, 200);
+        }
+
+        [Test]
+        public void LoopsBetweenManyFolders_AreUndoneByTheFewLinksGoingBack()
+        {
+            // 60 folders of 10 types, each using lower folders; six links go back up.
+            DependencyGraph graph = new();
+            Random random = new(5);
+            for (int i = 0; i < 600; i++)
+                graph.AddOrGetNode($"t{i:000}", $"Assets/F{i / 10 * 37 % 60:00}/T{i:000}.cs", NodeKind.Script, null, true).CodeType = CodeTypeKind.Class;
+            for (int i = 10; i < 600; i++)
+            {
+                for (int link = 0; link < 6; link++)
+                    graph.AddEdge($"t{i:000}", $"t{random.Next(i / 10 * 10):000}", EdgeKind.TypeUse);
+            }
+            for (int i = 0; i < 6; i++)
+                graph.AddEdge($"t{i * 40:000}", $"t{300 + i * 50:000}", EdgeKind.TypeUse);
+
+            ArchitectureReport report = Grade(graph);
+            Assert.Greater(report.InLoops, 50);
+            Assert.AreEqual(0, report.InLoopsAfterCuts);
+            Assert.LessOrEqual(report.FolderKnots.Sum(k => k.ToCut.Count), 6);
+        }
+
+        [Test]
+        public void EntryPoint_OnlyCountsWhatUsesIt()
+        {
+            // t00 sets up everything, and one of the types it creates asks it for a service.
+            (int, int, EdgeKind)[] setup = Enumerable.Range(5, 30).Select(i => (0, i, EdgeKind.TypeUse)).Append((39, 0, EdgeKind.SingletonAccess)).ToArray();
+            DependencyGraph graph = CreateLayers(setup);
+            string[] entryPoints = { "t00", "gone" };
+            ArchitectureReport before = Grade(graph), after = ArchitectureScore.Compute(graph, _ => true, null, entryPoints);
+            Assert.Less(Get(before, ArchitectureCriterion.Circularity).Score.Value, 100);
+            Assert.AreEqual(100, Get(after, ArchitectureCriterion.Circularity).Score);
+            Assert.Less(Get(after, ArchitectureCriterion.GlobalAccess).Score.Value, 100, "the type that goes through it still counts");
+            Assert.Greater(after.Score.Value, before.Score.Value);
+
+            Assert.IsTrue(ProblemAnalysis.FindHubs(graph).Any(h => h.node.Id == "t00"));
+            Assert.IsFalse(ProblemAnalysis.FindHubs(graph, entryPoints: entryPoints).Any(h => h.node.Id == "t00"));
+        }
+
+        [Test]
         public void FewTypes_AreMeasuredButNotGraded()
         {
             ArchitectureReport report = ArchitectureScore.Compute(CreateLayers(), n => string.CompareOrdinal(n.Id, "t20") < 0, null);

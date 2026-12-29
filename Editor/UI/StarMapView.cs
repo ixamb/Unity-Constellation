@@ -11,8 +11,9 @@ namespace Constellation.Editor.UI
     /// <summary>
     /// Navigable star map of a <see cref="MapModel"/>: assets are stars, clusters are nebulas with a ring
     /// showing their composition, links are thin lines with an arrow toward the dependency (thicker when
-    /// aggregated). Wheel to zoom, drag the background to pan, drag an item to pin it, click, double-click,
-    /// right-click for a menu, F to frame. Drawn with Painter2D.
+    /// aggregated). Wheel to zoom, middle button or Alt + drag to pan, drag the background to select
+    /// several items, drag an item (or the selection) to move and pin it, click, double-click, right-click for a menu,
+    /// F to frame. Drawn with Painter2D.
     /// </summary>
     public sealed class StarMapView : VisualElement
     {
@@ -21,6 +22,9 @@ namespace Constellation.Editor.UI
         private const int BackgroundStars = 140;
         private const int CalmFramesBeforePause = 40;
         private const double PreSettleMilliseconds = 40;
+
+        /// <summary>How far the pointer may move between press and release for a click.</summary>
+        private const float ClickReach = 3f;
 
         /// <summary>Temperature kept while a star is dragged: enough for neighbors to make room, not to bounce.</summary>
         private const float DragAlpha = 0.12f;
@@ -70,8 +74,15 @@ namespace Constellation.Editor.UI
         private bool _panning;
         private Vector2 _lastPointer;
 
-        /// <summary>Where the pointer went down on the background: a release close by is a click, not a pan.</summary>
+        /// <summary>A selection rectangle is being drawn from <see cref="_pressPosition"/> to <see cref="_lastPointer"/>.</summary>
+        private bool _selecting;
+
+        /// <summary>Where the pointer went down: a release close by is a click, not a drag.</summary>
         private Vector2 _pressPosition;
+        private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
+
+        /// <summary>What was selected before the rectangle, kept with Shift or Ctrl/Cmd.</summary>
+        private readonly List<string> _selectedBefore = new();
         private int _calmFrames;
         private bool _frameWhenSized;
         private string _search = string.Empty;
@@ -206,6 +217,9 @@ namespace Constellation.Editor.UI
 
         public MapModel Model => _model;
 
+        /// <summary>Items selected together, with a rectangle or Shift + click.</summary>
+        public List<MapItem> Selection => _selected.Select(id => _items[id]).ToList();
+
         /// <summary>Container at the top right of the map, for the owner's buttons (drawn over the map, kept clickable).</summary>
         public VisualElement Actions { get; }
 
@@ -231,6 +245,7 @@ namespace Constellation.Editor.UI
             _card.Hide(); // ids may stay while what they show changes
             _hoveredId = _draggedId = _hoveredZoneId = null;
             _hoveredLink = null;
+            _selecting = false;
 
             if (_model != null)
             {
@@ -291,6 +306,8 @@ namespace Constellation.Editor.UI
                     }
                 }
 
+                if (!keepCamera)
+                    _selected.Clear();
                 _simulation?.Settle(300, maxMilliseconds: PreSettleMilliseconds); // the rest is animated
                 if (!keepCamera)
                 {
@@ -299,6 +316,7 @@ namespace Constellation.Editor.UI
                 }
             }
 
+            _selected.RemoveWhere(id => !_items.ContainsKey(id));
             BuildLegend();
             BuildControls();
             UpdateInfo();
@@ -522,10 +540,18 @@ namespace Constellation.Editor.UI
         private void OnPointerDown(PointerDownEvent evt)
         {
             Focus();
-            if (evt.button != 0)
+            if (evt.button > 2 || evt.button == 1 || (evt.button == 0 && evt.ctrlKey && !evt.actionKey)) // Ctrl + click is a right click on macOS
                 return;
 
             Vector2 position = evt.localPosition;
+            _lastPointer = _pressPosition = position;
+            if (evt.button == 2 || evt.altKey) // as in the Scene view
+            {
+                _panning = true;
+                this.CapturePointer(evt.pointerId);
+                evt.StopPropagation();
+                return;
+            }
             string hit = HitTest(position);
             if (hit != null && evt.clickCount == 2)
             {
@@ -544,7 +570,6 @@ namespace Constellation.Editor.UI
                 }
             }
 
-            _lastPointer = position;
             if (hit != null)
             {
                 _draggedId = hit;
@@ -552,8 +577,10 @@ namespace Constellation.Editor.UI
             }
             else
             {
-                _panning = true;
-                _pressPosition = position;
+                _selecting = true;
+                _selectedBefore.Clear();
+                if (IsAdditive(evt))
+                    _selectedBefore.AddRange(_selected);
             }
             this.CapturePointer(evt.pointerId);
             evt.StopPropagation();
@@ -564,14 +591,31 @@ namespace Constellation.Editor.UI
             Vector2 position = evt.localPosition;
             if (_draggedId != null)
             {
-                ForceLayout.Body body = _simulation.Get(_draggedId);
-                if (body == null || (!_dragMoved && Vector2.Distance(position, _lastPointer) < 3f))
-                    return;
-                _dragMoved = true;
-                body.Pinned = true;
-                Vector2 world = ToWorld(position);
-                body.X = world.x;
-                body.Y = world.y;
+                if (!_dragMoved)
+                {
+                    if (Vector2.Distance(position, _pressPosition) < ClickReach)
+                        return;
+                    _dragMoved = true;
+                    if (!_selected.Contains(_draggedId))
+                    {
+                        if (IsAdditive(evt))
+                            _selected.Add(_draggedId);
+                        else
+                            _selected.Clear(); // it moves alone
+                        UpdateInfo();
+                    }
+                }
+                Vector2 move = (position - _lastPointer) / _zoom;
+                _lastPointer = position;
+                foreach (string id in _selected.Count > 0 ? _selected : (IEnumerable<string>)new[] { _draggedId })
+                {
+                    ForceLayout.Body body = _simulation.Get(id);
+                    if (body == null)
+                        continue;
+                    body.Pinned = true;
+                    body.X += move.x;
+                    body.Y += move.y;
+                }
                 if (!_simulation.Frozen)
                 {
                     // Neighbors follow gently while dragging; everything cools down after the release.
@@ -587,6 +631,13 @@ namespace Constellation.Editor.UI
                 _lastPointer = position;
                 Redraw();
             }
+            else if (_selecting)
+            {
+                _lastPointer = position;
+                if (Vector2.Distance(position, _pressPosition) < ClickReach)
+                    return;
+                SelectInside(SelectionRect);
+            }
             else if (_highlightTrigger == HighlightTrigger.Hover)
             {
                 string hit = HitTest(position);
@@ -598,15 +649,23 @@ namespace Constellation.Editor.UI
         private void OnPointerUp(PointerUpEvent evt)
         {
             bool clickMode = _highlightTrigger == HighlightTrigger.Click && evt.button == 0;
-            if (_draggedId != null && !_dragMoved && _items.TryGetValue(_draggedId, out MapItem clicked))
+            bool isClick = Vector2.Distance(evt.localPosition, _pressPosition) < ClickReach;
+            if (_draggedId != null && !_dragMoved && IsAdditive(evt))
             {
+                ToggleSelected(_draggedId);
+            }
+            else if (_draggedId != null && !_dragMoved && _items.TryGetValue(_draggedId, out MapItem clicked))
+            {
+                ClearSelection();
                 if (clickMode)
                     SelectByClick(evt.localPosition, clicked.Id);
                 ItemClicked?.Invoke(clicked);
             }
-            else if (_panning && clickMode && Vector2.Distance(evt.localPosition, _pressPosition) < 3f)
+            else if (_selecting && isClick && !IsAdditive(evt))
             {
-                SelectByClick(evt.localPosition, null); // a click on a link, a zone or the background
+                ClearSelection();
+                if (clickMode)
+                    SelectByClick(evt.localPosition, null); // a click on a link, a zone or the background
             }
             if (_simulation != null)
                 _simulation.AlphaTarget = 0f;
@@ -617,8 +676,94 @@ namespace Constellation.Editor.UI
             }
             _draggedId = null;
             _panning = false;
+            if (_selecting)
+            {
+                _selecting = false;
+                Redraw(); // without the rectangle
+            }
             if (this.HasPointerCapture(evt.pointerId))
                 this.ReleasePointer(evt.pointerId);
+        }
+
+        // ---------- Selection of several items ----------
+
+        /// <summary>Shift, or Ctrl (Cmd on macOS): adds to the selection instead of replacing it.</summary>
+        private static bool IsAdditive(IPointerEvent evt) => evt.shiftKey || evt.actionKey;
+
+        private Rect SelectionRect => Rect.MinMaxRect(Mathf.Min(_pressPosition.x, _lastPointer.x), Mathf.Min(_pressPosition.y, _lastPointer.y),
+            Mathf.Max(_pressPosition.x, _lastPointer.x), Mathf.Max(_pressPosition.y, _lastPointer.y));
+
+        private void SelectInside(Rect area)
+        {
+            if (_simulation == null)
+                return;
+            _selected.Clear();
+            _selected.UnionWith(_selectedBefore);
+            _selected.UnionWith(_simulation.Bodies.Where(b => area.Overlaps(GetScreenBounds(b))).Select(b => b.Id));
+            if (_highlightTrigger == HighlightTrigger.Click)
+                SetHovered(null, null, null); // one highlighted item would dim the others
+            UpdateInfo();
+            Redraw();
+        }
+
+        private void ToggleSelected(string id)
+        {
+            // Click one, then Shift + click another: both.
+            if (_selected.Count == 0 && _highlightTrigger == HighlightTrigger.Click && _hoveredId != null && _hoveredId != id)
+                _selected.Add(_hoveredId);
+            if (!_selected.Remove(id))
+                _selected.Add(id);
+            if (_highlightTrigger == HighlightTrigger.Click)
+                SetHovered(null, null, null);
+            UpdateInfo();
+            Redraw();
+        }
+
+        private void ClearSelection()
+        {
+            if (_selected.Count == 0)
+                return;
+            _selected.Clear();
+            UpdateInfo();
+            Redraw();
+        }
+
+        private Rect GetScreenBounds(ForceLayout.Body body)
+        {
+            MapItem item = _items[body.Id];
+            if (body.IsBox && IsBoxed(item))
+                return GetScreenBox(body);
+            float radius = GetScreenRadius(item);
+            return new Rect(ToScreen(body) - new Vector2(radius, radius), new Vector2(radius, radius) * 2f);
+        }
+
+        private void DrawSelection(Painter2D painter)
+        {
+            painter.strokeColor = ConstellationPalette.Selection;
+            painter.lineWidth = 2f;
+            foreach (string id in _selected)
+            {
+                ForceLayout.Body body = _simulation.Get(id);
+                if (body == null)
+                    continue;
+                RoundedRect(painter, Inflate(GetScreenBounds(body), 6f), body.IsBox && IsBoxed(_items[id]) ? 8f : float.MaxValue);
+                painter.Stroke();
+            }
+            if (!_selecting || SelectionRect.size.magnitude < ClickReach)
+                return;
+            Color fill = ConstellationPalette.Selection;
+            fill.a = 0.12f;
+            painter.fillColor = fill;
+            painter.lineWidth = 1f;
+            Rect area = SelectionRect;
+            painter.BeginPath();
+            painter.MoveTo(area.min);
+            painter.LineTo(new Vector2(area.xMax, area.yMin));
+            painter.LineTo(area.max);
+            painter.LineTo(new Vector2(area.xMin, area.yMax));
+            painter.ClosePath();
+            painter.Fill();
+            painter.Stroke();
         }
 
         private void OnWheel(WheelEvent evt)
@@ -639,9 +784,11 @@ namespace Constellation.Editor.UI
                 Frame();
                 evt.StopPropagation();
             }
-            else if (evt.keyCode == KeyCode.Escape && _highlightTrigger == HighlightTrigger.Click)
+            else if (evt.keyCode == KeyCode.Escape)
             {
-                SetHovered(null, null, null);
+                ClearSelection();
+                if (_highlightTrigger == HighlightTrigger.Click)
+                    SetHovered(null, null, null);
                 evt.StopPropagation();
             }
         }
@@ -758,6 +905,7 @@ namespace Constellation.Editor.UI
                 else
                     DrawStar(painter, body, item);
             }
+            DrawSelection(painter);
         }
 
         // ---------- Zones ----------
@@ -1432,7 +1580,8 @@ namespace Constellation.Editor.UI
                 return;
             }
             ShowCard(null);
-            _infoLabel.text = hovered?.Info ?? _hoveredLink?.Info ?? zone?.Info ?? _model.Summary;
+            _infoLabel.text = hovered?.Info ?? _hoveredLink?.Info ?? zone?.Info
+                ?? (_selected.Count > 1 ? Tr("map.selected", _selected.Count) : _model.Summary);
         }
 
         /// <summary>The card of an asset in place of the plain label, or the label again (null).</summary>
@@ -1499,6 +1648,11 @@ namespace Constellation.Editor.UI
         {
             foreach ((string input, string action) control in _model.Controls)
             {
+                if (control.input == "help.pan" && Application.platform == RuntimePlatform.OSXEditor)
+                {
+                    yield return ("help.pan.mac", control.action);
+                    continue;
+                }
                 if (_highlightTrigger == HighlightTrigger.Click)
                 {
                     if (control.input == "help.click")

@@ -221,6 +221,10 @@ menu.show_links,Show links
 menu.show_impact,Show impact
 menu.show_constellation,Show constellation
 menu.show_path_with,Show path with {0}
+menu.path_between,Show path between two elements
+menu.path_between_two,Show path between {0} and {1}
+menu.path_from,Show path between {0} and
+menu.entry_point,Entry point (what it uses does not count in the grade)
 menu.expand,Expand
 menu.collapse,Collapse {0}
 menu.hide_zones,Hide zones
@@ -230,8 +234,15 @@ help.show,Show the mouse and keyboard controls
 help.hide,Hide the controls
 help.wheel,Wheel
 help.wheel.action,zoom
-help.drag,Drag
-help.drag.action,pan · move and pin an item
+help.pan,Alt + drag / middle button
+help.pan.mac,Option + drag / middle button
+help.pan.action,move around
+help.drag,Drag the background
+help.drag.action,select several items
+help.drag_item,Drag an item
+help.drag_item.action,"move and pin it, with the rest of the selection"
+help.shift_click,Shift + click
+help.shift_click.action,"add to the selection, or remove from it"
 help.click,Click
 help.click.ping,ping in the Project window
 help.click.highlight,highlight its direct links (stays) · ping it
@@ -248,6 +259,7 @@ help.right_click,Right-click
 help.right_click.action,menu
 help.frame,F
 help.frame.action,frame
+map.selected,{0} items selected
 build.excluded,Not in build
 build.included,In build
 legend.hidden_links,Links not shown
@@ -343,7 +355,16 @@ architecture.why,"Each score goes from 0 (worst) to 100 (best). How the {0} type
 architecture.priorities,Look at these first
 architecture.priorities.tooltip,Measured by grading the project again without the links of each suspect. In this order: each one is the worst left once those above are untangled. The points are the most it could bring.
 architecture.gain,up to +{0} points
-architecture.part,{0:0}% of it
+architecture.part,{0:0.#}% of it
+architecture.part.tiny,under 0.1% of it
+architecture.spread,"No type is responsible on its own: it is spread over many. The heaviest ones, if any:"
+architecture.priorities.spread,"No type weighs much on its own: the problem is spread over the project. These are the heaviest, each measured alone."
+architecture.folders,Loops between folders: links to cut ({0})
+architecture.folders.why,"These links go against the main direction between two folders, and close loops. Cutting all of them would bring the types in loops from {0} to {1}: only loops inside a folder would be left. A suggestion: check that the direction makes sense."
+architecture.folders.cut,{0} → {1} — links to cut: {2} (the other way: {3})
+architecture.entry_points,Entry points left out ({0})
+architecture.entry_points.why,What these types use does not count in the grade; what uses them still does. Right-click one to count it again.
+architecture.entry_points.gone,{0} no longer exists: remove
 architecture.no_cause,No element stands out.
 architecture.circularity,{0} of {1} types are in a loop
 architecture.propagation,a change to a type can reach {0} of the others on average

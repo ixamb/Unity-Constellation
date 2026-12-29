@@ -314,7 +314,8 @@ namespace Constellation.Editor.UI
                 _architecture = ArchitectureScore.Compute(graph,
                     node => node.InScope && node.Path.StartsWith("Assets/", System.StringComparison.Ordinal)
                             && !node.Path.Contains("/Plugins/") && !node.Path.Contains("/Tests/") && assemblies.IsRuntime(node) == true,
-                    ConstellationRules.Get().Any(r => r.IsComplete) ? rules.Violations.Keys : null);
+                    ConstellationRules.Get().Any(r => r.IsComplete) ? rules.Violations.Keys : null,
+                    new HashSet<string>(ConstellationRules.GetEntryPoints()));
                 _architectureRevision = ConstellationIndex.Revision;
                 _architectureRules = rules;
                 _architectureLanguage = Localization.Current;
@@ -322,7 +323,7 @@ namespace Constellation.Editor.UI
             return _architecture;
         }
 
-        private void AddArchitecture(ArchitectureReport report)
+        private void AddArchitecture(DependencyGraph graph, ArchitectureReport report)
         {
             if (report.TypeCount == 0)
                 return;
@@ -345,10 +346,14 @@ namespace Constellation.Editor.UI
             {
                 Foldout first = new() { text = Tr("architecture.priorities"), value = true };
                 first.tooltip = Tr("architecture.priorities.tooltip");
+                if (report.IsSpread)
+                    AddNote(first, Tr("architecture.priorities.spread"));
                 foreach (ArchitectureCause cause in report.Priorities)
                     first.Add(CreateCause(cause, cause.Gain > 0 ? Tr("architecture.gain", cause.Gain) : null));
                 section.Add(first);
             }
+            AddFolderKnots(graph, section, report);
+            AddEntryPoints(graph, section);
             foreach (CriterionScore criterion in report.Criteria)
             {
                 Foldout details = new()
@@ -357,17 +362,76 @@ namespace Constellation.Editor.UI
                     value = false,
                 };
                 AddScore(details, criterion.Score, criterion.Score.HasValue ? $"{criterion.Score}/100" : "–");
+                if (criterion.IsSpread)
+                    AddNote(details, Tr("architecture.spread"));
+                else if (criterion.Causes.Count == 0)
+                    AddNote(details, Tr("architecture.no_cause"));
                 foreach (ArchitectureCause cause in criterion.Causes)
-                    details.Add(CreateCause(cause, Tr("architecture.part", 100 * cause.Part)));
-                if (criterion.Causes.Count == 0)
-                {
-                    Label none = new(Tr("architecture.no_cause"));
-                    none.AddToClassList("cst-more");
-                    details.Add(none);
-                }
+                    details.Add(CreateCause(cause, cause.Part < 0.001 ? Tr("architecture.part.tiny") : Tr("architecture.part", 100 * cause.Part)));
                 section.Add(details);
             }
             _content.Add(section);
+        }
+
+        private static void AddNote(VisualElement parent, string text)
+        {
+            Label note = new(text) { style = { whiteSpace = WhiteSpace.Normal } };
+            note.AddToClassList("cst-more");
+            parent.Add(note);
+        }
+
+        private void AddFolderKnots(DependencyGraph graph, VisualElement section, ArchitectureReport report)
+        {
+            if (report.FolderKnots.Count == 0)
+                return;
+            Foldout list = new() { text = Tr("architecture.folders", report.FolderKnots.Sum(k => k.ToCut.Count)), value = true };
+            AddNote(list, Tr("architecture.folders.why", report.InLoops, report.InLoopsAfterCuts));
+            foreach (FolderKnot knot in report.FolderKnots.Take(MaxChildrenShown))
+            {
+                Foldout entry = new()
+                {
+                    text = Tr("architecture.folders.cut", Short(knot.From), Short(knot.To), knot.ToCut.Count, knot.Opposite),
+                    value = false,
+                };
+                foreach (Edge link in knot.ToCut.Take(MaxChildrenShown))
+                {
+                    graph.TryGetNode(link.SourceId, out Node source);
+                    graph.TryGetNode(link.TargetId, out Node target);
+                    entry.Add(CreateRow(source, link, LinkDirection.Dependencies, new Ancestry(null, null), target));
+                }
+                if (knot.ToCut.Count > MaxChildrenShown)
+                    AddNote(entry, Tr("count.more", knot.ToCut.Count - MaxChildrenShown));
+                list.Add(entry);
+            }
+            if (report.FolderKnots.Count > MaxChildrenShown)
+                AddNote(list, Tr("count.more", report.FolderKnots.Count - MaxChildrenShown));
+            section.Add(list);
+
+            static string Short(string folder) => folder.StartsWith("Assets/", System.StringComparison.Ordinal) ? folder.Substring(7) : folder;
+        }
+
+        /// <summary>What the grade leaves out, always shown: a grade must not look better than it is.</summary>
+        private void AddEntryPoints(DependencyGraph graph, VisualElement section)
+        {
+            IReadOnlyList<string> ids = ConstellationRules.GetEntryPoints();
+            if (ids.Count == 0)
+                return;
+            Foldout list = new() { text = Tr("architecture.entry_points", ids.Count), value = false };
+            AddNote(list, Tr("architecture.entry_points.why"));
+            foreach (string id in ids)
+            {
+                if (graph.TryGetNode(id, out Node node))
+                {
+                    list.Add(CreateRow(node, null, LinkDirection.Dependencies, new Ancestry(null, null)));
+                    continue;
+                }
+                list.Add(new Button(() => ConstellationRules.ToggleEntryPoint(id))
+                {
+                    text = Tr("architecture.entry_points.gone", id.Substring(Node.CodeTypeIdPrefix.Length)),
+                    style = { alignSelf = Align.FlexStart },
+                });
+            }
+            section.Add(list);
         }
 
         /// <summary>Colored badge between the arrow and the title of a foldout, visible folded too.</summary>
@@ -401,7 +465,7 @@ namespace Constellation.Editor.UI
             // Only references written in an .asmdef of the project: Assembly-CSharp references the others by itself.
             List<(string from, string to)> references = ProblemAnalysis.FindUnusedReferences(graph, assemblies.GetAssembly,
                 assemblies.References.Where(r => ScriptAssemblies.GetDefinitionPath(r.from)?.StartsWith("Assets/", System.StringComparison.Ordinal) == true));
-            List<(Node node, int uses, int usedBy)> hubs = ProblemAnalysis.FindHubs(graph);
+            List<(Node node, int uses, int usedBy)> hubs = ProblemAnalysis.FindHubs(graph, entryPoints: new HashSet<string>(ConstellationRules.GetEntryPoints()));
             RuleReport rules = CheckRules(graph);
             _content.Add(new Button(() => ConstellationSettingsWindow.Open(SettingsScope.Lists))
             {
@@ -411,7 +475,7 @@ namespace Constellation.Editor.UI
             });
             if (ConstellationRules.Error != null)
                 AddMessage(ConstellationRules.Error);
-            AddArchitecture(GetArchitecture(graph, assemblies, rules));
+            AddArchitecture(graph, GetArchitecture(graph, assemblies, rules));
             if (missing.Count + cycles.Count + references.Count + hubs.Count + rules.Violations.Count + rules.Unmatched.Count == 0)
             {
                 AddMessage(Tr("diagnostics.nothing"));
@@ -835,6 +899,7 @@ namespace Constellation.Editor.UI
                 evt.menu.AppendAction(Tr("menu.show_asset_links"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Links));
                 evt.menu.AppendAction(Tr("menu.show_impact"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Impact));
                 AppendShowPath(evt.menu, node);
+                AppendEntryPoint(evt.menu, node);
                 evt.menu.AppendAction(Tr("menu.show_in_constellation"), _ => FocusOn(node.Id, scanIfNeeded: false, View.Constellation));
                 evt.menu.AppendAction(Tr("menu.select_in_project"), _ =>
                 {

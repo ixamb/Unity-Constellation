@@ -29,6 +29,9 @@ namespace Constellation.Editor.UI
     {
         public static readonly Color Background = new Color32(9, 12, 24, 255);
         public static readonly Color Highlight = new Color32(255, 230, 120, 255);
+
+        /// <summary>Items selected together on a map.</summary>
+        public static readonly Color Selection = new Color32(90, 170, 255, 255);
         public static readonly Color Unused = new Color32(239, 71, 111, 255);
 
         /// <summary>Links that break an architecture rule.</summary>

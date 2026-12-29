@@ -164,8 +164,11 @@ namespace Constellation.Editor.UI
         protected static void OpenViewOfSelection(View view) => OpenWindowOf(view).FocusOn(
             AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(Selection.activeObject)), scanIfNeeded: true, view);
 
+        /// <summary>One asset, and only one: the views show a single element.</summary>
         protected static bool IsAssetSelected()
         {
+            if (Selection.assetGUIDs.Length != 1)
+                return false;
             string path = AssetDatabase.GetAssetPath(Selection.activeObject);
             return !string.IsNullOrEmpty(path) && !AssetDatabase.IsValidFolder(path);
         }
@@ -203,6 +206,16 @@ namespace Constellation.Editor.UI
         {
             view = newView;
             Refresh();
+        }
+
+        /// <summary>"Entry point": what the type uses no longer counts in the diagnostics.</summary>
+        protected static void AppendEntryPoint(DropdownMenu menu, Node node)
+        {
+            if (!node.IsCodeType)
+                return;
+            menu.AppendAction(Tr("menu.entry_point"), _ => ConstellationRules.ToggleEntryPoint(node.Id),
+                _ => ConstellationRules.Error != null ? DropdownMenuAction.Status.Disabled
+                    : ConstellationRules.GetEntryPoints().Contains(node.Id) ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
         }
 
         /// <summary>"Show path with X": between this element and the one the window is centered on.</summary>

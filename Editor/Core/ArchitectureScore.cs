@@ -48,8 +48,24 @@ namespace Constellation.Editor.Core
 
         public string Fact { get; internal set; }
 
-        /// <summary>What weighs the most on it, first.</summary>
+        /// <summary>What weighs the most on it, first; empty when the score is 100.</summary>
         public List<ArchitectureCause> Causes { get; } = new();
+
+        /// <summary>No type accounts for much of it alone.</summary>
+        public bool IsSpread => Score < 100 && (Causes.Count == 0 || Causes[0].Part < ArchitectureScore.NotablePart);
+    }
+
+    /// <summary>Links from one folder to another that go against the main direction, and close loops.</summary>
+    public sealed class FolderKnot
+    {
+        public string From { get; internal set; }
+        public string To { get; internal set; }
+
+        /// <summary>Links from <see cref="From"/> to <see cref="To"/>.</summary>
+        public List<Edge> ToCut { get; } = new();
+
+        /// <summary>Number of links the other way.</summary>
+        public int Opposite { get; internal set; }
     }
 
     public sealed class ArchitectureReport
@@ -63,6 +79,16 @@ namespace Constellation.Editor.Core
 
         /// <summary>What to look at first, all criteria together: each one is the worst left once those before it are gone.</summary>
         public List<ArchitectureCause> Priorities { get; } = new();
+
+        /// <summary>No type weighs much on the grade alone: the priorities are the heaviest, each measured on its own.</summary>
+        public bool IsSpread { get; internal set; }
+
+        /// <summary>The links to cut, all of them, for no loop to go through several folders; the clearest first.</summary>
+        public List<FolderKnot> FolderKnots { get; } = new();
+
+        /// <summary>Types in loops now, and once those links are cut (loops inside a folder are left).</summary>
+        public int InLoops { get; internal set; }
+        public int InLoopsAfterCuts { get; internal set; }
 
         public string Grade => GetGrade(Score);
 
@@ -83,6 +109,12 @@ namespace Constellation.Editor.Core
         private const int MaxCauses = 5;
         private const int SuspectsPerCriterion = 10;
 
+        /// <summary>Part of a criterion from which a type counts as responsible for it.</summary>
+        internal const double NotablePart = 0.1;
+
+        /// <summary>Same for the whole grade, as a weighted share.</summary>
+        private const double NotableWeight = 0.02;
+
         // shortcut: weights and limits are a judgment, not a standard; set them again after grading several real projects.
         // Score: 100 up to "good", 0 from "bad" on, by share.
         private static readonly (double weight, double good, double bad)[] Scales =
@@ -96,16 +128,18 @@ namespace Constellation.Editor.Core
 
         private readonly struct Link
         {
-            public Link(int from, int to, bool isGlobal, bool breaksRule)
+            public Link(int from, int to, Edge edge, bool breaksRule)
             {
+                Edge = edge;
                 From = from;
                 To = to;
-                IsGlobal = isGlobal;
+                IsGlobal = edge.Has(EdgeKind.SingletonAccess) || edge.Has(EdgeKind.StaticAccess);
                 BreaksRule = breaksRule;
             }
 
             public readonly int From;
             public readonly int To;
+            public readonly Edge Edge;
             public readonly bool IsGlobal;
             public readonly bool BreaksRule;
         }
@@ -129,7 +163,7 @@ namespace Constellation.Editor.Core
         private readonly List<Link> _links = new();
         private readonly bool _hasRules;
 
-        private ArchitectureScore(DependencyGraph graph, Func<Node, bool> isIncluded, ICollection<Edge> violations)
+        private ArchitectureScore(DependencyGraph graph, Func<Node, bool> isIncluded, ICollection<Edge> violations, ICollection<string> entryPoints)
         {
             _nodes = graph.Nodes.Where(n => n.IsCodeType && isIncluded(n)).OrderBy(n => n.Id, StringComparer.Ordinal).ToList();
             _hasRules = violations != null;
@@ -138,20 +172,22 @@ namespace Constellation.Editor.Core
                 indexOf[_nodes[i].Id] = i;
             for (int i = 0; i < _nodes.Count; i++)
             {
+                if (entryPoints?.Contains(_nodes[i].Id) == true)
+                    continue; // meant to know everything; what uses it still counts
                 foreach (Edge edge in graph.GetOutgoing(_nodes[i].Id))
                 {
                     if (!indexOf.TryGetValue(edge.TargetId, out int target))
                         continue;
-                    _links.Add(new Link(i, target, edge.Has(EdgeKind.SingletonAccess) || edge.Has(EdgeKind.StaticAccess),
-                        _hasRules && violations.Contains(edge)));
+                    _links.Add(new Link(i, target, edge, _hasRules && violations.Contains(edge)));
                 }
             }
         }
 
         /// <param name="isIncluded">The code to grade (code types only are looked at).</param>
         /// <param name="violations">Links that break an architecture rule; null when the project has no rule.</param>
-        public static ArchitectureReport Compute(DependencyGraph graph, Func<Node, bool> isIncluded, ICollection<Edge> violations) =>
-            new ArchitectureScore(graph, isIncluded, violations).CreateReport();
+        /// <param name="entryPoints">Ids of the types that set everything up (composition root): what they use is not counted.</param>
+        public static ArchitectureReport Compute(DependencyGraph graph, Func<Node, bool> isIncluded, ICollection<Edge> violations,
+            ICollection<string> entryPoints = null) => new ArchitectureScore(graph, isIncluded, violations, entryPoints).CreateReport();
 
         private ArchitectureReport CreateReport()
         {
@@ -176,8 +212,9 @@ namespace Constellation.Editor.Core
                     continue;
                 score.Causes.AddRange(without
                     .Select(w => (index: w.Key, part: GetPart(c, now, w.Value)))
-                    .Where(w => w.part >= 0.1)
-                    .OrderByDescending(w => w.part).ThenBy(w => w.index).Take(MaxCauses)
+                    .Where(w => w.part > 1e-9)
+                    .OrderByDescending(w => w.part).ThenByDescending(w => (long)now.Uses[w.index].Count * now.Users[w.index].Count).ThenBy(w => w.index)
+                    .Take(MaxCauses)
                     .Select(w => new ArchitectureCause
                     {
                         Node = _nodes[w.index],
@@ -187,32 +224,195 @@ namespace Constellation.Editor.Core
                     }));
             }
 
-            // One at a time: once the worst is dealt with, those that were only tangled with it are no longer a problem.
-            // Ranked by what each one weighs even past the worst score, where the points no longer move.
-            HashSet<int> handled = new();
-            while (report.Priorities.Count < MaxCauses)
+            AddFolderKnots(report, now);
+
+            List<(int index, double weight)> ranked = Rank();
+            report.IsSpread = report.Score < 100 && (ranked.Count == 0 || ranked[0].weight < NotableWeight);
+            if (report.IsSpread)
             {
-                (int index, double weight) = without
-                    .Select(w => (w.Key, Scales.Select((s, c) => s.weight * (now.Shares[c] - w.Value.Shares[c]) / s.bad).Sum()))
-                    .OrderByDescending(w => w.Item2).ThenBy(w => w.Key).FirstOrDefault();
-                if (weight < 0.02)
-                    break;
+                foreach ((int index, double weight) in ranked.Take(MaxCauses))
+                    AddPriority(index, weight);
+                return report;
+            }
+
+            // One at a time: once the worst is dealt with, those that were only tangled with it are no longer a problem.
+            HashSet<int> handled = new();
+            while (report.Priorities.Count < MaxCauses && ranked.Count > 0 && ranked[0].weight >= NotableWeight)
+            {
+                (int index, double weight) = ranked[0];
+                AddPriority(index, weight);
+                handled.Add(index);
+                now = without[index];
+                without = GetSuspects(now).ToDictionary(s => s, s => Take(new HashSet<int>(handled) { s }));
+                ranked = Rank();
+            }
+            return report;
+
+            int GetGain(int index) => (int)Math.Round(GetTotal(without[index]) - total);
+
+            // By what each one weighs even past the worst score, where the points no longer move.
+            List<(int index, double weight)> Rank() => without
+                .Select(w => (index: w.Key, weight: Enumerable.Range(0, Scales.Length).Where(c => GetScore(c, now.Shares[c]) < 100).Sum(c => GetWeight(c, w.Value))))
+                .Where(w => w.weight > 1e-9)
+                .OrderByDescending(w => w.weight).ThenBy(w => w.index).ToList();
+
+            double GetWeight(int c, Measure next) => Scales[c].weight * (now.Shares[c] - next.Shares[c]) / Scales[c].bad;
+
+            void AddPriority(int index, double weight)
+            {
                 Measure next = without[index];
+                List<int> lowered = report.Criteria.Where(c => c.Score < 100).Select(c => (int)c.Criterion).ToList();
+                List<int> notable = lowered.Where(c => GetPart(c, now, next) >= NotablePart).ToList();
+                if (notable.Count == 0)
+                    notable = lowered.OrderByDescending(c => GetWeight(c, next)).Take(1).ToList();
                 report.Priorities.Add(new ArchitectureCause
                 {
                     Node = _nodes[index],
                     Part = weight,
                     Gain = (int)Math.Round(GetTotal(next) - GetTotal(now)),
-                    Fact = string.Join("; ", report.Criteria.Where(c => c.Score < 100 && GetPart((int)c.Criterion, now, next) >= 0.1)
-                        .Select(c => Describe(c.Criterion, index, now, next))),
+                    Fact = string.Join("; ", notable.Select(c => Describe((ArchitectureCriterion)c, index, now, next))),
                 });
-                handled.Add(index);
-                now = next;
-                without = GetSuspects(now).ToDictionary(s => s, s => Take(new HashSet<int>(handled) { s }));
             }
-            return report;
+        }
 
-            int GetGain(int index) => (int)Math.Round(GetTotal(without[index]) - total);
+        /// <summary>Groups of types in a loop, without those declared together in one file.</summary>
+        private IEnumerable<List<int>> FindLoops(List<int>[] uses) =>
+            ProblemAnalysis.FindKnots(uses).Where(knot => knot.Any(i => _nodes[i].Path != _nodes[knot[0]].Path));
+
+        /// <summary>
+        /// Few links often tie a large loop together, though no type is responsible alone. Puts the folders in the order
+        /// that leaves the fewest links going backwards: those are the ones to cut.
+        /// </summary>
+        private void AddFolderKnots(ArchitectureReport report, Measure now)
+        {
+            report.InLoops = report.InLoopsAfterCuts = now.InLoops;
+            string[] folders = _nodes.Select(n => n.Path.Substring(0, Math.Max(0, n.Path.LastIndexOf('/')))).ToArray();
+            int[] knotOf = new int[_nodes.Count]; // 0: in no loop
+            int knots = 0;
+            foreach (List<int> knot in FindLoops(now.Uses))
+            {
+                knots++;
+                foreach (int i in knot)
+                    knotOf[i] = knots;
+            }
+            Dictionary<(string from, string to), List<Link>> between = _links
+                .Where(l => knotOf[l.From] > 0 && knotOf[l.From] == knotOf[l.To] && folders[l.From] != folders[l.To])
+                .GroupBy(l => (folders[l.From], folders[l.To])).ToDictionary(g => g.Key, g => g.ToList());
+            if (between.Count == 0)
+                return;
+
+            Dictionary<string, int> rank = Order(between);
+            List<int>[] uses = Enumerable.Range(0, _nodes.Count).Select(i => now.Uses[i].Where(t => knotOf[i] > 0 && knotOf[i] == knotOf[t]
+                && (folders[i] == folders[t] || rank[folders[i]] < rank[folders[t]])).ToList()).ToArray();
+            // The order is a guess, on folders: keep the links that can come back without closing a loop, largest groups first.
+            foreach (((string from, string to) key, List<Link> links) in between.Where(b => rank[b.Key.from] > rank[b.Key.to])
+                         .OrderByDescending(b => b.Value.Count).ThenBy(b => b.Key.from, StringComparer.Ordinal).ThenBy(b => b.Key.to, StringComparer.Ordinal)
+                         .Select(b => (b.Key, b.Value)))
+            {
+                List<Link> toCut = links.Where(l => IsReachable(uses, l.To, l.From)).ToList();
+                // Those left may still close a loop together: one at a time.
+                foreach (Link link in links.Except(toCut).ToList())
+                {
+                    if (IsReachable(uses, link.To, link.From))
+                        toCut.Add(link);
+                    else
+                        uses[link.From].Add(link.To);
+                }
+                if (toCut.Count == 0)
+                    continue;
+                FolderKnot found = new() { From = key.from, To = key.to, Opposite = between.TryGetValue((key.to, key.from), out List<Link> back) ? back.Count : 0 };
+                found.ToCut.AddRange(toCut.Select(l => l.Edge));
+                report.FolderKnots.Add(found);
+            }
+            report.FolderKnots.Sort((a, b) => a.ToCut.Count * (b.Opposite + 1) != b.ToCut.Count * (a.Opposite + 1)
+                ? (a.ToCut.Count * (b.Opposite + 1)).CompareTo(b.ToCut.Count * (a.Opposite + 1))
+                : string.CompareOrdinal(a.From + a.To, b.From + b.To));
+            report.InLoopsAfterCuts = FindLoops(uses).Sum(k => k.Count);
+        }
+
+        private static bool IsReachable(List<int>[] uses, int start, int goal)
+        {
+            bool[] seen = new bool[uses.Length];
+            seen[start] = true;
+            Stack<int> pending = new();
+            pending.Push(start);
+            while (pending.Count > 0)
+            {
+                foreach (int used in uses[pending.Pop()])
+                {
+                    if (used == goal)
+                        return true;
+                    if (seen[used])
+                        continue;
+                    seen[used] = true;
+                    pending.Push(used);
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Users first, used last, with few links going backwards (greedy order of Eades, Lin and Smyth: folders that use
+        /// nothing go last, folders nothing uses go first, then the one that uses the most for what uses it), then each folder moved to its best place until nothing improves.
+        /// </summary>
+        private static Dictionary<string, int> Order(Dictionary<(string from, string to), List<Link>> between)
+        {
+            HashSet<string> left = new(between.Keys.SelectMany(k => new[] { k.from, k.to }), StringComparer.Ordinal);
+            Dictionary<string, List<(string other, int count)>> outgoing = left.ToDictionary(f => f, _ => new List<(string, int)>());
+            Dictionary<string, List<(string other, int count)>> incoming = left.ToDictionary(f => f, _ => new List<(string, int)>());
+            Dictionary<string, int> uses = left.ToDictionary(f => f, _ => 0), usedBy = left.ToDictionary(f => f, _ => 0);
+            foreach (((string from, string to) key, List<Link> links) in between.Select(b => (b.Key, b.Value)))
+            {
+                outgoing[key.from].Add((key.to, links.Count));
+                incoming[key.to].Add((key.from, links.Count));
+                uses[key.from] += links.Count;
+                usedBy[key.to] += links.Count;
+            }
+            Dictionary<string, int> rank = new(StringComparer.Ordinal);
+            int first = 0, last = int.MaxValue;
+            while (left.Count > 0)
+            {
+                string next = left.OrderByDescending(f => uses[f] == 0 ? int.MaxValue : usedBy[f] == 0 ? int.MaxValue - 1 : uses[f] - usedBy[f])
+                    .ThenBy(f => f, StringComparer.Ordinal).First();
+                rank[next] = uses[next] == 0 ? last-- : first++;
+                left.Remove(next);
+                foreach ((string other, int count) in outgoing[next])
+                    usedBy[other] -= count;
+                foreach ((string other, int count) in incoming[next])
+                    uses[other] -= count;
+            }
+
+            const int MaxPasses = 20;
+            List<string> order = rank.OrderBy(r => r.Value).Select(r => r.Key).ToList();
+            bool improved = true;
+            for (int pass = 0; pass < MaxPasses && improved; pass++)
+            {
+                improved = false;
+                foreach (string folder in order.ToList())
+                {
+                    int old = order.IndexOf(folder);
+                    order.RemoveAt(old);
+                    Dictionary<string, int> change = new(StringComparer.Ordinal); // links going backwards, once the folder is after this one
+                    foreach ((string other, int count) in outgoing[folder])
+                        change[other] = change.GetValueOrDefault(other) + count;
+                    foreach ((string other, int count) in incoming[folder])
+                        change[other] = change.GetValueOrDefault(other) - count;
+                    int backwards = 0, least = 0, best = 0, atOld = 0;
+                    for (int i = 0; i < order.Count; i++)
+                    {
+                        backwards += change.GetValueOrDefault(order[i]);
+                        if (i + 1 == old)
+                            atOld = backwards;
+                        if (backwards < least)
+                            (least, best) = (backwards, i + 1);
+                    }
+                    improved |= least < atOld;
+                    order.Insert(least < atOld ? best : old, folder);
+                }
+            }
+            for (int i = 0; i < order.Count; i++)
+                rank[order[i]] = i;
+            return rank;
         }
 
         private static double GetPart(int criterion, Measure now, Measure without) =>
@@ -261,10 +461,8 @@ namespace Constellation.Editor.Core
             }
 
             int largest = 0;
-            foreach (List<int> knot in ProblemAnalysis.FindKnots(uses))
+            foreach (List<int> knot in FindLoops(uses))
             {
-                if (knot.All(i => _nodes[i].Path == _nodes[knot[0]].Path)) // a single type, or types declared together
-                    continue;
                 measure.InLoops += knot.Count;
                 largest = Math.Max(largest, knot.Count);
                 foreach (int i in knot)

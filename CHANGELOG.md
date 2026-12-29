@@ -2,6 +2,15 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.41.0] - 2026-12-29
+
+- Added: on the maps, drag the background to select several elements, or Shift + click them; dragging one moves them all. Right-click the selection for the path between its elements.
+- Changed: to move around a map, drag with the middle button, or hold Alt (Option on macOS), as in the Scene view. Dragging the background no longer does it.
+- Fixed: with several assets selected in the Project window, **Show Links**, **Constellation**, **Impact** and **Circular Dependencies** are grayed out instead of using only the first one.
+- Fixed: on a large project, **Diagnostics** named no element: each type weighed too little to be shown. The heaviest are now always listed for a criterion under 100, with a note when the problem is spread over many types.
+- Added: **Loops between folders** lists the links to cut so that no loop goes through several folders.
+- Added: right-click a type and choose **Entry point** for a composition root or a bootstrapper: what it uses no longer counts in the grade nor in the highly connected types. What uses it still does.
+
 ## [1.40.1] - 2026-12-28
 
 - Changed: in **Diagnostics**, the architecture grade and the score of each criterion are colored badges, from red to green.
