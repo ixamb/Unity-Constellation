@@ -18,6 +18,12 @@ older versions) and enter:
 https://github.com/ixamb/Unity-Constellation.git
 ```
 
+To stay on a given version, add its [tag](https://github.com/ixamb/Unity-Constellation/tags):
+
+```
+https://github.com/ixamb/Unity-Constellation.git#v2.0.0
+```
+
 The package declares Unity 2022.3 as its minimum version. It is developed on Unity 6.
 
 ## Quick start
