@@ -31,6 +31,15 @@ namespace Constellation.Editor.Core
         public List<(ArchitectureRule rule, string side)> Unmatched { get; } = new();
     }
 
+    /// <summary>What the diagnostics are about: the whole project, or one part of it.</summary>
+    public enum ProjectPart
+    {
+        Project,
+        Assembly,
+        Namespace,
+        Folder,
+    }
+
     /// <summary>Checks <see cref="ArchitectureRule"/>s on direct links. Pure C#.</summary>
     public static class ArchitectureRules
     {
@@ -64,8 +73,9 @@ namespace Constellation.Editor.Core
         }
 
         /// <summary>What a side of a rule can name: the folders, assemblies and namespaces of the scanned elements, sorted.</summary>
+        /// <param name="ownOnly">Leaves out the packages and the "Plugins" folders.</param>
         public static (List<string> folders, List<string> assemblies, List<string> namespaces) GetNames(DependencyGraph graph,
-            Func<Node, string> assemblyOf)
+            Func<Node, string> assemblyOf, bool ownOnly = false)
         {
             SortedSet<string> folders = new SortedSet<string>(StringComparer.Ordinal);
             SortedSet<string> assemblies = new SortedSet<string>(StringComparer.Ordinal);
@@ -78,12 +88,15 @@ namespace Constellation.Editor.Core
                     name = name.Substring(0, Math.Max(name.LastIndexOf(separator), 0));
             }
 
-            foreach (Node node in graph.Nodes.Where(n => n.InScope && (ScanScopes.IsUnderAssets(n.Path) || ScanScopes.IsUnderPackages(n.Path))))
+            foreach (Node node in graph.Nodes.Where(n => n.InScope && (ScanScopes.IsUnderAssets(n.Path) || ScanScopes.IsUnderPackages(n.Path))
+                         && (!ownOnly || ScanScopes.IsOwn(n.Path))))
             {
                 AddWithParents(folders, node.Path.Substring(0, node.Path.LastIndexOf('/')), '/');
                 if (node.Kind != NodeKind.Script)
                     continue;
-                AddWithParents(namespaces, CodeNamespaces.GetNamespace(node.ClassName), '.');
+                string ns = CodeNamespaces.GetNamespace(node.ClassName);
+                if (!IsPlatform(ns)) // "System.Runtime.CompilerServices.IsExternalInit", added for the compiler
+                    AddWithParents(namespaces, ns, '.');
                 string assembly = assemblyOf(node);
                 if (assembly != null && !assembly.StartsWith("(", StringComparison.Ordinal)) // "(no assembly)"
                     assemblies.Add(assembly);
@@ -91,19 +104,27 @@ namespace Constellation.Editor.Core
             return (folders.ToList(), assemblies.ToList(), namespaces.ToList());
         }
 
+        private static bool IsPlatform(string ns) =>
+            new[] { "System", "Unity", "UnityEngine", "UnityEditor" }.Any(root => IsInside(ns, root, '.'));
+
         private static HashSet<string> Select(DependencyGraph graph, string name, Func<Node, string> assemblyOf)
         {
             name = name.Trim().TrimEnd('/');
             bool isPath = name == "Assets" || name == "Packages" || name.Contains('/');
-            bool Matches(Node node)
-            {
-                if (isPath)
-                    return IsInside(node.Path, name, '/');
-                return node.Kind == NodeKind.Script
-                    && (assemblyOf(node) == name || IsInside(CodeNamespaces.GetNamespace(node.ClassName), name, '.'));
-            }
+            bool Matches(Node node) => isPath
+                ? IsIn(node, ProjectPart.Folder, name, assemblyOf)
+                : IsIn(node, ProjectPart.Assembly, name, assemblyOf) || IsIn(node, ProjectPart.Namespace, name, assemblyOf);
             return new HashSet<string>(graph.Nodes.Where(Matches).Select(n => n.Id), StringComparer.Ordinal);
         }
+
+        /// <summary>Whether an element is in a folder, an assembly or a namespace, with those inside it.</summary>
+        public static bool IsIn(Node node, ProjectPart part, string name, Func<Node, string> assemblyOf) => part switch
+        {
+            ProjectPart.Folder => IsInside(node.Path, name, '/'),
+            ProjectPart.Assembly => node.Kind == NodeKind.Script && assemblyOf(node) == name,
+            ProjectPart.Namespace => node.Kind == NodeKind.Script && IsInside(CodeNamespaces.GetNamespace(node.ClassName), name, '.'),
+            _ => true,
+        };
 
         private static bool IsInside(string path, string parent, char separator) =>
             path != null && path.StartsWith(parent, StringComparison.Ordinal)

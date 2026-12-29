@@ -627,9 +627,16 @@ namespace Constellation.Editor.UI
             }
             else if (_panning)
             {
-                _pan += position - _lastPointer;
+                Vector2 move = position - _lastPointer;
+                _pan += move;
                 _lastPointer = position;
-                Redraw();
+                foreach (List<(float x, float y)> outline in _zoneOutlines.Values)
+                {
+                    for (int i = 0; i < outline.Count; i++)
+                        outline[i] = (outline[i].x + move.x, outline[i].y + move.y);
+                }
+                PlaceZoneLabels();
+                Repaint();
             }
             else if (_selecting)
             {
@@ -802,7 +809,7 @@ namespace Constellation.Editor.UI
             _hoveredLink = link;
             UpdatePathToCenter();
             UpdateInfo();
-            Redraw();
+            Repaint();
         }
 
         /// <summary>
@@ -842,14 +849,40 @@ namespace Constellation.Editor.UI
             Redraw();
         }
 
+        /// <summary>After the items or the zoom changed.</summary>
         private void Redraw()
         {
             UpdateZoneOutlines();
+            Repaint();
+        }
+
+        /// <summary>When every item stays where it is around the others: the outlines of the zones are still right.</summary>
+        private void Repaint()
+        {
             MarkDirtyRepaint();
             UpdateLabels();
         }
 
         // ---------- Drawing ----------
+
+        /// <summary>Whether something drawn within this rectangle can be seen; what cannot is left out, large maps depend on it.</summary>
+        private bool IsOnScreen(Rect area) =>
+            !(area.xMax < 0f || area.yMax < 0f || area.xMin > contentRect.width || area.yMin > contentRect.height);
+
+        /// <summary>With the glow and the rings around the item.</summary>
+        private bool IsOnScreen(ForceLayout.Body body)
+        {
+            Rect bounds = GetScreenBounds(body);
+            return IsOnScreen(Inflate(bounds, bounds.height * 1.1f + 30f));
+        }
+
+        /// <summary>With the name beside or under the item: its width is not known, so a generous guess.</summary>
+        private bool IsLabelOnScreen(ForceLayout.Body body, MapItem item)
+        {
+            Rect bounds = Inflate(GetScreenBounds(body), 30f);
+            float room = item.Label.Length * 12f + MapModelBuilder.GetAssemblyBadgeRoom(item.AssemblyBadge);
+            return IsOnScreen(new Rect(bounds.x - room, bounds.y, bounds.width + room * 2f, bounds.height));
+        }
 
         /// <summary>An item or a link is hovered: the rest of the map is dimmed.</summary>
         private bool IsFocused => _hoveredId != null || _hoveredLink != null;
@@ -883,7 +916,7 @@ namespace Constellation.Editor.UI
 
             foreach (ForceLayout.Body body in _simulation.Bodies)
             {
-                if (_items[body.Id].IsCluster)
+                if (_items[body.Id].IsCluster && IsOnScreen(body))
                     DrawNebula(painter, body, _items[body.Id]);
             }
 
@@ -895,7 +928,7 @@ namespace Constellation.Editor.UI
             if (_hoveredLink != null)
                 DrawLink(painter, _hoveredLink); // on top of the others
 
-            foreach (ForceLayout.Body body in _simulation.Bodies.OrderBy(b => IsHighlighted(b.Id)))
+            foreach (ForceLayout.Body body in _simulation.Bodies.Where(IsOnScreen).OrderBy(b => IsHighlighted(b.Id)))
             {
                 MapItem item = _items[body.Id];
                 if (item.IsCluster)
@@ -988,6 +1021,16 @@ namespace Constellation.Editor.UI
         {
             if (!_zoneOutlines.TryGetValue(zone.Id, out List<(float x, float y)> outline) || outline.Count < 3)
                 return;
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            foreach ((float x, float y) in outline)
+            {
+                minX = Math.Min(minX, x);
+                minY = Math.Min(minY, y);
+                maxX = Math.Max(maxX, x);
+                maxY = Math.Max(maxY, y);
+            }
+            if (!IsOnScreen(Inflate(Rect.MinMaxRect(minX, minY, maxX, maxY), 10f)))
+                return;
 
             bool hovered = zone.Id == _hoveredZoneId;
             bool highlighted = IsZoneHighlighted(zone);
@@ -1030,6 +1073,10 @@ namespace Constellation.Editor.UI
         private void DrawLink(Painter2D painter, MapLink link)
         {
             if (!TryGetLinkCurve(link, out Vector2 start, out Vector2 control, out Vector2 tip))
+                return;
+            // The curve stays within its three points; the margin is for the strands and the arrowhead.
+            Vector2 min = Vector2.Min(start, Vector2.Min(control, tip)), max = Vector2.Max(start, Vector2.Max(control, tip));
+            if (!IsOnScreen(Inflate(Rect.MinMaxRect(min.x, min.y, max.x, max.y), 40f)))
                 return;
 
             bool onPath = _hoveredLink == null && _pathLinks.Contains(link);
@@ -1455,7 +1502,7 @@ namespace Constellation.Editor.UI
                 Label zoneLabel = _zoneLabels[zone.Id];
                 // A tab on the outline, at the size of node labels; zoomed far out, it would cover much of the
                 // zone, so it is hidden.
-                bool visible = TryGetZoneLabelRect(zone, out Rect rect) && _zoom >= MinZoneLabelZoom;
+                bool visible = TryGetZoneLabelRect(zone, out Rect rect) && _zoom >= MinZoneLabelZoom && IsOnScreen(rect);
                 zoneLabel.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
                 if (!visible)
                     continue;
@@ -1472,6 +1519,15 @@ namespace Constellation.Editor.UI
             {
                 MapItem item = _items[body.Id];
                 Label label = _labels[body.Id];
+                if (!IsLabelOnScreen(body, item))
+                {
+                    label.style.display = DisplayStyle.None;
+                    if (_kindLetters.TryGetValue(body.Id, out Label hiddenLetter))
+                        hiddenLetter.style.display = DisplayStyle.None;
+                    if (_badges.TryGetValue(body.Id, out Label hiddenBadge))
+                        hiddenBadge.style.display = DisplayStyle.None;
+                    continue;
+                }
                 bool highlighted = IsHighlighted(body.Id);
                 if (_badges.TryGetValue(body.Id, out Label badge))
                     PlaceBadge(badge, body, item, highlighted);

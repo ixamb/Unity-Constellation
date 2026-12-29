@@ -2,6 +2,30 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.45.0] - 2026-12-29
+
+- Added: **Diagnostics** can be limited to one assembly, namespace or folder, picked in a searchable list: the grade, the
+  priorities and every list are then about that part only. Packages and `Plugins` folders are left out.
+- Added: from 10 to 29 types, an indicative architecture grade, in gray. The check in CI still needs 30 types.
+
+## [1.44.1] - 2026-12-29
+
+- Changed: in **Diagnostics**, each part of the architecture grade has its own frame. *Look at these first* and *Where the
+  problem is* stand out with a color.
+
+## [1.44.0] - 2026-12-29
+
+- Added: **Diagnostics** shows where the architecture problem is, folder by folder, down to the types of a folder.
+
+## [1.43.0] - 2026-12-29
+
+- Added: **Diagnostics** compares the architecture grade with the one of the reference saved in **Changes**, criterion by criterion.
+- Added: `-constellationMinimumScore` makes the check in CI fail under a given architecture score. The score is always in its log.
+
+## [1.42.1] - 2026-12-29
+
+- Changed: large maps respond faster. Only what is on screen is drawn, and moving around no longer computes the zones again.
+
 ## [1.42.0] - 2026-12-29
 
 - Added: right-click an entry of **Diagnostics** to ignore it, or all those of the same element. The check in CI ignores it too. The list is shared in `ProjectSettings/ConstellationRules.json`, and **Ignored** lists them with a way back.

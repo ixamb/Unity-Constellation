@@ -57,6 +57,10 @@ window. The gear opens the settings of that window; **Window > Constellation > S
 
 ### Diagnostics
 
+The bar at the top chooses what is diagnosed: the whole project, or one assembly, namespace or folder. For a part, the
+grade counts only the links inside it. The lists keep the problems that start in it, and the loops that go through it. Packages and
+`Plugins` folders are not offered, and never count in a part.
+
 - **Architecture**: a grade from A to E for the way the types of your game code depend on each other. See
   [below](#architecture-grade).
 - **Broken rules**: links that your [architecture rules](#architecture-rules) forbid.
@@ -85,6 +89,10 @@ its points are the most that untangling it could bring. They are in order: each 
 are dealt with. On a large project the problem is often spread over many types: the heaviest are still listed, each
 measured alone, with a note that says so.
 
+**Where the problem is** gives the share of the problem each folder holds, next to its share of
+the types. A folder with few types and much of the problem is the one to start with. Unfold a folder for its subfolders, and
+the last one for its heaviest types. From 30 types on, a folder also has a score of its own, for the links inside it.
+
 **Loops between folders** lists the links to cut so that no loop goes through several folders. It puts the folders in the
 order that leaves few links going backwards; it is a suggestion, not always the shortest list.
 
@@ -93,8 +101,12 @@ list and choose **Entry point**: what it uses no longer counts in the grade nor 
 uses it still does. An entry point is never among the elements to look at first. **Diagnostics** always lists
 the types left out this way, with what uses them. Its loops stay under *Circular dependencies*.
 
+**Following the grade**: save a reference in the **Changes** view. The grade then shows the difference since that scan, for
+each criterion. The reference is graded with the current rules and entry points, so only changes in the code count.
+
 These are shares of the project, not totals. The weights and limits are a judgment, not a standard: follow the grade of
-one project over time rather than comparing projects. Under 30 types, there is no grade.
+one project over time rather than comparing projects. From 10 to 29 types, the grade is gray and only
+an indication: a single link can change it a lot. Under 10 types, there is none.
 
 ## Architecture rules
 
@@ -122,13 +134,14 @@ Unity -batchmode -nographics -quit -projectPath . -logFile - \
 |---|---|
 | 0 | Nothing wrong |
 | 1 | The check could not run |
-| 2 | Broken rules, rules that match nothing, or missing references |
+| 2 | Broken rules, rules that match nothing, missing references, or an architecture score under the minimum |
 
 Each problem is a line of the log that starts with `[Constellation]`. Those ignored in **Diagnostics** do not count.
 
 | Option | Effect |
 |---|---|
 | `-constellationRulesOnly` | Ignore missing references |
+| `-constellationMinimumScore 60` | Fail when the [architecture score](#architecture-grade) is under this number, from 0 to 100. Under 30 types there is no score, and nothing fails |
 | `-constellationScope packages` | Also scan the packages |
 | `-constellationExcludePlugins` | Leave the `Plugins` folders out |
 

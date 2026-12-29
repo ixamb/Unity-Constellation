@@ -833,5 +833,19 @@ namespace Constellation.Tests.Tests.Editor
             Assert.IsEmpty(plain.Zones);
             Assert.AreEqual(0, plainLayout.GroupCount);
         }
+
+        [Test]
+        public void Outline_IsTheHullOfEveryCircle()
+        {
+            Random random = new Random(5);
+            for (int round = 0; round < 20; round++)
+            {
+                List<(float x, float y, float radius)> circles = Enumerable.Range(0, 1 + round * 10)
+                    .Select(_ => ((float)random.NextDouble() * 900f, (float)random.NextDouble() * 500f, 10f + random.Next(4) * 15f)).ToList();
+                List<(float x, float y)> points = circles.SelectMany(c => Enumerable.Range(0, 12).Select(i => i * 2.0 * Math.PI / 12)
+                    .Select(a => (c.x + (float)Math.Cos(a) * c.radius, c.y + (float)Math.Sin(a) * c.radius))).ToList();
+                CollectionAssert.AreEqual(ZoneOutline.ConvexHull(points), ZoneOutline.Around(circles));
+            }
+        }
     }
 }

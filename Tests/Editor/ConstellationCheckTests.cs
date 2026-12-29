@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using Constellation.Editor.Core;
 using Constellation.Editor.Export;
+using Constellation.Editor.Index;
 using NUnit.Framework;
 
 namespace Constellation.Tests.Tests.Editor
@@ -37,6 +39,39 @@ namespace Constellation.Tests.Tests.Editor
             Assert.AreEqual(1, ConstellationCheck.Describe(graph, report, true, ignored).Count, "only the rule that checks nothing is left");
 
             Assert.IsEmpty(ConstellationCheck.Describe(new DependencyGraph(), new RuleReport(), includeMissing: true));
+        }
+
+        [Test]
+        public void MinimumScore_IsReadAndChecked()
+        {
+            Assert.IsNull(ConstellationCheck.ReadMinimumScore(new[] { "-batchmode" }));
+            Assert.AreEqual(60, ConstellationCheck.ReadMinimumScore(new[] { "-constellationMinimumScore", "60" }));
+            foreach (string[] wrong in new[] { new[] { "-constellationMinimumScore" }, new[] { "-constellationMinimumScore", "B" }, new[] { "-constellationMinimumScore", "101" } })
+                Assert.Throws<ArgumentException>(() => ConstellationCheck.ReadMinimumScore(wrong));
+
+            DependencyGraph graph = new DependencyGraph();
+            for (int i = 0; i < ArchitectureScore.MinimumTypes; i++)
+            {
+                Assert.IsFalse(ConstellationCheck.IsUnder(ArchitectureScore.Compute(graph, _ => true, null), 100), "no grade yet");
+                graph.AddOrGetNode($"t{i}", $"Assets/T{i}.cs", NodeKind.Script, null, true).CodeType = CodeTypeKind.Class;
+                graph.AddEdge($"t{i}", "t0", EdgeKind.TypeUse);
+                graph.AddEdge("t0", $"t{i}", EdgeKind.TypeUse);
+            }
+            ArchitectureReport report = ArchitectureScore.Compute(graph, _ => true, null);
+            Assert.IsTrue(ConstellationCheck.IsUnder(report, report.Score + 1));
+            Assert.IsFalse(ConstellationCheck.IsUnder(report, report.Score));
+            Assert.IsFalse(ConstellationCheck.IsUnder(report, null));
+        }
+
+        [Test]
+        public void FormerAssembly_ComesFromTheFolder()
+        {
+            Dictionary<string, string> definitions = new Dictionary<string, string> { ["Assets/Game"] = "Game", ["Assets/Game/Editor"] = "Game.Editor" };
+            string Get(string path) => ScriptAssemblies.GetAssemblyOfFolder(path, definitions);
+            Assert.AreEqual("Game", Get("Assets/Game/UI/Gone.cs"));
+            Assert.AreEqual("Game.Editor", Get("Assets/Game/Editor/Gone.cs"));
+            Assert.AreEqual("Assembly-CSharp", Get("Assets/GameOver/Gone.cs"));
+            Assert.AreEqual("Assembly-CSharp-Editor", Get("Assets/Tools/Editor/Gone.cs"));
         }
     }
 }

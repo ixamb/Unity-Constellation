@@ -166,5 +166,50 @@ namespace Constellation.Tests.Tests.Editor
             Console.WriteLine($"5000 types graded in {watch.ElapsedMilliseconds} ms");
             Assert.Less(watch.ElapsedMilliseconds, 10000);
         }
+
+        [TestCase(9, false, false)]
+        [TestCase(10, true, false)]
+        [TestCase(29, true, false)]
+        [TestCase(30, false, true)]
+        public void FewTypes_GetAnIndicativeGradeOnly(int count, bool indicative, bool graded)
+        {
+            DependencyGraph graph = new();
+            for (int i = 0; i < count; i++)
+                graph.AddOrGetNode($"t{i}", $"Assets/t{i}.cs", NodeKind.Script, null, true).CodeType = CodeTypeKind.Class;
+            ArchitectureReport report = ArchitectureScore.Compute(graph, _ => true, null);
+            Assert.AreEqual(indicative, report.IndicativeScore.HasValue);
+            Assert.AreEqual(graded, report.Score.HasValue);
+        }
+
+        [Test]
+        public void Parts_ShowWhereTheProblemIs()
+        {
+            // 40 clean types in Assets/Clean and, in Assets/Knot/A and B, 4 types that all use each other.
+            DependencyGraph graph = new();
+            void Add(string id, string folder) => graph.AddOrGetNode(id, $"{folder}/{id}.cs", NodeKind.Script, null, true).CodeType = CodeTypeKind.Class;
+            for (int i = 0; i < 40; i++)
+                Add($"c{i}", "Assets/Clean");
+            for (int i = 0; i < 35; i++)
+                graph.AddEdge($"c{i}", $"c{i + 5}", EdgeKind.TypeUse);
+            for (int i = 0; i < 4; i++)
+                Add($"k{i}", i < 2 ? "Assets/Knot/A" : "Assets/Knot/B");
+            for (int i = 0; i < 16; i++)
+                if (i / 4 != i % 4)
+                    graph.AddEdge($"k{i / 4}", $"k{i % 4}", EdgeKind.TypeUse);
+
+            Assert.AreEqual("Assets", ArchitectureScore.GetCommonFolder(graph.Nodes));
+            List<PartScore> parts = ArchitectureScore.GradeParts(graph, _ => true, null, null, n => ArchitectureScore.GetSubfolder(n, "Assets"));
+            CollectionAssert.AreEqual(new[] { "Assets/Knot", "Assets/Clean" }, parts.Select(p => p.Key));
+            Assert.Greater(parts[0].Share, 0.5);
+            Assert.Less(parts[0].Size, 0.1);
+            Assert.AreEqual(4, parts[0].InLoops);
+            Assert.IsNull(parts[0].Score, "too few types");
+            Assert.AreEqual(ArchitectureScore.Compute(graph, n => n.Id[0] == 'c', null).Score, parts[1].Score, "graded as if it were alone");
+
+            Assert.AreEqual("Assets/Knot", ArchitectureScore.GetCommonFolder(parts[0].Types));
+            Assert.AreEqual("Assets/Knot/A", ArchitectureScore.GetSubfolder(parts[0].Types[0], "Assets/Knot"));
+            Assert.AreEqual("Assets/Knot/A", ArchitectureScore.GetSubfolder(parts[0].Types[0], "Assets/Knot/A"), "directly inside");
+            Assert.AreEqual(2, ArchitectureScore.GradeParts(graph, _ => true, null, null, n => n.Id, maximum: 2).Count);
+        }
     }
 }

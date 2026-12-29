@@ -74,6 +74,30 @@ namespace Constellation.Editor.Index
             return _entryPoints.Select(CodeTypeNodes.GetId).ToList();
         }
 
+        /// <summary>
+        /// Grade of the code of the game (no package, plugin, test or editor code), with the current rules and entry
+        /// points.
+        /// </summary>
+        /// <param name="assemblyOf">Assembly of a script: today's, or <see cref="ScriptAssemblies.GetFormerAssembly"/> for an older scan.</param>
+        public static ArchitectureReport Grade(DependencyGraph graph, ScriptAssemblies assemblies, Func<Node, string> assemblyOf, RuleReport rules,
+            Func<Node, bool> isInPart = null) =>
+            ArchitectureScore.Compute(graph, node => IsGraded(node, assemblies, assemblyOf) && isInPart?.Invoke(node) != false, GetViolations(rules), new HashSet<string>(GetEntryPoints()));
+
+        /// <summary>The same code, part by part (see <see cref="ArchitectureScore.GradeParts"/>).</summary>
+        public static List<PartScore> GradeParts(DependencyGraph graph, ScriptAssemblies assemblies, RuleReport rules, Func<Node, string> partOf, int maximum = int.MaxValue,
+            Func<Node, bool> isInPart = null) =>
+            ArchitectureScore.GradeParts(graph, node => IsGraded(node, assemblies, assemblies.GetAssembly) && isInPart?.Invoke(node) != false, GetViolations(rules),
+                new HashSet<string>(GetEntryPoints()), partOf, maximum);
+
+        public static List<Node> GetGradedTypes(DependencyGraph graph, ScriptAssemblies assemblies) =>
+            graph.Nodes.Where(n => n.IsCodeType && IsGraded(n, assemblies, assemblies.GetAssembly)).ToList();
+
+        private static bool IsGraded(Node node, ScriptAssemblies assemblies, Func<Node, string> assemblyOf) =>
+            node.InScope && ScanScopes.IsOwn(node.Path)
+            && !node.Path.Contains("/Tests/") && assemblies.IsRuntime(assemblyOf(node)) == true;
+
+        private static ICollection<Edge> GetViolations(RuleReport rules) => Get().Any(r => r.IsComplete) ? new HashSet<Edge>(rules.Violations.Keys) : null;
+
         /// <summary>Marks a type as an entry point, or no longer. Does nothing when the file is unreadable.</summary>
         public static void ToggleEntryPoint(string typeId)
         {

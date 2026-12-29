@@ -31,7 +31,7 @@ namespace Constellation.Tests.Tests.Editor
     {
         private static readonly Type[] NamedEnums =
         {
-            typeof(NodeKind), typeof(EdgeKind), typeof(CodeTypeKind), typeof(ArchitectureCriterion), typeof(LinkGroup), typeof(NodeStyle), typeof(HighlightTrigger),
+            typeof(NodeKind), typeof(EdgeKind), typeof(CodeTypeKind), typeof(ArchitectureCriterion), typeof(LinkGroup), typeof(NodeStyle), typeof(HighlightTrigger), typeof(ProjectPart),
         };
 
         [Test]

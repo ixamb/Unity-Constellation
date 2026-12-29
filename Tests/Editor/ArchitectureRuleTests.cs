@@ -58,6 +58,39 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
+        public void GetNames_LeavesOutWhatIsNotTheProject()
+        {
+            DependencyGraph graph = CreateGraph();
+            void Add(string type, string path) => graph.AddOrGetNode("type:" + type, path, NodeKind.Script, null, true).ClassName = type;
+            Add("Vendor.Tween", "Assets/Plugins/Vendor/Tween.cs");
+            Add("Pack.Thing", "Packages/com.pack/Thing.cs");
+            Add("System.Runtime.CompilerServices.IsExternalInit", "Assets/Core/IsExternalInit.cs");
+            Add("SystemX.Mine", "Assets/Core/Mine.cs");
+
+            (List<string> folders, _, List<string> namespaces) = ArchitectureRules.GetNames(graph, _ => null, ownOnly: true);
+            CollectionAssert.AreEqual(new[] { "Assets", "Assets/Core", "Assets/UI", "Assets/UI/Widgets", "Assets/UIKit" }, folders);
+            CollectionAssert.AreEqual(new[] { "Game", "Game.Core", "Game.UI", "Game.UI.Widgets", "Game.UIKit", "SystemX" }, namespaces);
+
+            namespaces = ArchitectureRules.GetNames(graph, _ => null).namespaces;
+            CollectionAssert.IsSubsetOf(new[] { "Vendor", "Pack" }, namespaces, "a rule can name them");
+            CollectionAssert.DoesNotContain(namespaces, "System");
+        }
+
+        [TestCase(ProjectPart.Folder, "Assets/UI", true)]
+        [TestCase(ProjectPart.Folder, "Assets/U", false)]
+        [TestCase(ProjectPart.Assembly, "Game.UI", false, Description = "a namespace of that name is not the assembly")]
+        [TestCase(ProjectPart.Assembly, "Ui", true)]
+        [TestCase(ProjectPart.Namespace, "Game", true)]
+        [TestCase(ProjectPart.Namespace, "Ui", false)]
+        [TestCase(ProjectPart.Project, "", true)]
+        public void IsIn_TellsThePartsApart(ProjectPart part, string name, bool expected)
+        {
+            Node node = new DependencyGraph().AddOrGetNode("type:Game.UI.Menu", "Assets/UI/Menu.cs", NodeKind.Script, null, true);
+            node.ClassName = "Game.UI.Menu";
+            Assert.AreEqual(expected, ArchitectureRules.IsIn(node, part, name, _ => "Ui"));
+        }
+
+        [Test]
         public void Check_ReportsNamesThatMatchNothing()
         {
             ArchitectureRule rule = new ArchitectureRule { from = "Assets/Core", to = "Assets/Gui" };

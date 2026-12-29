@@ -66,6 +66,22 @@
     border-bottom-color: rgba(128, 128, 128, 0.35);
 }
 
+.cst-part-bar {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 3px 6px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(128, 128, 128, 0.35);
+}
+
+.cst-part-name {
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -unity-text-align: middle-left;
+}
+
 .cst-checkbox {
     margin: 0 0 0 2px;
     flex-shrink: 0;
@@ -196,6 +212,30 @@
     font-size: 14px;
 }
 
+/* A part of the grade section: framed, with a colored edge for those to read first. */
+.cst-block {
+    flex-shrink: 0;
+    margin: 6px 4px 2px 0;
+    padding: 3px 4px 4px 2px;
+    border-width: 1px;
+    border-left-width: 4px;
+    border-radius: 4px;
+    border-color: rgba(128, 128, 128, 0.35);
+    background-color: rgba(128, 128, 128, 0.08);
+}
+
+.cst-block > .unity-foldout__toggle {
+    font-size: 13px;
+    -unity-font-style: bold;
+}
+
+.cst-block--first { border-left-color: rgb(240, 155, 65); background-color: rgba(240, 155, 65, 0.1); }
+.cst-block--where { border-left-color: rgb(90, 160, 235); background-color: rgba(90, 160, 235, 0.1); }
+
+.cst-progress {
+    -unity-font-style: bold;
+}
+
 /* Dark text on a bright color: readable in both themes. */
 .cst-score {
     min-width: 52px;
@@ -265,6 +305,7 @@
 /* Doc summary of a code type: a block of its own, green like a comment in a code editor. */
 .cst-summary {
     flex-direction: row;
+    flex-shrink: 0;
     align-self: flex-start;
     max-width: 100%;
     padding: 1px 6px 1px 5px;

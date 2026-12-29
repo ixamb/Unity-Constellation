@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Constellation.Editor.Core
 {
@@ -13,8 +14,10 @@ namespace Constellation.Editor.Core
         /// <param name="samples">Points taken around each circle: more is rounder.</param>
         public static List<(float x, float y)> Around(IReadOnlyList<(float x, float y, float radius)> circles, int samples = 12)
         {
-            List<(float x, float y)> points = new List<(float x, float y)>(circles.Count * samples);
-            foreach ((float x, float y, float radius) in circles)
+            List<(float x, float y)> points = new List<(float x, float y)>();
+            // Among circles of one size, only those on the hull of their centers can reach the outline.
+            foreach ((float x, float y, float radius) in circles.GroupBy(c => c.radius)
+                         .SelectMany(g => ConvexHull(g.Select(c => (c.x, c.y)).ToList()).Select(c => (c.x, c.y, g.Key))))
             {
                 for (int i = 0; i < samples; i++)
                 {

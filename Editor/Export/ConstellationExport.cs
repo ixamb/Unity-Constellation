@@ -191,7 +191,7 @@ namespace Constellation.Editor.Export
             }
         }
 
-        private static string GetArgument(string[] args, string name)
+        internal static string GetArgument(string[] args, string name)
         {
             int index = Array.IndexOf(args, name);
             return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;

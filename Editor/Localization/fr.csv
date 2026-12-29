@@ -109,6 +109,7 @@ count.types,{0} types
 count.assets,{0} assets
 count.scripts,{0} scripts
 cycle.summary,{0} éléments : {1}
+architecture.criteria,Note par critère
 architecture.criterion,{0} — {1}
 count.asset_links,{0} liens entre assets
 count.unused,{0} inutilisés
@@ -351,7 +352,12 @@ changes.elements_moved,Éléments déplacés ou renommés
 changes.elements_moved.why,"Même élément, autre chemin."
 architecture.grade,Note d'architecture
 architecture.score.tooltip,"Note sur 100 : 0 est la pire, 100 la meilleure."
-architecture.no_grade,Architecture : pas de note
+architecture.progress,"Depuis la référence du {0:g} : {1} → {2} ({3})"
+architecture.no_reference,"Pour suivre la note dans le temps, prends l'état actuel comme référence dans la vue Changements."
+architecture.reference_not_graded,La référence du {0:g} a trop peu de types pour une note.
+architecture.no_grade,"Architecture : pas de note ({0} types, il en faut {1})"
+architecture.indicative_grade,Note d'architecture indicative ({0} types)
+architecture.indicative_grade.why,"Indicative : avec moins de {0} types, un seul lien peut changer beaucoup cette note."
 architecture.too_few_types,"En dessous de {0} types, une note voudrait dire peu de chose : seuls les critères sont mesurés."
 architecture.why,"Chaque note va de 0 (la pire) à 100 (la meilleure). Comment les {0} types du code du jeu dépendent les uns des autres (sans les plugins, les tests ni le code éditeur). Sert surtout à suivre un même projet dans le temps."
 architecture.priorities,À regarder en premier
@@ -361,6 +367,10 @@ architecture.part,{0:0.#} % du total
 architecture.part.tiny,"moins de 0,1 % du total"
 architecture.spread,"Aucun type n'est responsable à lui seul : le problème est réparti. Les plus lourds, s'il y en a :"
 architecture.priorities.spread,"Aucun type ne pèse beaucoup à lui seul : le problème est réparti dans le projet. Voici les plus lourds, chacun mesuré séparément."
+architecture.where,Où est le problème
+architecture.parts.why,"Part du problème : ce qui disparaîtrait si ces types n'avaient aucun lien. Compare-la à leur part des types : une petite partie qui porte beaucoup du problème est à traiter d'abord. Un lien entre deux parties compte pour les deux, donc le total ne fait pas 100 %. La note à gauche ne concerne que les liens internes à la partie, à partir de {0} types."
+architecture.part_of,"{0} — {1:0.#} % du problème, {2:0.#} % des types ({3}) ; {4} en boucle"
+architecture.part_direct,{0} (directement dedans)
 architecture.folders,Boucles entre dossiers : liens à couper ({0})
 architecture.folders.why,"Ces liens vont à contresens entre deux dossiers et ferment des boucles. Les couper tous ferait passer les types en boucle de {0} à {1} : seules les boucles internes à un dossier resteraient. C'est une suggestion : vérifie que le sens est logique."
 architecture.folders.cut,{0} → {1} — liens à couper : {2} (dans l'autre sens : {3})
@@ -381,6 +391,12 @@ architecture.cause.propagation,"transmet les changements : dépend de {0}, en to
 architecture.cause.concentration,"utilise {0}, utilisé par {1}"
 architecture.cause.global_access,singletons ou membres statiques : {0}
 architecture.cause.rules,règles enfreintes : {0}
+diagnostics.part,Diagnostiquer
+diagnostics.part.tooltip,"Le projet entier, ou une assembly, un namespace ou un dossier : la note et toutes les listes ne concernent alors que cette partie"
+diagnostics.part.pick,Choisir…
+diagnostics.part.pick_first,Choisis dans la barre du haut la partie du projet à diagnostiquer.
+diagnostics.part.empty,"Plus rien dans l'index ne correspond à « {0} ». Choisis une autre partie en haut."
+diagnostics.part.links,Seuls les liens internes à cette partie comptent ici.
 diagnostics.edit_rules,Modifier les règles
 diagnostics.edit_rules.tooltip,"Règles d'architecture du projet, dans les réglages : ce qui ne doit pas dépendre de quoi"
 diagnostics.nothing,"Rien à signaler : ni règle d'architecture enfreinte, ni référence manquante, ni dépendance circulaire, ni référence d'assembly inutilisée, ni type très connecté."
@@ -434,6 +450,10 @@ settings.node_style.tooltip,"Ronds : une étoile par asset, son nom à côté.
 Encadrés : un cadre par asset, de la couleur de son type, avec son nom à l'intérieur.
 Les dossiers repliés restent ronds (leur taille indique combien d'assets ils contiennent)."
 settings.highlight,Mettre les liens en valeur au
+ProjectPart.Project,Projet entier
+ProjectPart.Assembly,Assembly
+ProjectPart.Namespace,Namespace
+ProjectPart.Folder,Dossier
 HighlightTrigger.Hover,Survol
 HighlightTrigger.Click,Clic
 settings.highlight.tooltip,"Survol : passer la souris sur un élément met en valeur ses liens directs.

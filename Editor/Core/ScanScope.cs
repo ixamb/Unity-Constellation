@@ -33,6 +33,9 @@ namespace Constellation.Editor.Core
 
         public static bool IsUnderPackages(string path) => path != null && path.StartsWith("Packages/", StringComparison.Ordinal);
 
+        /// <summary>The project's own files: under Assets/, outside the "Plugins" folders.</summary>
+        public static bool IsOwn(string path) => IsUnderAssets(path) && !IsInPluginsFolder(path);
+
         private const ScanScope Modifiers = ScanScope.ExcludePlugins;
 
         /// <summary>The base scope, without modifiers.</summary>

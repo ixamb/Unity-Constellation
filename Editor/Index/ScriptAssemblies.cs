@@ -80,12 +80,36 @@ namespace Constellation.Editor.Index
         }
 
         /// <summary>True when the script is compiled into a player, false when editor only, null when not a known script.</summary>
-        public bool? IsRuntime(Node node)
+        public bool? IsRuntime(Node node) => IsRuntime(GetAssembly(node));
+
+        public bool? IsRuntime(string assembly)
         {
-            string assembly = GetAssembly(node);
             if (assembly == null || assembly == NoAssembly)
                 return null;
-            return _playerAssemblies.Contains(assembly);
+            return assembly == DefaultAssembly || _playerAssemblies.Contains(assembly);
+        }
+
+        private const string DefaultAssembly = "Assembly-CSharp";
+
+        /// <summary>
+        /// For an older scan: the script may have been deleted or moved since. Its assembly is then the one its folder
+        /// would compile into today.
+        /// </summary>
+        public string GetFormerAssembly(Node node)
+        {
+            string assembly = GetAssembly(node);
+            return assembly == NoAssembly ? GetAssemblyOfFolder(node.Path, _definedAtFolder) : assembly;
+        }
+
+        /// <param name="definitions">Assembly defined at each folder that holds an .asmdef.</param>
+        public static string GetAssemblyOfFolder(string path, IReadOnlyDictionary<string, string> definitions)
+        {
+            for (int slash = path.LastIndexOf('/'); slash > 0; slash = path.LastIndexOf('/', slash - 1))
+            {
+                if (definitions.TryGetValue(path.Substring(0, slash), out string assembly))
+                    return assembly;
+            }
+            return path.Contains("/Editor/") ? DefaultAssembly + "-Editor" : DefaultAssembly;
         }
 
         /// <summary>The .asmdef file of an assembly, or null for the predefined assemblies.</summary>

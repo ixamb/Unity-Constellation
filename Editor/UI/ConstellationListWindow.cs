@@ -22,6 +22,11 @@ namespace Constellation.Editor.UI
         /// <summary>Path view: the other end of the path, from or to the target.</summary>
         [SerializeField] private string pathGuid;
 
+        /// <summary>Diagnostics view: the part of the project they are about.</summary>
+        [SerializeField] private ProjectPart diagnosedPart;
+        [SerializeField] private string diagnosedName = string.Empty;
+
+        private VisualElement _partBar;
         private ObjectField _pathField;
 
         /// <summary>Unused view: checked files, the checkboxes with the files each stands for, and the bar above the list.</summary>
@@ -100,6 +105,7 @@ namespace Constellation.Editor.UI
             _pathField.style.display = view == View.Path ? DisplayStyle.Flex : DisplayStyle.None;
             ShowInField(_pathField, GetPathEnd(graph), pathGuid);
             _deleteBar?.RemoveFromHierarchy(); // the unused view puts it back
+            _partBar?.RemoveFromHierarchy(); // same for the diagnostics
         }
 
         private Node GetPathEnd(DependencyGraph graph) =>
@@ -309,17 +315,48 @@ namespace Constellation.Editor.UI
             if (_architecture == null || _architectureRevision != ConstellationIndex.Revision || _architectureRules != rules
                 || _architectureLanguage != Localization.Current)
             {
-                // The code of the game: no package, plugin, test or editor code.
-                _architecture = ArchitectureScore.Compute(graph,
-                    node => node.InScope && node.Path.StartsWith("Assets/", System.StringComparison.Ordinal)
-                            && !node.Path.Contains("/Plugins/") && !node.Path.Contains("/Tests/") && assemblies.IsRuntime(node) == true,
-                    ConstellationRules.Get().Any(r => r.IsComplete) ? rules.Violations.Keys : null,
-                    new HashSet<string>(ConstellationRules.GetEntryPoints()));
+                _architecture = ConstellationRules.Grade(graph, assemblies, assemblies.GetAssembly, rules, n => IsDiagnosed(n, assemblies.GetAssembly));
                 _architectureRevision = ConstellationIndex.Revision;
                 _architectureRules = rules;
                 _architectureLanguage = Localization.Current;
             }
             return _architecture;
+        }
+
+        private ArchitectureReport _referenceArchitecture;
+        private System.DateTime _referenceArchitectureTime;
+        private IReadOnlyList<ArchitectureRule> _referenceArchitectureRules;
+
+        /// <summary>
+        /// "62 → 68": the reference scan is graded again with today's rules and entry points, so that only the code
+        /// makes the difference.
+        /// </summary>
+        private string DescribeProgress(ArchitectureReport report)
+        {
+            System.DateTime? time = ConstellationIndex.ReferenceTime;
+            if (!time.HasValue)
+                return Tr("architecture.no_reference");
+            IReadOnlyList<ArchitectureRule> rules = ConstellationRules.Get();
+            if (_referenceArchitecture == null || _referenceArchitectureTime != time || _referenceArchitectureRules != rules)
+            {
+                IndexSnapshot reference = ConstellationIndex.GetReference(out string error);
+                if (reference == null)
+                    return Tr("changes.unreadable_reference", time, error);
+                ScriptAssemblies assemblies = GetScriptAssemblies();
+                _referenceArchitecture = ConstellationRules.Grade(reference.Graph, assemblies, assemblies.GetFormerAssembly,
+                    ArchitectureRules.Check(reference.Graph, rules, assemblies.GetFormerAssembly), n => IsDiagnosed(n, assemblies.GetFormerAssembly));
+                _referenceArchitectureTime = time.Value;
+                _referenceArchitectureRules = rules;
+            }
+            if (!_referenceArchitecture.Score.HasValue)
+                return Tr("architecture.reference_not_graded", time);
+
+            string progress = Tr("architecture.progress", time, _referenceArchitecture.Score, report.Score, Signed(report.Score.Value - _referenceArchitecture.Score.Value));
+            List<string> criteria = report.Criteria.Zip(_referenceArchitecture.Criteria, (now, before) => (now.Criterion, change: now.Score - before.Score))
+                .Where(c => c.change.HasValue && c.change != 0).Select(c => $"{TrEnum(c.Criterion)} {Signed(c.change.Value)}").ToList();
+            return criteria.Count == 0 ? progress : $"{progress}\n{string.Join(" · ", criteria)}";
+
+            static string Signed(int change) => change.ToString("+0;-0;0");
         }
 
         private void AddArchitecture(DependencyGraph graph, ArchitectureReport report)
@@ -328,18 +365,32 @@ namespace Constellation.Editor.UI
                 return;
             Foldout section = new()
             {
-                text = report.Score.HasValue ? Tr("architecture.grade") : Tr("architecture.no_grade"),
+                text = (report.Score.HasValue ? Tr("architecture.grade")
+                        : report.IndicativeScore.HasValue ? Tr("architecture.indicative_grade", report.TypeCount)
+                        : Tr("architecture.no_grade", report.TypeCount, ArchitectureScore.IndicativeTypes))
+                    + (diagnosedPart == ProjectPart.Project ? string.Empty : $" — {diagnosedName}"),
                 value = true,
             };
             section.AddToClassList("cst-section");
             section.AddToClassList("cst-architecture");
             if (report.Score.HasValue)
                 AddScore(section, report.Score, $"{report.Grade} · {report.Score}/100");
+            else if (report.IndicativeScore.HasValue)
+                AddScore(section, null, $"~{ArchitectureReport.GetGrade(report.IndicativeScore)} · {report.IndicativeScore}/100"); // gray
             Label why = new((report.Score.HasValue ? string.Empty
-                    : Tr("architecture.too_few_types", ArchitectureScore.MinimumTypes) + " ")
-                + Tr("architecture.why", report.TypeCount));
+                    : report.IndicativeScore.HasValue ? Tr("architecture.indicative_grade.why", ArchitectureScore.MinimumTypes) + " "
+                    : Tr("architecture.too_few_types", ArchitectureScore.IndicativeTypes) + " ")
+                + Tr("architecture.why", report.TypeCount)
+                + (diagnosedPart == ProjectPart.Project ? string.Empty : " " + Tr("diagnostics.part.links")));
             why.AddToClassList("cst-message");
             section.Add(why);
+            if (report.Score.HasValue)
+            {
+                Label progress = new(DescribeProgress(report)) { enableRichText = false };
+                progress.AddToClassList("cst-message");
+                progress.AddToClassList("cst-progress");
+                section.Add(progress);
+            }
 
             if (report.Priorities.Count > 0)
             {
@@ -349,10 +400,13 @@ namespace Constellation.Editor.UI
                     AddNote(first, Tr("architecture.priorities.spread"));
                 foreach (ArchitectureCause cause in report.Priorities)
                     first.Add(CreateCause(cause, cause.Gain > 0 ? Tr("architecture.gain", cause.Gain) : null));
-                section.Add(first);
+                AddBlock(section, first, "cst-block--first");
             }
+            if (report.Score.HasValue)
+                AddParts(graph, section);
             AddFolderKnots(graph, section, report);
             AddEntryPoints(graph, section);
+            Foldout criteria = new() { text = Tr("architecture.criteria"), value = true };
             foreach (CriterionScore criterion in report.Criteria)
             {
                 Foldout details = new()
@@ -367,9 +421,92 @@ namespace Constellation.Editor.UI
                     AddNote(details, Tr("architecture.no_cause"));
                 foreach (ArchitectureCause cause in criterion.Causes)
                     details.Add(CreateCause(cause, cause.Part < 0.001 ? Tr("architecture.part.tiny") : Tr("architecture.part", 100 * cause.Part)));
-                section.Add(details);
+                criteria.Add(details);
             }
+            AddBlock(section, criteria);
             _content.Add(section);
+        }
+
+        /// <summary>Where the problem is: folder by folder. Measured when unfolded.</summary>
+        private void AddParts(DependencyGraph graph, VisualElement section)
+        {
+            ScriptAssemblies assemblies = GetScriptAssemblies();
+            List<Node> types = ConstellationRules.GetGradedTypes(graph, assemblies).Where(n => IsDiagnosed(n, assemblies.GetAssembly)).ToList();
+            if (types.Select(ArchitectureScore.GetFolder).Distinct().Count() > 1)
+                AddBlock(section, CreateLazyFoldout(Tr("architecture.where"), list =>
+                {
+                    AddNote(list, Tr("architecture.parts.why", ArchitectureScore.MinimumTypes));
+                    AddSubparts(list, types);
+                }), "cst-block--where");
+
+            // Parts of a few types, each weighed on the whole project.
+            List<PartScore> GradeParts(List<Node> of, System.Func<Node, string> partOf, int maximum = int.MaxValue)
+            {
+                HashSet<Node> kept = new(of);
+                return ConstellationRules.GradeParts(graph, assemblies, CheckRules(graph), n => kept.Contains(n) ? partOf(n) : null, maximum,
+                    n => IsDiagnosed(n, assemblies.GetAssembly));
+            }
+
+            Foldout CreatePart(PartScore part, string name)
+            {
+                Foldout entry = CreateLazyFoldout(Tr("architecture.part_of", name, 100 * part.Share, 100 * part.Size, part.Types.Count, part.InLoops),
+                    list => AddSubparts(list, part.Types));
+                if (part.Score.HasValue)
+                    AddScore(entry, part.Score, $"{part.Score}/100");
+                return entry;
+            }
+
+            // The folders inside; in the last one, its heaviest types.
+            void AddSubparts(VisualElement list, List<Node> of)
+            {
+                string parent = ArchitectureScore.GetCommonFolder(of);
+                if (of.All(n => ArchitectureScore.GetFolder(n) == parent))
+                {
+                    foreach (PartScore type in GradeParts(of, n => n.Id, MaxTypesWeighed).Take(MaxTypesShown))
+                    {
+                        VisualElement entry = CreateRow(type.Types[0], null, LinkDirection.Dependents, new Ancestry(null, null));
+                        entry.Q(className: "cst-row").Add(CreateTag(Tr("architecture.part", 100 * type.Share), "cst-tag--weight"));
+                        list.Add(entry);
+                    }
+                    if (of.Count > MaxTypesShown)
+                        AddNote(list, Tr("count.more", of.Count - MaxTypesShown));
+                    return;
+                }
+                foreach (PartScore part in GradeParts(of, n => ArchitectureScore.GetSubfolder(n, parent)))
+                {
+                    string name = NodePaths.GetFileName(part.Key);
+                    Foldout entry = CreatePart(part, part.Key == parent ? Tr("architecture.part_direct", name) : name);
+                    entry.tooltip = part.Key;
+                    list.Add(entry);
+                }
+            }
+        }
+
+        private const int MaxTypesWeighed = 20;
+        private const int MaxTypesShown = 5;
+
+        /// <summary>A folded list filled the first time it is unfolded.</summary>
+        private static Foldout CreateLazyFoldout(string title, System.Action<VisualElement> fill)
+        {
+            Foldout foldout = new() { text = title, value = false };
+            bool filled = false;
+            foldout.RegisterValueChangedCallback(evt =>
+            {
+                if (evt.target != foldout || !evt.newValue || filled)
+                    return;
+                filled = true;
+                fill(foldout);
+            });
+            return foldout;
+        }
+
+        /// <summary>One part of the grade section, in its own frame.</summary>
+        private static void AddBlock(VisualElement section, Foldout block, string accent = null)
+        {
+            block.AddToClassList("cst-block");
+            if (accent != null)
+                block.AddToClassList(accent);
+            section.Add(block);
         }
 
         private static void AddNote(VisualElement parent, string text)
@@ -404,7 +541,7 @@ namespace Constellation.Editor.UI
             }
             if (report.FolderKnots.Count > MaxChildrenShown)
                 AddNote(list, Tr("count.more", report.FolderKnots.Count - MaxChildrenShown));
-            section.Add(list);
+            AddBlock(section, list);
 
             static string Short(string folder) => folder.StartsWith("Assets/", System.StringComparison.Ordinal) ? folder.Substring(7) : folder;
         }
@@ -434,7 +571,7 @@ namespace Constellation.Editor.UI
                     style = { alignSelf = Align.FlexStart },
                 });
             }
-            section.Add(list);
+            AddBlock(section, list);
         }
 
         /// <summary>Colored badge between the arrow and the title of a foldout, visible folded too.</summary>
@@ -459,9 +596,61 @@ namespace Constellation.Editor.UI
             return entry;
         }
 
+        private bool IsDiagnosed(Node node, System.Func<Node, string> assemblyOf) =>
+            diagnosedPart == ProjectPart.Project
+            || (ScanScopes.IsOwn(node.Path) && ArchitectureRules.IsIn(node, diagnosedPart, diagnosedName, assemblyOf));
+
+        private void Diagnose(ProjectPart part, string name)
+        {
+            diagnosedPart = part;
+            diagnosedName = name;
+            _architecture = null;
+            _referenceArchitecture = null;
+            Refresh();
+        }
+
+        /// <summary>Above the list, to stay in view: the whole project, or an assembly, a namespace or a folder picked in a list.</summary>
+        private void ShowPartBar(DependencyGraph graph)
+        {
+            _partBar = new VisualElement();
+            _partBar.AddToClassList("cst-part-bar");
+            _partBar.Add(new Label(Tr("diagnostics.part")));
+            PopupField<ProjectPart> part = new(((ProjectPart[])System.Enum.GetValues(typeof(ProjectPart))).ToList(), diagnosedPart, p => TrEnum(p), p => TrEnum(p))
+            {
+                tooltip = Tr("diagnostics.part.tooltip"),
+            };
+            part.RegisterValueChangedCallback(evt => Diagnose(evt.newValue, string.Empty));
+            _partBar.Add(part);
+            if (diagnosedPart != ProjectPart.Project)
+            {
+                Button pick = new() { text = (diagnosedName.Length > 0 ? diagnosedName : Tr("diagnostics.part.pick")) + " ▾", enableRichText = false };
+                pick.AddToClassList("cst-part-name");
+                pick.clicked += () =>
+                {
+                    (List<string> folders, List<string> assemblies, List<string> namespaces) = ArchitectureRules.GetNames(graph, GetScriptAssemblies().GetAssembly, ownOnly: true);
+                    List<string> names = diagnosedPart switch { ProjectPart.Folder => folders, ProjectPart.Assembly => assemblies, _ => namespaces };
+                    new NameDropdown(TrEnum(diagnosedPart), new[] { (string.Empty, names) }, name => Diagnose(diagnosedPart, name)).Show(pick.worldBound);
+                };
+                _partBar.Add(pick);
+            }
+            _partBar.Add(new VisualElement { style = { flexGrow = 1 } });
+            _partBar.Add(new Button(() => ConstellationSettingsWindow.Open(SettingsScope.Lists))
+            {
+                text = Tr("diagnostics.edit_rules"),
+                tooltip = Tr("diagnostics.edit_rules.tooltip"),
+            });
+            _content.parent.Insert(_content.parent.IndexOf(_content), _partBar);
+        }
+
         /// <summary>One section per sort of problem; the sorts without any are left out.</summary>
         private void BuildDiagnosticsView(DependencyGraph graph)
         {
+            ShowPartBar(graph);
+            if (diagnosedPart != ProjectPart.Project && diagnosedName.Length == 0)
+            {
+                AddMessage(Tr("diagnostics.part.pick_first"));
+                return;
+            }
             List<Edge> missing = ProblemAnalysis.FindMissing(graph);
             List<DependencyCycle> cycles = ProblemAnalysis.FindCycles(graph);
             ScriptAssemblies assemblies = GetScriptAssemblies();
@@ -470,14 +659,17 @@ namespace Constellation.Editor.UI
                 assemblies.References.Where(r => ScriptAssemblies.GetDefinitionPath(r.from)?.StartsWith("Assets/", System.StringComparison.Ordinal) == true));
             List<(Node node, int uses, int usedBy)> hubs = ProblemAnalysis.FindHubs(graph, entryPoints: new HashSet<string>(ConstellationRules.GetEntryPoints()));
             RuleReport rules = CheckRules(graph);
-            _content.Add(new Button(() => ConstellationSettingsWindow.Open(SettingsScope.Lists))
-            {
-                text = Tr("diagnostics.edit_rules"),
-                tooltip = Tr("diagnostics.edit_rules.tooltip"),
-                style = { alignSelf = Align.FlexStart },
-            });
             if (ConstellationRules.Error != null)
                 AddMessage(ConstellationRules.Error);
+
+            bool whole = diagnosedPart == ProjectPart.Project;
+            bool IsIn(Node node) => IsDiagnosed(node, assemblies.GetAssembly);
+            bool StartsIn(Edge link) => graph.TryGetNode(link.SourceId, out Node source) && IsIn(source);
+            if (!graph.Nodes.Any(IsIn))
+            {
+                AddMessage(Tr("diagnostics.part.empty", diagnosedName));
+                return;
+            }
             AddArchitecture(graph, GetArchitecture(graph, assemblies, rules));
 
             IReadOnlyList<IgnoredDiagnostic> ignored = ConstellationRules.GetIgnored();
@@ -488,12 +680,20 @@ namespace Constellation.Editor.UI
                 found.Add(diagnostic.key);
                 return !ignoredKeys.Contains(diagnostic.key);
             }
-            missing = missing.Where(l => IsReported(IgnoredDiagnostic.Missing(graph, l))).ToList();
-            cycles = cycles.Where(c => IsReported(IgnoredDiagnostic.Cycle(c))).ToList();
-            references = references.Where(r => IsReported(IgnoredDiagnostic.UnusedReference(r))).ToList();
-            hubs = hubs.Where(h => IsReported(IgnoredDiagnostic.Hub(h.node))).ToList();
-            List<KeyValuePair<Edge, ArchitectureRule>> violations = rules.Violations.Where(v => IsReported(IgnoredDiagnostic.BrokenRule(graph, v.Value, v.Key))).ToList();
-            if (missing.Count + cycles.Count + references.Count + hubs.Count + violations.Count + rules.Unmatched.Count == 0)
+            missing = missing.Where(StartsIn).Where(l => IsReported(IgnoredDiagnostic.Missing(graph, l))).ToList();
+            cycles = cycles.Where(c => c.Members.Any(IsIn)).Where(c => IsReported(IgnoredDiagnostic.Cycle(c))).ToList();
+            references = references.Where(r => diagnosedPart switch
+            {
+                ProjectPart.Assembly => r.from == diagnosedName,
+                ProjectPart.Folder => ScriptAssemblies.GetDefinitionPath(r.from).StartsWith(diagnosedName + "/", System.StringComparison.Ordinal),
+                _ => whole, // declared by an assembly, not by a namespace
+            }).Where(r => IsReported(IgnoredDiagnostic.UnusedReference(r))).ToList();
+            hubs = hubs.Where(h => IsIn(h.node)).Where(h => IsReported(IgnoredDiagnostic.Hub(h.node))).ToList();
+            List<KeyValuePair<Edge, ArchitectureRule>> violations = rules.Violations.Where(v => StartsIn(v.Key)).Where(v => IsReported(IgnoredDiagnostic.BrokenRule(graph, v.Value, v.Key))).ToList();
+            List<(ArchitectureRule rule, string side)> unmatchedRules = whole ? rules.Unmatched : new();
+            if (!whole)
+                ignored = ignored.Where(d => found.Contains(d.key)).ToList();
+            if (missing.Count + cycles.Count + references.Count + hubs.Count + violations.Count + unmatchedRules.Count == 0)
                 AddMessage(ignored.Count == 0 ? Tr("diagnostics.nothing") : Tr("diagnostics.all_ignored"));
             else
                 AddMessage(Tr("diagnostics.ignore_hint"));
@@ -509,7 +709,7 @@ namespace Constellation.Editor.UI
             }
 
             AddProblems(Tr("diagnostics.idle_rules"), Tr("diagnostics.idle_rules.why"),
-                rules.Unmatched, unmatched =>
+                unmatchedRules, unmatched =>
                 {
                     Label row = new(Tr("diagnostics.idle_rules.row", unmatched.rule, unmatched.side)) { enableRichText = false };
                     row.AddToClassList("cst-row");

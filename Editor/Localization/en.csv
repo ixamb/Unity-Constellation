@@ -109,6 +109,7 @@ count.types,{0} types
 count.assets,{0} assets
 count.scripts,{0} scripts
 cycle.summary,{0} elements: {1}
+architecture.criteria,Score by criterion
 architecture.criterion,{0} — {1}
 count.asset_links,{0} asset links
 count.unused,{0} unused
@@ -351,7 +352,12 @@ changes.elements_moved,Elements moved or renamed
 changes.elements_moved.why,"Same element, other path."
 architecture.grade,Architecture grade
 architecture.score.tooltip,"Score out of 100: 0 is the worst, 100 the best."
-architecture.no_grade,Architecture: not graded
+architecture.progress,"Since the reference of {0:g}: {1} → {2} ({3})"
+architecture.no_reference,"To follow the grade over time, set the current state as the reference in the Changes view."
+architecture.reference_not_graded,The reference of {0:g} has too few types for a grade.
+architecture.no_grade,"Architecture: not graded ({0} types, {1} needed)"
+architecture.indicative_grade,Indicative architecture grade ({0} types)
+architecture.indicative_grade.why,"Indicative: with fewer than {0} types, a single link can change this grade a lot."
 architecture.too_few_types,"Under {0} types, a grade would mean little: only the criteria are measured."
 architecture.why,"Each score goes from 0 (worst) to 100 (best). How the {0} types of the game code depend on each other (no plugin, test or editor code). Best used to follow one project over time."
 architecture.priorities,Look at these first
@@ -361,6 +367,10 @@ architecture.part,{0:0.#}% of it
 architecture.part.tiny,under 0.1% of it
 architecture.spread,"No type is responsible on its own: it is spread over many. The heaviest ones, if any:"
 architecture.priorities.spread,"No type weighs much on its own: the problem is spread over the project. These are the heaviest, each measured alone."
+architecture.where,Where the problem is
+architecture.parts.why,"Share of the problem: what would go away if these types had no link. Compare it with their share of the types: a small part that holds much of the problem comes first. A link between two parts counts for both, so the shares do not add up to 100%. The score on the left is for the links inside the part alone, from {0} types on."
+architecture.part_of,"{0} — {1:0.#}% of the problem, {2:0.#}% of the types ({3}); {4} in loops"
+architecture.part_direct,{0} (directly inside)
 architecture.folders,Loops between folders: links to cut ({0})
 architecture.folders.why,"These links go against the main direction between two folders, and close loops. Cutting all of them would bring the types in loops from {0} to {1}: only loops inside a folder would be left. A suggestion: check that the direction makes sense."
 architecture.folders.cut,{0} → {1} — links to cut: {2} (the other way: {3})
@@ -381,6 +391,12 @@ architecture.cause.propagation,"passes on changes: depends on {0}, reaches {1}, 
 architecture.cause.concentration,"uses {0}, used by {1}"
 architecture.cause.global_access,singletons or static members: {0}
 architecture.cause.rules,broken rules: {0}
+diagnostics.part,Diagnose
+diagnostics.part.tooltip,"The whole project, or one assembly, namespace or folder: the grade and every list are then about that part only"
+diagnostics.part.pick,Choose…
+diagnostics.part.pick_first,Choose in the bar above which part of the project to diagnose.
+diagnostics.part.empty,"Nothing in the index matches ""{0}"" any more. Choose another part above."
+diagnostics.part.links,Only the links inside this part count here.
 diagnostics.edit_rules,Edit rules
 diagnostics.edit_rules.tooltip,"Architecture rules of the project, in the settings: what must not depend on what"
 diagnostics.nothing,"Nothing to report: no broken architecture rule, missing reference, circular dependency, unused assembly reference or highly connected type."
@@ -434,6 +450,10 @@ settings.node_style.tooltip,"Circles: a star per asset, its name beside it.
 Boxes: a box per asset in the color of its kind, its name written inside.
 Collapsed folders stay round (their size tells how many assets they hold)."
 settings.highlight,Highlight links on
+ProjectPart.Project,Whole project
+ProjectPart.Assembly,Assembly
+ProjectPart.Namespace,Namespace
+ProjectPart.Folder,Folder
 HighlightTrigger.Hover,Hover
 HighlightTrigger.Click,Click
 settings.highlight.tooltip,"Hover: passing the mouse over an item brings out its direct links.

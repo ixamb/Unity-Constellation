@@ -68,12 +68,39 @@ namespace Constellation.Editor.Core
         public int Opposite { get; internal set; }
     }
 
+    /// <summary>A folder or a single type, and how much of the problem it holds.</summary>
+    public sealed class PartScore
+    {
+        public string Key { get; internal set; }
+        public List<Node> Types { get; } = new();
+
+        /// <summary>0 to 100, for the links inside the part alone; null under <see cref="ArchitectureScore.MinimumTypes"/> types.</summary>
+        public int? Score { get; internal set; }
+
+        /// <summary>
+        /// Part of what lowers the grade of the project that would go away if its types had no link (0 to 1). A link
+        /// between two parts counts for both: the shares do not add up to 1.
+        /// </summary>
+        public double Share { get; internal set; }
+
+        /// <summary>Its part of the types of the project (0 to 1).</summary>
+        public double Size { get; internal set; }
+
+        public int InLoops { get; internal set; }
+    }
+
     public sealed class ArchitectureReport
     {
         public int TypeCount { get; internal set; }
 
         /// <summary>0 to 100; null under <see cref="ArchitectureScore.MinimumTypes"/> types.</summary>
         public int? Score { get; internal set; }
+
+        /// <summary>
+        /// 0 to 100, for a few types only: from <see cref="ArchitectureScore.IndicativeTypes"/> up to those a real
+        /// <see cref="Score"/> needs. A single link can change it a lot: shown, but never checked.
+        /// </summary>
+        public int? IndicativeScore { get; internal set; }
 
         public List<CriterionScore> Criteria { get; } = new();
 
@@ -105,6 +132,9 @@ namespace Constellation.Editor.Core
     {
         /// <summary>With fewer types, a single link moves the shares too much for a grade to mean anything.</summary>
         public const int MinimumTypes = 30;
+
+        /// <summary>From here to <see cref="MinimumTypes"/>, the grade is only an indication.</summary>
+        public const int IndicativeTypes = 10;
 
         private const int MaxCauses = 5;
         private const int SuspectsPerCriterion = 10;
@@ -191,6 +221,67 @@ namespace Constellation.Editor.Core
         public static ArchitectureReport Compute(DependencyGraph graph, Func<Node, bool> isIncluded, ICollection<Edge> violations,
             ICollection<string> entryPoints = null) => new ArchitectureScore(graph, isIncluded, violations, entryPoints).CreateReport();
 
+        /// <summary>The parts of a project, those that hold most of the problem first.</summary>
+        /// <param name="partOf">Key of the part of a type, or null to leave it out of the list (its links still count).</param>
+        /// <param name="maximum">Measures only that many parts, the most entangled: each one takes a new measure of the whole project.</param>
+        public static List<PartScore> GradeParts(DependencyGraph graph, Func<Node, bool> isIncluded, ICollection<Edge> violations,
+            ICollection<string> entryPoints, Func<Node, string> partOf, int maximum = int.MaxValue)
+        {
+            ArchitectureScore whole = new(graph, isIncluded, violations, entryPoints);
+            Measure now = whole.Take(new HashSet<int>());
+            int[] criteria = Enumerable.Range(0, Scales.Length).Where(c => GetScore(c, now.Shares[c]) < 100).ToArray();
+            double Weigh(Measure measure) => criteria.Sum(c => Scales[c].weight * measure.Shares[c] / Scales[c].bad);
+            double all = Weigh(now);
+
+            List<PartScore> parts = new();
+            foreach (IGrouping<string, int> group in Enumerable.Range(0, whole._nodes.Count).GroupBy(i => partOf(whole._nodes[i])).Where(g => g.Key != null)
+                         .OrderByDescending(g => g.Sum(i => now.LoopSize[i] + (long)now.Uses[i].Count * now.Users[i].Count)).ThenBy(g => g.Key, StringComparer.Ordinal)
+                         .Take(maximum))
+            {
+                PartScore part = new()
+                {
+                    Key = group.Key,
+                    Share = all > 0 ? Math.Max(0, 1 - Weigh(whole.Take(new HashSet<int>(group))) / all) : 0,
+                    Size = group.Count() / (double)whole._nodes.Count,
+                    InLoops = group.Count(i => now.LoopSize[i] > 0),
+                };
+                part.Types.AddRange(group.Select(i => whole._nodes[i]));
+                if (part.Types.Count >= MinimumTypes)
+                {
+                    ArchitectureScore alone = new(graph, n => isIncluded(n) && partOf(n) == group.Key, violations, entryPoints);
+                    part.Score = (int)Math.Round(alone.GetTotal(alone.Take(new HashSet<int>())));
+                }
+                parts.Add(part);
+            }
+            return parts.OrderByDescending(p => p.Share).ThenBy(p => p.Key, StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>Folder of a type.</summary>
+        public static string GetFolder(Node node) => node.Path.Substring(0, Math.Max(0, node.Path.LastIndexOf('/')));
+
+        /// <summary>The deepest folder that holds all the types.</summary>
+        public static string GetCommonFolder(IEnumerable<Node> types)
+        {
+            string common = null;
+            foreach (string folder in types.Select(GetFolder).Distinct())
+            {
+                common ??= folder;
+                while (common.Length > 0 && folder != common && !folder.StartsWith(common + "/", StringComparison.Ordinal))
+                    common = common.Substring(0, Math.Max(0, common.LastIndexOf('/')));
+            }
+            return common ?? string.Empty;
+        }
+
+        /// <summary>The folder right under <paramref name="parent"/> that holds a type; the parent itself when directly in it.</summary>
+        public static string GetSubfolder(Node node, string parent)
+        {
+            string folder = GetFolder(node);
+            if (folder == parent)
+                return parent;
+            int start = parent.Length > 0 ? parent.Length + 1 : 0, end = folder.IndexOf('/', start);
+            return end < 0 ? folder : folder.Substring(0, end);
+        }
+
         private ArchitectureReport CreateReport()
         {
             ArchitectureReport report = new() { TypeCount = _nodes.Count };
@@ -200,6 +291,8 @@ namespace Constellation.Editor.Core
             double total = GetTotal(now);
             if (_nodes.Count >= MinimumTypes)
                 report.Score = (int)Math.Round(total);
+            else if (_nodes.Count >= IndicativeTypes)
+                report.IndicativeScore = (int)Math.Round(total);
 
             Dictionary<int, Measure> without = GetSuspects(now).ToDictionary(s => s, s => Take(new HashSet<int> { s }));
             foreach (ArchitectureCriterion criterion in Enum.GetValues(typeof(ArchitectureCriterion)))
@@ -289,7 +382,7 @@ namespace Constellation.Editor.Core
         private void AddFolderKnots(ArchitectureReport report, Measure now)
         {
             report.InLoops = report.InLoopsAfterCuts = now.InLoops;
-            string[] folders = _nodes.Select(n => n.Path.Substring(0, Math.Max(0, n.Path.LastIndexOf('/')))).ToArray();
+            string[] folders = _nodes.Select(GetFolder).ToArray();
             int[] knotOf = new int[_nodes.Count]; // 0: in no loop
             int knots = 0;
             foreach (List<int> knot in FindLoops(now.Uses))

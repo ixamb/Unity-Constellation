@@ -18,7 +18,7 @@ namespace Constellation.Editor.Export
         /// <summary>
         /// Batch-mode entry point:
         /// <c>Unity -batchmode -nographics -quit -projectPath . -logFile - -executeMethod Constellation.Editor.Export.ConstellationCheck.RunFromCommandLine
-        /// [-constellationRulesOnly] [-constellationScope assets|packages] [-constellationExcludePlugins]</c>.
+        /// [-constellationRulesOnly] [-constellationScope assets|packages] [-constellationExcludePlugins] [-constellationMinimumScore 0-100]</c>.
         /// Exit code: 0 when nothing is wrong, 1 when the check could not run, 2 when it found problems.
         /// </summary>
         public static void RunFromCommandLine()
@@ -29,6 +29,7 @@ namespace Constellation.Editor.Export
             {
                 string[] args = Environment.GetCommandLineArgs();
                 ScanScope scope = ConstellationExport.ReadScope(args);
+                int? minimum = ReadMinimumScore(args);
                 IReadOnlyList<ArchitectureRule> rules = ConstellationRules.Get();
                 if (ConstellationRules.Error != null)
                     throw new InvalidOperationException(ConstellationRules.Error);
@@ -36,10 +37,17 @@ namespace Constellation.Editor.Export
                     throw new InvalidOperationException("The scan was canceled.");
 
                 DependencyGraph graph = ConstellationIndex.Graph;
-                RuleReport report = ArchitectureRules.Check(graph, rules, ScriptAssemblies.Build().GetAssembly);
+                ScriptAssemblies assemblies = ScriptAssemblies.Build();
+                RuleReport report = ArchitectureRules.Check(graph, rules, assemblies.GetAssembly);
                 bool includeMissing = Array.IndexOf(args, "-constellationRulesOnly") < 0;
                 List<string> problems = Describe(graph, report, includeMissing, new HashSet<string>(ConstellationRules.GetIgnored().Select(d => d.key)));
                 int ignored = Describe(graph, report, includeMissing).Count - problems.Count;
+                ArchitectureReport architecture = ConstellationRules.Grade(graph, assemblies, assemblies.GetAssembly, report);
+                Log(LogType.Log, architecture.Score.HasValue ? $"Architecture score: {architecture.Score}/100 ({architecture.Grade})."
+                    : $"Architecture score: none, under {ArchitectureScore.MinimumTypes} types.");
+                if (IsUnder(architecture, minimum))
+                    problems.Add($"Architecture score {architecture.Score}/100 is under the minimum of {minimum}. Look first at: "
+                        + string.Join(", ", architecture.Priorities.Select(p => $"{p.Node.Name} ({p.Node.Path})")));
                 foreach (string problem in problems)
                     Log(LogType.Error, problem);
                 Log(problems.Count > 0 ? LogType.Error : LogType.Log,
@@ -56,6 +64,20 @@ namespace Constellation.Editor.Export
             if (Application.isBatchMode)
                 EditorApplication.Exit(exitCode);
         }
+
+        /// <summary>The score asked for on the command line, or null.</summary>
+        public static int? ReadMinimumScore(string[] args)
+        {
+            const string name = "-constellationMinimumScore";
+            if (Array.IndexOf(args, name) < 0)
+                return null;
+            string value = ConstellationExport.GetArgument(args, name);
+            return int.TryParse(value, out int minimum) && minimum >= 0 && minimum <= 100 ? minimum
+                : throw new ArgumentException($"{name} takes a number from 0 to 100, not '{value}'.");
+        }
+
+        /// <summary>A project too small for a grade is never under the minimum.</summary>
+        public static bool IsUnder(ArchitectureReport report, int? minimum) => report.Score < minimum;
 
         /// <summary>One line per problem: broken rules, rules that check nothing, then missing references.</summary>
         /// <param name="ignored">Keys of the <see cref="IgnoredDiagnostic"/>s to leave out.</param>

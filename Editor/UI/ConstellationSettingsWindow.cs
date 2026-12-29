@@ -3,7 +3,6 @@ using System.Linq;
 using Constellation.Editor.Core;
 using Constellation.Editor.Index;
 using UnityEditor;
-using UnityEditor.IMGUI.Controls;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -92,41 +91,20 @@ namespace Constellation.Editor.UI
                 if (ConstellationIndex.Graph == null)
                     ShowNotification(new GUIContent(Tr("rules.scan_first")));
                 else
-                    new RuleNameDropdown(name => field.value = name).Show(field.worldBound);
+                    CreatePicker(name => field.value = name).Show(field.worldBound);
             };
             pick.tooltip = Tr("rules.pick.tooltip");
             row.Add(pick);
         }
 
-        /// <summary>Searchable list of the folders, assemblies and namespaces of the index.</summary>
-        private sealed class RuleNameDropdown : AdvancedDropdown
+        private static NameDropdown CreatePicker(System.Action<string> picked)
         {
-            private readonly System.Action<string> _picked;
-
-            public RuleNameDropdown(System.Action<string> picked) : base(new AdvancedDropdownState())
+            (List<string> folders, List<string> assemblies, List<string> namespaces) =
+                ArchitectureRules.GetNames(ConstellationIndex.Graph, ScriptAssemblies.Build().GetAssembly);
+            return new NameDropdown(Tr("rules.pick.title"), new[]
             {
-                _picked = picked;
-                minimumSize = new Vector2(320f, 300f);
-            }
-
-            protected override AdvancedDropdownItem BuildRoot()
-            {
-                (List<string> folders, List<string> assemblies, List<string> namespaces) =
-                    ArchitectureRules.GetNames(ConstellationIndex.Graph, ScriptAssemblies.Build().GetAssembly);
-                AdvancedDropdownItem root = new(Tr("rules.pick.title"));
-                foreach ((string title, List<string> names) in new[] { (Tr("rules.pick.folders"), folders), (Tr("rules.pick.assemblies"), assemblies), (Tr("rules.pick.namespaces"), namespaces) })
-                {
-                    if (names.Count == 0)
-                        continue;
-                    AdvancedDropdownItem group = new(title);
-                    foreach (string name in names)
-                        group.AddChild(new AdvancedDropdownItem(name));
-                    root.AddChild(group);
-                }
-                return root;
-            }
-
-            protected override void ItemSelected(AdvancedDropdownItem item) => _picked(item.name);
+                (Tr("rules.pick.folders"), folders), (Tr("rules.pick.assemblies"), assemblies), (Tr("rules.pick.namespaces"), namespaces),
+            }, picked);
         }
 
         private void BuildRules()
