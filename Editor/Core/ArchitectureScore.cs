@@ -66,6 +66,24 @@ namespace Constellation.Editor.Core
 
         /// <summary>Number of links the other way.</summary>
         public int Opposite { get; internal set; }
+
+        /// <summary>
+        /// All the links between the folders of these links to cut, both ways, to see them in their context. Entry
+        /// points use everything on purpose: what they use is left out.
+        /// </summary>
+        public static HashSet<Edge> GetContext(DependencyGraph graph, IEnumerable<Edge> toCut, ICollection<string> entryPoints)
+        {
+            Node Get(string id) => graph.TryGetNode(id, out Node node) ? node : null;
+            HashSet<(string, string)> pairs = new();
+            foreach (Edge edge in toCut)
+            {
+                string from = ArchitectureScore.GetFolder(Get(edge.SourceId)), to = ArchitectureScore.GetFolder(Get(edge.TargetId));
+                pairs.Add((from, to));
+                pairs.Add((to, from));
+            }
+            return new HashSet<Edge>(graph.Edges.Where(e => !entryPoints.Contains(e.SourceId) && Get(e.SourceId) is { IsCodeType: true } source
+                && Get(e.TargetId) is { IsCodeType: true } target && pairs.Contains((ArchitectureScore.GetFolder(source), ArchitectureScore.GetFolder(target)))));
+        }
     }
 
     /// <summary>A folder or a single type, and how much of the problem it holds.</summary>

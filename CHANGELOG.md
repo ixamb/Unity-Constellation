@@ -5,6 +5,8 @@ Versions without an entry were intermediate steps, included in the next one list
 ## [1.46.0] - 2026-12-29
 
 - Added: **Export report…** in **Diagnostics** saves the grade, the priorities and the problems shown as a Markdown file.
+- Added: **Show on the map**, next to each pair under *Loops between folders*, opens the map on the two folders, with the
+  links to cut in dashed red.
 
 ## [1.45.0] - 2026-12-29
 

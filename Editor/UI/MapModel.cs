@@ -188,6 +188,9 @@ namespace Constellation.Editor.UI
         /// <summary>A declared dependency (assembly reference) rather than an observed one: drawn dashed.</summary>
         public bool Declared;
 
+        /// <summary>To cut, for its folders not to be in a loop: drawn dashed, in red.</summary>
+        public bool IsCut;
+
         /// <summary>How much the link curves around names (see <see cref="LinkCurves"/>); 0: straight.</summary>
         public float Bend;
 
@@ -221,6 +224,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>Link kinds drawn (the others are left out of multi-kind links); all by default.</summary>
         public EdgeKind VisibleKinds = (EdgeKind)~0;
+
+        /// <summary>Some links are to be cut: the others are dimmed.</summary>
+        public bool ShowsCuts;
 
         /// <summary>Whether to draw unused markers.</summary>
         public bool HighlightUnused;

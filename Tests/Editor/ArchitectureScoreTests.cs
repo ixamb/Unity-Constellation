@@ -211,5 +211,23 @@ namespace Constellation.Tests.Tests.Editor
             Assert.AreEqual("Assets/Knot/A", ArchitectureScore.GetSubfolder(parts[0].Types[0], "Assets/Knot/A"), "directly inside");
             Assert.AreEqual(2, ArchitectureScore.GradeParts(graph, _ => true, null, null, n => n.Id, maximum: 2).Count);
         }
+
+        [Test]
+        public void Context_HasTheLinksBetweenTheTwoFoldersOnly()
+        {
+            DependencyGraph graph = new();
+            foreach ((string id, string folder) in new[] { ("a1", "A"), ("a2", "A"), ("b1", "B"), ("b2", "B"), ("c", "C") })
+                graph.AddOrGetNode(id, $"Assets/{folder}/{id}.cs", NodeKind.Script, null, true).CodeType = CodeTypeKind.Class;
+            foreach ((string from, string to) in new[] { ("a1", "b1"), ("a2", "b2"), ("b1", "a1"), ("a1", "a2"), ("c", "a1"), ("b2", "c") })
+                graph.AddEdge(from, to, EdgeKind.TypeUse);
+            Edge[] toCut = graph.GetOutgoing("b1").ToArray();
+
+            string Describe(string[] entryPoints) => string.Join(" ", FolderKnot.GetContext(graph, toCut, entryPoints).Select(e => $"{e.SourceId}>{e.TargetId}").OrderBy(t => t));
+            Assert.AreEqual("a1>b1 a2>b2 b1>a1", Describe(Array.Empty<string>()));
+            Assert.AreEqual("a1>b1 b1>a1", Describe(new[] { "a2" }));
+
+            ProjectMap map = new(graph, _ => true);
+            Assert.IsTrue(map.GetVisibleItems(map.GetAllExpanded()).All(i => i.Type == ProjectMap.ItemType.Star));
+        }
     }
 }

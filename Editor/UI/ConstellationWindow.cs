@@ -41,6 +41,13 @@ namespace Constellation.Editor.UI
         /// <summary>Id of the element whose circular dependencies alone are shown, while it is the center.</summary>
         [SerializeField] private string cyclesOf = string.Empty;
 
+        /// <summary>
+        /// Links to cut between two folders, "source\ntarget": the map shows only what links these folders. Empty: the usual map.
+        /// </summary>
+        [SerializeField] private List<string> cutLinks = new();
+
+        private Button _leaveCutsButton;
+
         /// <summary>What the constellation is limited to; null when it is not.</summary>
         private DependencyCycle _shownCycle;
         private Button _leaveCyclesButton;
@@ -173,6 +180,10 @@ namespace Constellation.Editor.UI
             _leaveCyclesButton.AddToClassList("cst-graph-action");
             _leaveCyclesButton.AddToClassList("cst-graph-action--on");
             _graphView.Actions.Add(_leaveCyclesButton);
+            _leaveCutsButton = new Button(() => ShowOnly(mapOnly)) { tooltip = Tr("map.cuts.tooltip"), enableRichText = false };
+            _leaveCutsButton.AddToClassList("cst-graph-action");
+            _leaveCutsButton.AddToClassList("cst-graph-action--on");
+            _graphView.Actions.Add(_leaveCutsButton);
             _graphView.Actions.Add(CreateFrameButton());
         }
 
@@ -206,7 +217,15 @@ namespace Constellation.Editor.UI
         {
             _constellationControls.style.display = view == View.Constellation ? DisplayStyle.Flex : DisplayStyle.None;
             _mapControls.style.display = view == View.Map ? DisplayStyle.Flex : DisplayStyle.None;
-            _mapActions.style.display = _mapControls.style.display;
+            List<Edge> cuts = graph != null ? GetCuts(graph) : new List<Edge>();
+            if (graph != null && cuts.Count == 0)
+                cutLinks.Clear(); // all cut since
+            bool showsCuts = view == View.Map && cuts.Count > 0;
+            _mapActions.style.display = view == View.Map && !showsCuts ? DisplayStyle.Flex : DisplayStyle.None;
+            _leaveCutsButton.style.display = showsCuts ? DisplayStyle.Flex : DisplayStyle.None;
+            if (showsCuts)
+                _leaveCutsButton.text = Tr("map.cuts", ShortFolder(graph, cuts[0].SourceId), ShortFolder(graph, cuts[0].TargetId), cuts.Count) + "  ×";
+            _mapControls.SetEnabled(!showsCuts);
             _showAllButton.style.display = string.IsNullOrEmpty(mapOnly) ? DisplayStyle.None : DisplayStyle.Flex;
             _showAllButton.text = Tr("map.only", MapModelBuilder.TranslateName(mapOnly.Substring(mapOnly.LastIndexOf('/') + 1))) + "  ×";
             _groupingMenu.text = mapGrouping == MapGrouping.Assemblies ? Tr("map.grouping.assembly")
@@ -225,13 +244,15 @@ namespace Constellation.Editor.UI
             bool showsCycle = view == View.Constellation && _shownCycle != null;
             _leaveCyclesButton.style.display = showsCycle ? DisplayStyle.Flex : DisplayStyle.None;
             foreach (ToolbarMenu filter in new[] { _depthMenu, _directionMenu, _linksMenu, _kindsMenu })
-                filter.SetEnabled(!showsCycle); // a loop is always shown whole
+                filter.SetEnabled(!showsCycle && !showsCuts); // always shown whole
             ShowGraph(false);
         }
 
         protected override void ShowView(DependencyGraph graph, Node target)
         {
-            if (view == View.Map)
+            if (view == View.Map && cutLinks.Count > 0)
+                ShowCutMap(graph);
+            else if (view == View.Map)
                 ShowProjectMap(graph);
             else
                 ShowConstellation(graph, target);
@@ -640,6 +661,7 @@ namespace Constellation.Editor.UI
         /// <summary>Limits the map to one folder, assembly or namespace, opened (empty: shows the whole map again).</summary>
         private void ShowOnly(string path)
         {
+            cutLinks.Clear();
             mapOnly = path;
             string itemId = ProjectMap.FolderPrefix + path;
             if (path.Length > 0 && !ExpandedItems.Contains(itemId))
@@ -653,6 +675,63 @@ namespace Constellation.Editor.UI
                 menu.AppendAction(Tr("menu.show_only", MapModelBuilder.TranslateName(folder.Name)), _ => ShowOnly(folder.Path));
             if (!string.IsNullOrEmpty(mapOnly))
                 menu.AppendAction(Tr("menu.show_whole_map"), _ => ShowOnly(string.Empty));
+        }
+
+        /// <summary>Shows the links between two folders, with those to cut in red.</summary>
+        internal static void OpenCuts(IEnumerable<Edge> toCut)
+        {
+            ConstellationWindow window = Open();
+            window.cutLinks = toCut.Select(e => e.SourceId + "\n" + e.TargetId).ToList();
+            window.SetView(View.Map);
+        }
+
+        /// <summary>The links to cut that still exist.</summary>
+        private List<Edge> GetCuts(DependencyGraph graph)
+        {
+            HashSet<string> keys = new(cutLinks);
+            return keys.Count == 0 ? new List<Edge>()
+                : keys.Select(k => k.Substring(0, k.IndexOf('\n'))).Distinct().SelectMany(graph.GetOutgoing)
+                    .Where(e => keys.Contains(e.SourceId + "\n" + e.TargetId)).ToList();
+        }
+
+        private static string ShortFolder(DependencyGraph graph, string id) =>
+            graph.TryGetNode(id, out Node node) ? NodePaths.GetFileName(ArchitectureScore.GetFolder(node)) : id;
+
+        /// <summary>What <see cref="cutLinks"/> are about is always shown by folder, whatever the grouping of the map.</summary>
+        private MapGrouping ShownGrouping => cutLinks.Count > 0 ? MapGrouping.Folders : mapGrouping;
+
+        private void ShowCutMap(DependencyGraph graph)
+        {
+            List<Edge> cuts = GetCuts(graph);
+            HashSet<Edge> context = FolderKnot.GetContext(graph, cuts, new HashSet<string>(ConstellationRules.GetEntryPoints()));
+            context.UnionWith(cuts);
+            HashSet<string> ends = new(context.SelectMany(e => new[] { e.SourceId, e.TargetId }));
+            string common = ArchitectureScore.GetCommonFolder(graph.Nodes.Where(n => ends.Contains(n.Id)));
+            ProjectMap map = new(graph, n => ends.Contains(n.Id), only: common);
+
+            graph.TryGetNode(cuts[0].SourceId, out Node from);
+            graph.TryGetNode(cuts[0].TargetId, out Node to);
+            string key = $"{ConstellationLayouts.ProjectMapKey}:cuts:{ArchitectureScore.GetFolder(from)}>{ArchitectureScore.GetFolder(to)}{PhysicsLayoutSuffix}";
+            bool sameMap = _shownLayoutKey == key && !_resetLayoutRequested;
+            SaveShownLayout();
+            bool physics = ConstellationSettings.Physics;
+            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || (_restyleRequested && !physics) ? null
+                : sameMap ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
+            (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, map.GetAllExpanded(), context.Contains, previous,
+                highlightUnused: false, GetScriptAssemblies().GetAssembly, zones: true, nodeStyle: ConstellationSettings.NodeStyle, physics: physics);
+            HashSet<(string, string)> pairs = new(cuts.Select(e => (e.SourceId, e.TargetId)));
+            foreach (MapLink link in model.Links.Where(l => pairs.Contains((l.From, l.To))))
+            {
+                link.IsCut = true;
+                link.Info += "\n" + Tr("info.to_cut");
+            }
+            model.ShowsCuts = true;
+            ApplyRestyle(layout);
+            model.VisibleKinds = ConstellationPalette.GetKinds(LinkGroup.All);
+            _graphView.SetModel(model, layout, keepCamera: sameMap && !model.Rearranged);
+            _shownLayoutKey = key;
+            _resetLayoutRequested = false;
+            ShowGraph(true);
         }
 
         private void ShowProjectMap(DependencyGraph graph)
@@ -829,6 +908,12 @@ namespace Constellation.Editor.UI
                 return;
             }
 
+            if (item == null && cutLinks.Count > 0)
+            {
+                menu.AppendAction(Tr("menu.frame"), _ => _graphView.Frame());
+                menu.AppendAction(Tr("menu.reset_layout"), _ => ResetLayout());
+                return;
+            }
             if (item == null)
             {
                 AppendShowOnly(menu, null);
@@ -860,7 +945,7 @@ namespace Constellation.Editor.UI
             }
 
             ProjectMap.Folder parent = mapItem?.Parent;
-            if (parent != null && parent.Parent != null)
+            if (parent != null && parent.Parent != null && cutLinks.Count == 0)
                 menu.AppendAction(Tr("menu.collapse", MapModelBuilder.TranslateName(parent.Name)), _ => Collapse(parent));
         }
 
@@ -876,7 +961,7 @@ namespace Constellation.Editor.UI
         /// <summary>Double click in a zone: closes its group.</summary>
         private void OnMapZoneDoubleClicked(MapZone zone)
         {
-            if (zone.Tag is ProjectMap.Folder folder)
+            if (zone.Tag is ProjectMap.Folder folder && cutLinks.Count == 0)
                 Collapse(folder);
         }
 
@@ -885,6 +970,11 @@ namespace Constellation.Editor.UI
             AppendSelection(null, menu);
             if (!(zone.Tag is ProjectMap.Folder folder))
                 return;
+            if (cutLinks.Count > 0)
+            {
+                AppendPingFolder(menu, folder);
+                return;
+            }
             AppendShowOnly(menu, folder);
             menu.AppendAction(Tr("menu.collapse", zone.Label), _ => Collapse(folder));
             AppendPingFolder(menu, folder);
@@ -896,18 +986,18 @@ namespace Constellation.Editor.UI
         /// <summary>"Ping folder" or "Ping assembly definition"; namespaces have nothing to ping.</summary>
         private void AppendPingFolder(DropdownMenu menu, ProjectMap.Folder folder)
         {
-            if (mapGrouping == MapGrouping.Namespaces)
+            if (ShownGrouping == MapGrouping.Namespaces)
                 return;
-            bool isAssembly = mapGrouping == MapGrouping.Assemblies && folder.Parent?.Parent == null;
+            bool isAssembly = ShownGrouping == MapGrouping.Assemblies && folder.Parent?.Parent == null;
             menu.AppendAction(isAssembly ? Tr("menu.ping_assembly") : Tr("menu.ping_folder"), _ => PingFolder(folder));
         }
 
         private void PingFolder(ProjectMap.Folder folder)
         {
-            if (folder == null || mapGrouping == MapGrouping.Namespaces)
+            if (folder == null || ShownGrouping == MapGrouping.Namespaces)
                 return;
             string path = folder.Path;
-            if (mapGrouping == MapGrouping.Assemblies)
+            if (ShownGrouping == MapGrouping.Assemblies)
             {
                 // "Game.Runtime/Player" → the asmdef, or the folder relative to it.
                 int slash = path.IndexOf('/');

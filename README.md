@@ -97,7 +97,8 @@ the types. A folder with few types and much of the problem is the one to start w
 the last one for its heaviest types. From 30 types on, a folder also has a score of its own, for the links inside it.
 
 **Loops between folders** lists the links to cut so that no loop goes through several folders. It puts the folders in the
-order that leaves few links going backwards; it is a suggestion, not always the shortest list.
+order that leaves few links going backwards; it is a suggestion, not always the shortest list. **Show on
+the map** draws two folders with the links between them, those to cut in dashed red.
 
 **Entry points**: a composition root or a bootstrapper uses almost everything, on purpose. Right-click it on a map or in a
 list and choose **Entry point**: what it uses no longer counts in the grade nor in the highly connected types, but what

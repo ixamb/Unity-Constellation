@@ -535,6 +535,9 @@ namespace Constellation.Editor.UI
                     text = Tr("architecture.folders.cut", Short(knot.From), Short(knot.To), knot.ToCut.Count, knot.Opposite),
                     value = false,
                 };
+                Button show = new(() => ConstellationWindow.OpenCuts(knot.ToCut)) { text = Tr("architecture.folders.show"), tooltip = Tr("architecture.folders.show.tooltip") };
+                show.AddToClassList("cst-show-map");
+                entry.Q<Label>(className: Foldout.textUssClassName).parent.Add(show);
                 foreach (Edge link in knot.ToCut.Take(MaxChildrenShown))
                 {
                     graph.TryGetNode(link.SourceId, out Node source);

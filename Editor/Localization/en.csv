@@ -179,6 +179,8 @@ export.save_unused_title,Export unused assets
 export.save_report_title,Export the diagnostics report
 export.inside_assets,This file is inside Assets/: Unity will import it into the project. Save it there anyway?
 map.only,Only {0}
+map.cuts,To cut: {0} → {1} ({2})
+map.cuts.tooltip,Show the usual map again
 map.only_cycles,Only circular dependencies
 map.only_cycles.tooltip,Show the whole constellation of this element again
 map.grouping.folder,By folder
@@ -268,6 +270,8 @@ build.excluded,Not in build
 build.included,In build
 legend.hidden_links,Links not shown
 legend.declared_unused,"Declared, unused (dashed)"
+legend.to_cut,To cut
+info.to_cut,"To cut, for these folders not to be in a loop"
 legend.breaks_rule,Breaks a rule
 info.breaks_rule,Breaks a rule: {0}
 info.link_breaks_rule,1 link breaks a rule
@@ -374,6 +378,8 @@ architecture.part_of,"{0} — {1:0.#}% of the problem, {2:0.#}% of the types ({3
 architecture.part_direct,{0} (directly inside)
 architecture.folders,Loops between folders: links to cut ({0})
 architecture.folders.why,"These links go against the main direction between two folders, and close loops. Cutting all of them would bring the types in loops from {0} to {1}: only loops inside a folder would be left. A suggestion: check that the direction makes sense."
+architecture.folders.show,Show on the map
+architecture.folders.show.tooltip,"Opens the map on these two folders, with the links to cut in red"
 architecture.folders.cut,{0} → {1} — links to cut: {2} (the other way: {3})
 architecture.entry_points,Entry points left out ({0})
 architecture.entry_points.why,What these types use does not count in the grade; what uses them still does: unfold one to see it. Right-click one to count it again.

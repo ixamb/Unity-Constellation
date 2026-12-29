@@ -179,6 +179,8 @@ export.save_unused_title,Exporter les éléments inutilisés
 export.save_report_title,Exporter le rapport de diagnostic
 export.inside_assets,Ce fichier est dans Assets/ : Unity l'importera dans le projet. L'enregistrer là quand même ?
 map.only,Seulement {0}
+map.cuts,À couper : {0} → {1} ({2})
+map.cuts.tooltip,Affiche de nouveau la carte habituelle
 map.only_cycles,Seulement les dépendances circulaires
 map.only_cycles.tooltip,Affiche de nouveau toute la constellation de cet élément
 map.grouping.folder,Par dossier
@@ -268,6 +270,8 @@ build.excluded,Hors du build
 build.included,Dans le build
 legend.hidden_links,Liens non affichés
 legend.declared_unused,"Déclarée, inutilisée (pointillés)"
+legend.to_cut,À couper
+info.to_cut,"À couper, pour que ces dossiers ne soient plus en boucle"
 legend.breaks_rule,Enfreint une règle
 info.breaks_rule,Enfreint une règle : {0}
 info.link_breaks_rule,1 lien enfreint une règle
@@ -374,6 +378,8 @@ architecture.part_of,"{0} — {1:0.#} % du problème, {2:0.#} % des types ({3}) 
 architecture.part_direct,{0} (directement dedans)
 architecture.folders,Boucles entre dossiers : liens à couper ({0})
 architecture.folders.why,"Ces liens vont à contresens entre deux dossiers et ferment des boucles. Les couper tous ferait passer les types en boucle de {0} à {1} : seules les boucles internes à un dossier resteraient. C'est une suggestion : vérifie que le sens est logique."
+architecture.folders.show,Voir sur la carte
+architecture.folders.show.tooltip,"Ouvre la carte sur ces deux dossiers, avec les liens à couper en rouge"
 architecture.folders.cut,{0} → {1} — liens à couper : {2} (dans l'autre sens : {3})
 architecture.entry_points,Points d'entrée exemptés ({0})
 architecture.entry_points.why,Ce que ces types utilisent ne compte pas dans la note ; ce qui les utilise compte toujours : déplie-en un pour le voir. Clic droit sur l'un d'eux pour le compter de nouveau.

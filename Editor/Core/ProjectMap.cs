@@ -199,6 +199,19 @@ namespace Constellation.Editor.Core
             return items;
         }
 
+        /// <summary>Ids to expand for every asset to be shown on its own.</summary>
+        public HashSet<string> GetAllExpanded()
+        {
+            HashSet<string> expanded = new HashSet<string>(StringComparer.Ordinal);
+            while (true)
+            {
+                List<Item> closed = GetVisibleItems(expanded).Where(i => i.Type != ItemType.Star).ToList();
+                if (closed.Count == 0)
+                    return expanded;
+                expanded.UnionWith(closed.Select(i => i.Id));
+            }
+        }
+
         private void Visit(Folder folder, ICollection<string> expanded, List<Item> items)
         {
             foreach (Folder child in folder.Children)

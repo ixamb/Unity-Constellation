@@ -1088,11 +1088,13 @@ namespace Constellation.Editor.UI
 
             // One strand per kind of link, side by side, each in the color of its kind.
             List<Color> strands = new List<Color>();
+            if (_model.ShowsCuts && !link.IsCut && !IsFocused)
+                (lineAlpha, arrowAlpha) = (0.2f, 0.3f);
             if (link.Declared)
             {
                 strands.Add(ConstellationPalette.Assembly);
             }
-            else if (link.BreaksRule)
+            else if (link.BreaksRule || link.IsCut)
             {
                 strands.Add(ConstellationPalette.BrokenRule);
                 if (!IsFocused)
@@ -1109,7 +1111,7 @@ namespace Constellation.Editor.UI
             float width = link.Declared
                 ? 1f
                 : Mathf.Clamp(1f + Mathf.Log(link.Count, 2f) * 0.7f, 1f, 6f);
-            if (link.BreaksRule)
+            if (link.BreaksRule || link.IsCut)
                 width += 1f;
             if (touchesHover)
                 width *= link == _hoveredLink ? 1.8f : 1.4f;
@@ -1152,9 +1154,9 @@ namespace Constellation.Editor.UI
                 painter.strokeColor = color;
                 painter.lineWidth = strandWidth;
                 painter.BeginPath();
-                if (link.Declared)
+                if (link.Declared || link.IsCut)
                 {
-                    // Dashed: declared, not observed.
+                    // Dashed: declared, not observed; or to be removed.
                     int dashes = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(start, lineEnd) / 10f));
                     for (int dash = 0; dash < dashes; dash++)
                     {
@@ -1795,6 +1797,8 @@ namespace Constellation.Editor.UI
                 linksRow.Add(CreateLinkEntry(ConstellationPalette.Assembly, Tr("legend.declared_unused")));
             if (_model.Links.Any(l => l.BreaksRule))
                 linksRow.Add(CreateLinkEntry(ConstellationPalette.BrokenRule, Tr("legend.breaks_rule")));
+            if (_model.ShowsCuts)
+                linksRow.Add(CreateLinkEntry(ConstellationPalette.BrokenRule, Tr("legend.to_cut")));
             _legend.Add(linksRow);
             IgnorePointer(_legend);
         }
