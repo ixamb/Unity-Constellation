@@ -19,6 +19,7 @@ namespace Constellation.Editor.UI
             ("help.pan", "help.pan.action"),
             ("help.drag", "help.drag.action"),
             ("help.drag_item", "help.drag_item.action"),
+            ("help.undo", "help.undo.action"),
             ("help.shift_click", "help.shift_click.action"),
             ("help.click", "help.click.ping"),
         };

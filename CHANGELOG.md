@@ -2,6 +2,15 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [2.2.0] - 2026-12-29
+
+- Added: diagnose a folder from its right-click menu, in the Project window or on the project map (also for an assembly or a
+  namespace).
+- Added: **Edit > Undo** and **Redo** work on the maps, for moved items and a reset layout.
+- Added: **Accept current state…**, in **Diagnostics**. The check in CI then fails only when the project gets worse: new
+  problems, new or larger loops, or a lower grade.
+- Changed: the lists of **Diagnostics** are folded; the summary at the top leads to each of them.
+
 ## [2.1.0] - 2026-12-29
 
 - Added: on the project map, items slide out of their folder when it opens and back into it when it closes, and the view

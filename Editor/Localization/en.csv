@@ -245,6 +245,7 @@ menu.deselect_all,Deselect all
 map.types,Types
 map.links,Links
 menu.show_only,Show only {0}
+menu.diagnose,Diagnose {0}
 menu.frame,Frame
 menu.reset_layout,Reset layout
 menu.center_here,Center here
@@ -261,6 +262,8 @@ menu.collapse,Collapse {0}
 menu.hide_zones,Hide zones
 menu.ping_assembly,Ping assembly definition
 menu.ping_folder,Ping folder
+undo.move,Move Map Items
+undo.reset_layout,Reset Map Layout
 help.show,Show the mouse and keyboard controls
 help.hide,Hide the controls
 help.wheel,Wheel
@@ -272,6 +275,8 @@ help.drag,Drag the background
 help.drag.action,select several items
 help.drag_item,Drag an item
 help.drag_item.action,"move and pin it, with the rest of the selection"
+help.undo,Ctrl / Cmd + Z
+help.undo.action,undo a move or a reset of the layout
 help.shift_click,Shift + click
 help.shift_click.action,"add to the selection, or remove from it"
 help.click,Click
@@ -435,6 +440,14 @@ report.title,Architecture report: {0}
 report.criterion,Criterion
 report.score,Score
 report.finding,Finding
+diagnostics.accept,Accept current state…
+diagnostics.accept.tooltip,"For the check in CI: it will fail only on what makes the project worse than now. The problems stay listed here."
+diagnostics.accept.confirm,"The check in CI will accept the {0} missing references and broken rules, the {1} circular dependencies and the grade of today, and fail only when the project gets worse.
+
+This is saved in {2}, a file to commit, and replaces the state accepted before, if any."
+diagnostics.accept.ok,Accept
+diagnostics.accept.saved,Saved. Commit the file to use it in CI.
+diagnostics.accept.failed,Could not save: see the console.
 diagnostics.edit_rules,Edit rules
 diagnostics.edit_rules.tooltip,"Architecture rules of the project, in the settings: what must not depend on what"
 diagnostics.overview,{0} things to look at

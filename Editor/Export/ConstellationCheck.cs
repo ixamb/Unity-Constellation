@@ -33,6 +33,7 @@ namespace Constellation.Editor.Export
                 IReadOnlyList<ArchitectureRule> rules = ConstellationRules.Get();
                 if (ConstellationRules.Error != null)
                     throw new InvalidOperationException(ConstellationRules.Error);
+                AcceptedState accepted = ConstellationBaseline.Read();
                 if (!ConstellationIndex.Rebuild(scope))
                     throw new InvalidOperationException("The scan was canceled.");
 
@@ -40,18 +41,34 @@ namespace Constellation.Editor.Export
                 ScriptAssemblies assemblies = ScriptAssemblies.Build();
                 RuleReport report = ArchitectureRules.Check(graph, rules, assemblies.GetAssembly);
                 bool includeMissing = Array.IndexOf(args, "-constellationRulesOnly") < 0;
-                List<string> problems = Describe(graph, report, includeMissing, new HashSet<string>(ConstellationRules.GetIgnored().Select(d => d.key)));
+                HashSet<string> ignoredKeys = new(ConstellationRules.GetIgnored().Select(d => d.key));
+                List<string> problems = Describe(graph, report, includeMissing, ignoredKeys);
                 int ignored = Describe(graph, report, includeMissing).Count - problems.Count;
+                int known = 0;
                 ArchitectureReport architecture = ConstellationRules.Grade(graph, assemblies, assemblies.GetAssembly, report);
                 Log(LogType.Log, architecture.Score.HasValue ? $"Architecture score: {architecture.Score}/100 ({architecture.Grade})."
                     : $"Architecture score: none, under {ArchitectureScore.MinimumTypes} types.");
+                if (accepted != null)
+                {
+                    if (accepted.scope != scope)
+                        Log(LogType.Warning, $"The accepted state was saved for another scan ({ScanScopes.GetLabel(accepted.scope)}) than this one ({ScanScopes.GetLabel(scope)}): "
+                            + "use the same scan options, or problems may be reported as new.");
+                    int before = problems.Count;
+                    problems = Describe(graph, report, includeMissing, ignoredKeys.Concat(accepted.problems.Select(p => p.key)).ToHashSet());
+                    known = before - problems.Count;
+                    if (includeMissing)
+                        problems.AddRange(DescribeWorse(graph, accepted, architecture, ignoredKeys));
+                    int gone = accepted.CountFixed(graph, report);
+                    if (gone > 0)
+                        Log(LogType.Log, $"{gone} accepted problem(s) fixed: accept the current state again, in Diagnostics, so that they cannot come back.");
+                }
                 if (IsUnder(architecture, minimum))
                     problems.Add($"Architecture score {architecture.Score}/100 is under the minimum of {minimum}. Look first at: "
                         + string.Join(", ", architecture.Priorities.Select(p => $"{p.Node.Name} ({p.Node.Path})")));
                 foreach (string problem in problems)
                     Log(LogType.Error, problem);
                 Log(problems.Count > 0 ? LogType.Error : LogType.Log,
-                    $"Check: {problems.Count} problem(s), {ignored} ignored, {rules.Count(r => r.IsComplete)} rule(s), {graph.Nodes.Count(n => n.InScope)} elements scanned.");
+                    $"Check: {problems.Count} problem(s), {ignored} ignored, {(accepted == null ? string.Empty : $"{known} already accepted, ")}{rules.Count(r => r.IsComplete)} rule(s), {graph.Nodes.Count(n => n.InScope)} elements scanned.");
                 exitCode = problems.Count > 0 ? ProblemsFound : 0;
             }
             catch (Exception exception)
@@ -63,6 +80,19 @@ namespace Constellation.Editor.Export
 
             if (Application.isBatchMode)
                 EditorApplication.Exit(exitCode);
+        }
+
+        /// <summary>One line per loop that is new or larger than in the accepted state, then the score if it went down.</summary>
+        public static List<string> DescribeWorse(DependencyGraph graph, AcceptedState accepted, ArchitectureReport architecture, ICollection<string> ignored)
+        {
+            static string Names(IEnumerable<Node> nodes) => string.Join(", ", nodes.Take(10).Select(n => $"{n.Name} ({n.Path})")) + (nodes.Count() > 10 ? "…" : string.Empty);
+
+            List<string> lines = accepted.FindNewLoops(graph, ignored).Select(l => l.added.Count == l.loop.Members.Count
+                ? $"New circular dependency between {l.added.Count} elements: {Names(l.added)}"
+                : $"Larger circular dependency, now {l.loop.Members.Count} elements, joined by: {Names(l.added)}").ToList();
+            if (accepted.IsWorse(architecture.Score))
+                lines.Add($"Architecture score {architecture.Score}/100, down from the accepted {accepted.score}. Look first at: " + Names(architecture.Priorities.Select(p => p.Node)));
+            return lines;
         }
 
         /// <summary>The score asked for on the command line, or null.</summary>

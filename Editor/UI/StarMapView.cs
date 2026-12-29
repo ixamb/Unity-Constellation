@@ -66,6 +66,7 @@ namespace Constellation.Editor.UI
         private string _hoveredId;
         private string _draggedId;
         private bool _dragMoved;
+        private Dictionary<string, SavedPosition> _beforeDrag;
         private bool _panning;
         private Vector2 _lastPointer;
 
@@ -229,6 +230,9 @@ namespace Constellation.Editor.UI
 
         /// <summary>Right click: the item under the mouse (null on the background) and the menu to fill.</summary>
         public event Action<MapItem, DropdownMenu> ContextMenuRequested;
+
+        /// <summary>The user dragged items; with the layout before that.</summary>
+        public event Action<Dictionary<string, SavedPosition>> ItemsMoved;
 
         /// <summary>Double click in a zone, away from any item.</summary>
         public event Action<MapZone> ZoneDoubleClicked;
@@ -764,6 +768,7 @@ namespace Constellation.Editor.UI
                     if (Vector2.Distance(position, _pressPosition) < ClickReach)
                         return;
                     _dragMoved = true;
+                    _beforeDrag = GetLayout();
                     if (!_selected.Contains(_draggedId))
                     {
                         if (IsAdditive(evt))
@@ -839,6 +844,7 @@ namespace Constellation.Editor.UI
             {
                 MapModelBuilder.BendLinks(_model, _layout); // around the item where it is now
                 Redraw();
+                ItemsMoved?.Invoke(_beforeDrag);
             }
             _draggedId = null;
             _panning = false;

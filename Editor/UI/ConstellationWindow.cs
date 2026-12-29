@@ -88,6 +88,11 @@ namespace Constellation.Editor.UI
         private string _shownLayoutKey;
         private bool _resetLayoutRequested;
 
+        // Undo of the changes made by hand on the maps.
+        [SerializeField] private MapHistory history;
+        [SerializeField] private int historyStep;
+        private IReadOnlyDictionary<string, SavedPosition> _undoneLayout;
+
         protected override bool ShowsMaps => true;
 
         protected override string Title => "Constellation";
@@ -129,14 +134,55 @@ namespace Constellation.Editor.UI
         {
             base.OnEnable();
             _shownNodeStyle = ConstellationSettings.NodeStyle;
+            Undo.undoRedoPerformed += OnUndoRedo;
         }
 
         protected override void OnDisable()
         {
             base.OnDisable();
+            Undo.undoRedoPerformed -= OnUndoRedo;
             SaveShownLayout();
             ConstellationLayouts.Flush();
         }
+
+        private void OnDestroy()
+        {
+            if (history == null)
+                return;
+            Undo.ClearUndo(history);
+            DestroyImmediate(history);
+        }
+
+        private void RecordLayout(string name, string key, IReadOnlyDictionary<string, SavedPosition> before)
+        {
+            if (history == null)
+            {
+                history = CreateInstance<MapHistory>();
+                history.hideFlags = HideFlags.HideAndDontSave;
+            }
+            history.Record(name, key, before, _graphView.GetLayout());
+            historyStep = history.Step;
+        }
+
+        private void OnUndoRedo()
+        {
+            if (history == null || history.Step == historyStep)
+                return; // something else in the project
+            historyStep = history.Step;
+            if (history.Key != _shownLayoutKey)
+            {
+                ConstellationLayouts.Set(history.Key, history.Layout); // for the next time that map is shown
+                return;
+            }
+            _undoneLayout = history.Layout;
+            Refresh();
+            _undoneLayout = null;
+        }
+
+        /// <summary>Where the items of a map were: just undone, on screen, or the last time it was shown.</summary>
+        private IReadOnlyDictionary<string, SavedPosition> GetPreviousLayout(string key, bool isShown) =>
+            _undoneLayout
+            ?? (_resetLayoutRequested || _restyleRequested || _arrangeRequested ? null : isShown ? _graphView.GetLayout() : ConstellationLayouts.Get(key));
 
         /// <summary>Remembers the positions of the map on screen, to show it the same way next time.</summary>
         private void SaveShownLayout()
@@ -150,10 +196,14 @@ namespace Constellation.Editor.UI
         {
             if (_shownLayoutKey == null)
                 return;
-            ConstellationLayouts.Remove(_shownLayoutKey);
+            string key = _shownLayoutKey;
+            Dictionary<string, SavedPosition> before = _graphView.GetLayout();
+            ConstellationLayouts.Remove(key);
             _shownLayoutKey = null;
             _resetLayoutRequested = true;
             Refresh();
+            if (_shownLayoutKey == key)
+                RecordLayout(Tr("undo.reset_layout"), key, before);
         }
 
         protected override void ForgetShownLayout() => _shownLayoutKey = null;
@@ -165,6 +215,11 @@ namespace Constellation.Editor.UI
 
             _graphView = new StarMapView { HighlightTrigger = ConstellationSettings.HighlightTrigger };
             _graphView.ItemClicked += OnMapItemClicked;
+            _graphView.ItemsMoved += before =>
+            {
+                if (_shownLayoutKey != null)
+                    RecordLayout(Tr("undo.move"), _shownLayoutKey, before);
+            };
             _graphView.ItemDoubleClicked += OnMapItemDoubleClicked;
             _graphView.ContextMenuRequested += FillMapContextMenu;
             _graphView.ZoneDoubleClicked += OnMapZoneDoubleClicked;
@@ -264,7 +319,7 @@ namespace Constellation.Editor.UI
             bool sameCenter = key == _shownLayoutKey && !_resetLayoutRequested;
             bool fromConstellation = _shownLayoutKey?.StartsWith(ConstellationLayouts.GetCenterKey(string.Empty), System.StringComparison.Ordinal) == true;
             SaveShownLayout();
-            IReadOnlyDictionary<string, SavedPosition> saved = _resetLayoutRequested || _restyleRequested ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
+            IReadOnlyDictionary<string, SavedPosition> saved = GetPreviousLayout(key, sameCenter);
             ScriptAssemblies assemblies = GetScriptAssemblies();
             BuildAnalysis build = ConstellationIndex.GetBuildAnalysis(assemblies.IsRuntime);
             (MapModel model, MapLayout layout) = MapModelBuilder.FromNeighborhood(BuildNeighborhood(graph, target), saved,
@@ -722,8 +777,7 @@ namespace Constellation.Editor.UI
             string key = $"{ConstellationLayouts.ProjectMapKey}:cuts:{ArchitectureScore.GetFolder(from)}>{ArchitectureScore.GetFolder(to)}{LayoutSuffix}";
             bool sameMap = _shownLayoutKey == key && !_resetLayoutRequested;
             SaveShownLayout();
-            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || _restyleRequested ? null
-                : sameMap ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
+            IReadOnlyDictionary<string, SavedPosition> previous = GetPreviousLayout(key, sameMap);
             (MapModel model, MapLayout layout) = MapModelBuilder.FromProjectMap(map, map.GetAllExpanded(), context.Contains, previous,
                 highlightUnused: false, GetScriptAssemblies().GetAssembly, zones: true, nodeStyle: ConstellationSettings.NodeStyle);
             HashSet<(string, string)> pairs = new(cuts.Select(e => (e.SourceId, e.TargetId)));
@@ -749,9 +803,7 @@ namespace Constellation.Editor.UI
             string layoutKey = MapLayoutKey;
             bool sameMap = _shownLayoutKey == layoutKey && !_resetLayoutRequested;
             SaveShownLayout();
-            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || _restyleRequested || _arrangeRequested ? null
-                : sameMap ? _graphView.GetLayout()
-                : ConstellationLayouts.Get(layoutKey);
+            IReadOnlyDictionary<string, SavedPosition> previous = GetPreviousLayout(layoutKey, sameMap);
             ScriptAssemblies assemblies = GetScriptAssemblies();
             bool byAssembly = mapGrouping == MapGrouping.Assemblies;
             (MapModel model, MapLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string>(ExpandedItems),
@@ -913,6 +965,7 @@ namespace Constellation.Editor.UI
                 {
                     menu.AppendSeparator();
                     AppendShowOnly(menu, mapItem.Folder);
+                    AppendDiagnose(menu, mapItem.Folder);
                     menu.AppendSeparator();
                     AppendPingFolder(menu, mapItem.Folder);
                 }
@@ -967,6 +1020,7 @@ namespace Constellation.Editor.UI
             menu.AppendAction(Tr("menu.collapse", zone.Label), _ => Collapse(folder));
             menu.AppendSeparator();
             AppendShowOnly(menu, folder);
+            AppendDiagnose(menu, folder);
             menu.AppendSeparator();
             AppendPingFolder(menu, folder);
             menu.AppendSeparator();
@@ -975,6 +1029,23 @@ namespace Constellation.Editor.UI
         }
 
         /// <summary>"Ping folder" or "Ping assembly definition"; namespaces have nothing to ping.</summary>
+        /// <summary>"Diagnose Scripts", for what the diagnostics can be about.</summary>
+        private void AppendDiagnose(DropdownMenu menu, ProjectMap.Folder folder)
+        {
+            if (ConstellationIndex.Graph == null)
+                return;
+            (List<string> folders, List<string> assemblies, List<string> namespaces) =
+                ArchitectureRules.GetNames(ConstellationIndex.Graph, GetScriptAssemblies().GetAssembly, ownOnly: true);
+            (ProjectPart part, string name, List<string> known) = mapGrouping switch
+            {
+                MapGrouping.Assemblies => (ProjectPart.Assembly, folder.Path, assemblies),
+                MapGrouping.Namespaces => (ProjectPart.Namespace, CodeNamespaces.FromGroupPath(folder.Path), namespaces),
+                _ => (ProjectPart.Folder, folder.Path, folders),
+            };
+            if (known.Contains(name))
+                menu.AppendAction(Tr("menu.diagnose", MapModelBuilder.TranslateName(folder.Name)), _ => ConstellationListWindow.OpenDiagnosticsOf(part, name));
+        }
+
         private void AppendPingFolder(DropdownMenu menu, ProjectMap.Folder folder)
         {
             if (ShownGrouping == MapGrouping.Namespaces)

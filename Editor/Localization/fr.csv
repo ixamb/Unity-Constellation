@@ -245,6 +245,7 @@ menu.deselect_all,Tout désélectionner
 map.types,Types
 map.links,Liens
 menu.show_only,Afficher seulement {0}
+menu.diagnose,Diagnostiquer {0}
 menu.frame,Cadrer
 menu.reset_layout,Réinitialiser la disposition
 menu.center_here,Centrer ici
@@ -261,6 +262,8 @@ menu.collapse,Replier {0}
 menu.hide_zones,Masquer les zones
 menu.ping_assembly,Montrer l'assembly definition
 menu.ping_folder,Montrer le dossier
+undo.move,Déplacer des éléments de la carte
+undo.reset_layout,Réinitialiser la disposition de la carte
 help.show,Affiche les contrôles à la souris et au clavier
 help.hide,Masque les contrôles
 help.wheel,Molette
@@ -272,6 +275,8 @@ help.drag,Glisser sur le fond
 help.drag.action,sélectionner plusieurs éléments
 help.drag_item,Glisser un élément
 help.drag_item.action,"le déplacer et l'épingler, avec le reste de la sélection"
+help.undo,Ctrl / Cmd + Z
+help.undo.action,annuler un déplacement ou une réinitialisation
 help.shift_click,Maj + clic
 help.shift_click.action,"ajouter à la sélection, ou en retirer"
 help.click,Clic
@@ -435,6 +440,14 @@ report.title,Rapport d'architecture : {0}
 report.criterion,Critère
 report.score,Note
 report.finding,Constat
+diagnostics.accept,Accepter l'état actuel…
+diagnostics.accept.tooltip,"Pour la vérification en CI : elle n'échouera que sur ce qui rend le projet pire que maintenant. Les problèmes restent listés ici."
+diagnostics.accept.confirm,"La vérification en CI acceptera les {0} références manquantes et règles enfreintes, les {1} dépendances circulaires et la note d'aujourd'hui, et n'échouera que si le projet empire.
+
+C'est enregistré dans {2}, un fichier à commiter, qui remplace l'état accepté auparavant, s'il existe."
+diagnostics.accept.ok,Accepter
+diagnostics.accept.saved,Enregistré. Commite le fichier pour l'utiliser en CI.
+diagnostics.accept.failed,Enregistrement impossible : voir la console.
 diagnostics.edit_rules,Modifier les règles
 diagnostics.edit_rules.tooltip,"Règles d'architecture du projet, dans les réglages : ce qui ne doit pas dépendre de quoi"
 diagnostics.overview,{0} points à regarder

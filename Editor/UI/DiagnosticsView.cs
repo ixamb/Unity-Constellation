@@ -138,7 +138,8 @@ namespace Constellation.Editor.UI
                     AddParts(graph, section);
                 AddFolderKnots(graph, section, report);
                 AddEntryPoints(graph, section);
-                Foldout criteria = new() { text = Tr("architecture.criteria"), value = true };
+                Foldout criteria = new() { text = Tr("architecture.criteria") };
+                Fold(criteria, "criteria");
                 foreach (CriterionScore criterion in report.Criteria)
                 {
                     Foldout details = new()
@@ -339,11 +340,35 @@ namespace Constellation.Editor.UI
 
             private void Diagnose(ProjectPart part, string name)
             {
+                Choose(part, name);
+                _window.Refresh();
+            }
+
+            /// <summary>What to diagnose the next time the view is built.</summary>
+            public void Choose(ProjectPart part, string name)
+            {
                 _window.diagnosedPart = part;
                 _window.diagnosedName = name;
                 _architecture = null;
                 _referenceArchitecture = null;
-                _window.Refresh();
+            }
+
+            /// <summary>Lists that the user unfolded: they stay so when the page is built again, after ignoring an entry for example.</summary>
+            private readonly HashSet<string> _unfolded = new();
+
+            /// <summary>Folded until the user unfolds it.</summary>
+            private void Fold(Foldout foldout, string key)
+            {
+                foldout.value = _unfolded.Contains(key);
+                foldout.RegisterValueChangedCallback(evt =>
+                {
+                    if (evt.target != foldout)
+                        return;
+                    if (evt.newValue)
+                        _unfolded.Add(key);
+                    else
+                        _unfolded.Remove(key);
+                });
             }
 
             /// <summary>Above the list, to stay in view: the whole project, or an assembly, a namespace or a folder picked in a list.</summary>
@@ -378,12 +403,29 @@ namespace Constellation.Editor.UI
                 };
                 _reportButton.SetEnabled(false); // until there is something to report on
                 _partBar.Add(_reportButton);
+                if (_window.diagnosedPart == ProjectPart.Project)
+                {
+                    Button accept = new(() => AcceptState(graph)) { text = Tr("diagnostics.accept"), tooltip = Tr("diagnostics.accept.tooltip") };
+                    accept.SetEnabled(!ConstellationIndex.IsStale && !ConstellationIndex.CodeLinksPending && ConstellationRules.Error == null);
+                    _partBar.Add(accept);
+                }
                 _partBar.Add(new Button(() => ConstellationSettingsWindow.Open(SettingsScope.Lists))
                 {
                     text = Tr("diagnostics.edit_rules"),
                     tooltip = Tr("diagnostics.edit_rules.tooltip"),
                 });
                 _window._content.parent.Insert(_window._content.parent.IndexOf(_window._content), _partBar);
+            }
+
+            /// <summary>Saves what the check in CI starts from.</summary>
+            private void AcceptState(DependencyGraph graph)
+            {
+                RuleReport rules = _window.CheckRules(graph);
+                AcceptedState state = AcceptedState.Create(graph, rules, GetArchitecture(graph, _window.GetScriptAssemblies(), rules).Score, ConstellationIndex.Scope,
+                    new HashSet<string>(ConstellationRules.GetIgnored().Select(d => d.key)));
+                if (EditorUtility.DisplayDialog("Constellation", Tr("diagnostics.accept.confirm", state.problems.Count, state.loops.Count, ConstellationBaseline.FilePath),
+                        Tr("diagnostics.accept.ok"), Tr("common.cancel")))
+                    _window.ShowNotification(new GUIContent(ConstellationBaseline.Save(state) ? Tr("diagnostics.accept.saved") : Tr("diagnostics.accept.failed")));
             }
 
             /// <summary>One section per sort of problem; the sorts without any are left out.</summary>
@@ -570,7 +612,11 @@ namespace Constellation.Editor.UI
             private void AddOverview()
             {
                 if (_toLookAt.Count < 2)
+                {
+                    foreach ((string _, string _, Foldout only) in _toLookAt)
+                        only.value = true;
                     return;
+                }
                 VisualElement overview = new();
                 overview.AddToClassList("cst-overview");
                 Label title = new(Tr("diagnostics.overview", _toLookAt.Count));
@@ -611,6 +657,7 @@ namespace Constellation.Editor.UI
                 });
                 if (section == null)
                     return;
+                Fold(section, title);
                 _toLookAt.Add((section.text, explanation, section));
                 if (identify != null)
                     _reported.Add((title, problems.Select(p => identify(p).name).ToList()));

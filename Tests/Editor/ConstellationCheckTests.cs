@@ -64,6 +64,48 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
+        public void AcceptedState_LetsOnlyWhatIsWorseFail()
+        {
+            // a ⇄ b, c → missing; then the links given.
+            static DependencyGraph Build(params (string from, string to)[] links)
+            {
+                DependencyGraph graph = new DependencyGraph();
+                foreach (string id in new[] { "a", "b", "c", "d", "e" })
+                    graph.AddOrGetNode(id, $"Assets/{id}.cs", NodeKind.Script, null, true);
+                graph.AddOrGetNode("gone", "(missing gone)", NodeKind.Missing, null, false);
+                foreach ((string from, string to) in links)
+                    graph.AddEdge(from, to, EdgeKind.References);
+                return graph;
+            }
+            string[] none = Array.Empty<string>();
+            DependencyGraph before = Build(("a", "b"), ("b", "c"), ("c", "a"), ("c", "gone"));
+            AcceptedState accepted = AcceptedState.Create(before, new RuleReport(), 60, ScanScope.Assets, none);
+            Assert.AreEqual(1, accepted.problems.Count);
+            CollectionAssert.AreEqual(new[] { "a", "b", "c" }, accepted.loops[0].members);
+            Assert.IsEmpty(accepted.FindNewLoops(before, none));
+            Assert.AreEqual(0, accepted.CountFixed(before, new RuleReport()));
+
+            DependencyGraph smaller = Build(("a", "b"), ("b", "a"));
+            Assert.IsEmpty(accepted.FindNewLoops(smaller, none));
+            Assert.AreEqual(2, accepted.CountFixed(smaller, new RuleReport()), "the reference, and the loop that shrank");
+
+            var larger = accepted.FindNewLoops(Build(("a", "b"), ("b", "c"), ("c", "d"), ("d", "a")), none);
+            Assert.AreEqual(1, larger.Count);
+            Assert.AreEqual("d", larger[0].added[0].Id);
+            Assert.AreEqual(1, larger[0].added.Count);
+
+            DependencyGraph other = Build(("d", "e"), ("e", "d"));
+            Assert.AreEqual(2, accepted.FindNewLoops(other, none)[0].added.Count, "a loop of its own");
+            string ignored = IgnoredDiagnostic.Cycle(ProblemAnalysis.FindCycles(other)[0]).key;
+            Assert.IsEmpty(accepted.FindNewLoops(other, new[] { ignored }));
+
+            Assert.IsTrue(accepted.IsWorse(57));
+            Assert.IsFalse(accepted.IsWorse(58), "within the margin");
+            Assert.IsFalse(accepted.IsWorse(null), "no grade any more");
+            Assert.IsFalse(new AcceptedState().IsWorse(0), "no grade before");
+        }
+
+        [Test]
         public void FormerAssembly_ComesFromTheFolder()
         {
             Dictionary<string, string> definitions = new Dictionary<string, string> { ["Assets/Game"] = "Game", ["Assets/Game/Editor"] = "Game.Editor" };

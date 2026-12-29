@@ -72,6 +72,22 @@ namespace Constellation.Editor.UI
 
         public static ConstellationListWindow Open() => Open<ConstellationListWindow>();
 
+        [MenuItem("Assets/Constellation/Diagnose Folder", false, 2005)]
+        private static void DiagnoseSelectedFolder() => OpenDiagnosticsOf(ProjectPart.Folder, AssetDatabase.GetAssetPath(Selection.activeObject));
+
+        /// <summary>One folder of the project itself: the others are not diagnosed.</summary>
+        [MenuItem("Assets/Constellation/Diagnose Folder", true)]
+        private static bool ValidateDiagnoseSelectedFolder() => Selection.assetGUIDs.Length == 1
+            && AssetDatabase.GetAssetPath(Selection.activeObject) is string path && AssetDatabase.IsValidFolder(path) && ScanScopes.IsOwn(path + "/any");
+
+        /// <summary>Diagnoses one part of the project.</summary>
+        internal static void OpenDiagnosticsOf(ProjectPart part, string name)
+        {
+            ConstellationListWindow window = Open();
+            (window._diagnostics ??= new DiagnosticsView(window)).Choose(part, name);
+            OpenView(View.Diagnostics);
+        }
+
         /// <summary>Shows how two elements are linked.</summary>
         internal static void OpenPath(string id, string otherId)
         {

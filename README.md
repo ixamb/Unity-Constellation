@@ -69,7 +69,7 @@ packages, `Plugins` folders. The gear opens the settings of that window; **Windo
 - To move around, drag with the middle button, or hold Alt (Option on macOS) and drag. The wheel zooms.
 - In the search field, Enter goes to the next match. A match inside a closed folder leads to that folder.
 - A folder of the project map opens where it is, and the rest makes room. Drag items to arrange the map your way. If it
-  gets too spread out, **Reset layout of this map**, in the right-click menu, places everything again.
+  gets too spread out, **Reset layout of this map**, in the right-click menu, places everything again. Undo (Ctrl / Cmd + Z) brings back your arrangement.
 - **Animations**, in the settings, turns off the movements and fades.
 - Drag the background to select several elements, or Shift + click them. Dragging one moves them all. Right-click the
   selection to show the path between two of its elements.
@@ -82,6 +82,7 @@ packages, `Plugins` folders. The gear opens the settings of that window; **Windo
 The bar at the top chooses what is diagnosed: the whole project, or one assembly, namespace or folder. For a part, the
 grade counts only the links inside it. The lists keep the problems that start in it, and the loops that go through it. Packages and
 `Plugins` folders are not offered, and never count in a part.
+To go straight to a folder, right-click it in the Project window and choose **Constellation > Diagnose Folder**, or right-click it on the map.
 
 The page starts with a short list of what there is to look at: click a line to go there.
 
@@ -162,16 +163,31 @@ Unity -batchmode -nographics -quit -projectPath . -logFile - \
 |---|---|
 | 0 | Nothing wrong |
 | 1 | The check could not run |
-| 2 | Broken rules, rules that match nothing, missing references, or an architecture score under the minimum |
+| 2 | Broken rules, rules that match nothing, missing references, an architecture score under the minimum, or a project worse than its [accepted state](#no-worse-than-before) |
 
 Each problem is a line of the log that starts with `[Constellation]`. Those ignored in **Diagnostics** do not count.
 
 | Option | Effect |
 |---|---|
-| `-constellationRulesOnly` | Ignore missing references |
+| `-constellationRulesOnly` | Check the rules only: ignore missing references, and the loops and grade of the accepted state |
 | `-constellationMinimumScore 60` | Fail when the [architecture score](#architecture-grade) is under this number, from 0 to 100. Under 30 types there is no score, and nothing fails |
 | `-constellationScope packages` | Also scan the packages |
 | `-constellationExcludePlugins` | Leave the `Plugins` folders out |
+
+#### No worse than before
+
+On a project that already has problems, the check would fail from the first day. In **Diagnostics**, for the whole project,
+choose **Accept current state…** and commit `ProjectSettings/ConstellationBaseline.json`. From then on, the check fails only on:
+
+- a broken rule or a missing reference that was not there;
+- a new circular dependency, or another element in an existing one (loops are checked only once a state is accepted);
+- an architecture score more than 2 points lower.
+
+Rules that match nothing always fail. The problems accepted stay listed in **Diagnostics**, since they are still to be fixed. When some
+are, the log says so: accept the current state again to keep the progress.
+
+Accept it with the same scan as in CI: packages and plugins included or not. A new rule, or a type that is renamed, makes
+its problems new. After an update of Constellation that changes the grade, accept the state again.
 
 ### Export the graph
 
@@ -231,6 +247,7 @@ deleted as a whole. Empty folders are left in place.
 | `Library/Constellation` | Index, map layouts, reference scan | Scans and use of the maps |
 | Unity's editor preferences | Your settings and filters | When you change them |
 | `ProjectSettings/ConstellationRules.json` | Architecture rules, entry points, ignored diagnostics | When you edit them |
+| `ProjectSettings/ConstellationBaseline.json` | Problems and grade the check in CI starts from | When you accept the current state |
 | Unused files you choose | Moved to the system trash | When you delete them from **Unused assets**, after a confirmation |
 | The file you choose | Exports | When you export. The window asks before writing in `Assets` |
 
