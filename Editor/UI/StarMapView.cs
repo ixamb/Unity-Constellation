@@ -1591,6 +1591,12 @@ namespace Constellation.Editor.UI
                     Rect name = GetClusterNameRect(body, item);
                     label.style.left = name.x;
                     label.style.top = name.y;
+                    if (item.Assembly != null)
+                    {
+                        // Unity does not measure the text of a label that holds another element, here the badge.
+                        label.style.width = name.width;
+                        label.style.height = name.height;
+                    }
                 }
                 else
                 {

@@ -7,6 +7,7 @@
   "version": "1.49.0",
   "displayName": "Constellation",
   "unity": "2022.3",
+  "license": "MIT",
   "dependencies": {},
   "description": "See how your project holds together: interactive maps and lists of the links between assets, prefabs, scenes and code. Check what a change may affect, find missing references, circular dependencies and unused files, and enforce architecture rules, in the editor or in CI."
 }

@@ -7,6 +7,8 @@ breaks if you change something, and what nothing uses.
 
 It never changes your assets, scenes or scripts, except the unused files you choose to delete. See [What it writes](#what-it-writes).
 
+![Project map: folders as clusters, with the links between them](Documentation~/map.png)
+
 ## Install
 
 In Unity, open **Window > Package Manager**, choose **+ > Install package from git URL…** (*Add package from git URL…* in
@@ -46,7 +48,13 @@ The project map and the constellation share one window; the lists have their own
 window switch between its views, and **Lists ↗** / **Maps ↗** opens the other window. **Scan options** chooses what is scanned:
 packages, `Plugins` folders. The gear opens the settings of that window; **Window > Constellation > Settings** has them all. Under **General**, choose the language: English (default) or French. The **?** button at the bottom right of the maps lists their controls.
 
+**Links**: what `Enemy` needs, and what needs it.
+
+![Links view of the Enemy class](Documentation~/links.png)
+
 ### Reading the maps
+
+![Constellation of the Enemy class, with the Health class highlighted](Documentation~/constellation.png)
 
 - The maps are light or dark like the editor. **Map background**, in the settings, forces one or the other.
 - Each class, interface, struct, record, enum or delegate is an element of its own, with its own shape. The legend at the
@@ -58,6 +66,8 @@ packages, `Plugins` folders. The gear opens the settings of that window; **Windo
 - To see one part only, right-click a zone or a cluster and choose **Show only…**.
 
 ### Diagnostics
+
+![Diagnostics of the sample project, whose problems are deliberate](Documentation~/diagnostics.png)
 
 The bar at the top chooses what is diagnosed: the whole project, or one assembly, namespace or folder. For a part, the
 grade counts only the links inside it. The lists keep the problems that start in it, and the loops that go through it. Packages and
@@ -213,3 +223,7 @@ deleted as a whole. Empty folders are left in place.
 | `ProjectSettings/ConstellationRules.json` | Architecture rules, entry points, ignored diagnostics | When you edit them |
 | Unused files you choose | Moved to the system trash | When you delete them from **Unused assets**, after a confirmation |
 | The file you choose | Exports | When you export. The window asks before writing in `Assets` |
+
+## License
+
+[MIT](LICENSE.md)
