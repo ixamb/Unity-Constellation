@@ -5,6 +5,7 @@ using System.Linq;
 using Constellation.Editor.Core;
 using Constellation.Editor.UI;
 using NUnit.Framework;
+using Vector2 = UnityEngine.Vector2;
 
 namespace Constellation.Tests.Tests.Editor
 {
@@ -106,7 +107,7 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
-        public void Map_KeepsMovedItems_UntilTheItemsChange()
+        public void Map_KeepsItemsInPlace_AndOpensFoldersWhereTheyAre()
         {
             ProjectMap map = new(CreateProject(60, 1), _ => true);
             HashSet<string> expanded = new HashSet<string> { "dir:Assets" };
@@ -120,8 +121,135 @@ namespace Constellation.Tests.Tests.Editor
 
             expanded.Add("dir:Assets/F1");
             (MapModel opened, MapLayout again) = MapModelBuilder.FromProjectMap(map, expanded, null, kept.Snapshot(), false, zones: true);
-            Assert.IsTrue(opened.Rearranged);
+            Assert.IsFalse(opened.Rearranged);
             AssertReadable(opened, again);
+            List<MapLayout.Body> inside = again.Bodies.Where(b => kept.Get(b.Id) == null).ToList();
+            Assert.AreEqual(kept.Get("dir:Assets/F1").X, (inside.Min(b => b.X) + inside.Max(b => b.X)) * 0.5f, 0.1f);
+            Assert.AreEqual(kept.Get("dir:Assets/F1").Y, (inside.Min(b => b.Y) + inside.Max(b => b.Y)) * 0.5f, 0.1f);
+        }
+
+        [TestCase(NodeStyle.Circles)]
+        [TestCase(NodeStyle.Boxes)]
+        public void Map_WithMovedItems_MakesRoomForAnOpenedFolder(NodeStyle style)
+        {
+            for (int seed = 0; seed < 6; seed++)
+            {
+                ProjectMap map = new(CreateProject(300, seed), _ => true);
+                HashSet<string> expanded = new HashSet<string> { "dir:Assets" };
+                (MapModel model, MapLayout layout) = Show(null);
+                MapLayout.Body moved = layout.Get("dir:Assets/F2"); // on its own, at the far right
+                (moved.X, moved.Y, moved.Pinned) = (layout.Bodies.Max(b => b.X) + 900f, 40f, true);
+
+                // Every folder in turn, then all of them closed.
+                Random random = new(seed);
+                for (int step = 0; step < 12; step++)
+                {
+                    List<MapItem> closed = model.Items.Where(i => i.IsCluster).ToList();
+                    if (closed.Count == 0)
+                        break;
+                    expanded.Add(closed[random.Next(closed.Count)].Id);
+                    Dictionary<string, SavedPosition> before = layout.Snapshot();
+                    (model, layout) = Show(before);
+                    Assert.IsFalse(model.Rearranged);
+                    AssertReadable(model, layout);
+                    foreach (MapLayout.Body a in layout.Bodies.Where(b => before.ContainsKey(b.Id)))
+                    {
+                        foreach (MapLayout.Body b in layout.Bodies.Where(b => before.ContainsKey(b.Id) && before[b.Id].X > before[a.Id].X))
+                            Assert.GreaterOrEqual(b.X - a.X, before[b.Id].X - before[a.Id].X - 0.1f, "only moved apart");
+                    }
+                }
+
+                Dictionary<string, SavedPosition> moves = layout.Snapshot();
+
+                // All at once, from closed folders only.
+                expanded = new HashSet<string>();
+                (model, layout) = Show(null);
+                layout.Bodies[0].Pinned = true;
+                expanded = AllFolders(map);
+                (model, layout) = Show(layout.Snapshot());
+                Assert.IsFalse(model.Rearranged);
+                AssertReadable(model, layout);
+
+                expanded = new HashSet<string> { "dir:Assets" };
+                (model, layout) = Show(moves);
+                AssertReadable(model, layout);
+                Assert.IsTrue(layout.Get("dir:Assets/F2").Pinned);
+
+                // The room that was made is there for the next time.
+                Dictionary<string, SavedPosition> all = layout.Snapshot();
+                expanded.Add("dir:Assets/F2");
+                (_, layout) = Show(all);
+                Dictionary<string, SavedPosition> first = layout.Snapshot();
+                expanded.Remove("dir:Assets/F2");
+                (_, layout) = Show(first);
+                expanded.Add("dir:Assets/F2");
+                (_, layout) = Show(layout.Snapshot());
+                foreach (MapLayout.Body body in layout.Bodies)
+                    Assert.Less(Vector2.Distance(new Vector2(body.X, body.Y), new Vector2(first[body.Id].X, first[body.Id].Y)), 0.5f);
+
+                (MapModel, MapLayout) Show(IReadOnlyDictionary<string, SavedPosition> previous) =>
+                    MapModelBuilder.FromProjectMap(map, expanded, null, previous, false, zones: true, nodeStyle: style);
+            }
+        }
+
+        [Test]
+        public void Map_ItemsMovedInAFolder_AreBackWhenItOpensAgain()
+        {
+            ProjectMap map = new(CreateProject(60, 1), _ => true);
+            HashSet<string> open = new HashSet<string> { "dir:Assets", "dir:Assets/F1" }, closed = new HashSet<string> { "dir:Assets" };
+            MapLayout before = MapModelBuilder.FromProjectMap(map, open, null, null, false, zones: true).layout;
+            string[] inside = before.Bodies.Select(b => b.Id).Except(MapModelBuilder.FromProjectMap(map, closed, null, null, false).layout.Bodies.Select(b => b.Id)).ToArray();
+            MapLayout.Body moved = before.Get(inside[0]);
+            (moved.X, moved.Y, moved.Pinned) = (moved.X + 400f, moved.Y + 300f, true);
+
+            // Saved and read again in between, as when the editor restarts.
+            Dictionary<string, SavedPosition> saved = MapModelBuilder.FromProjectMap(map, closed, null, before.Snapshot(), false, zones: true).layout.Snapshot();
+            saved = MapModelBuilder.FromProjectMap(map, closed, null, saved, false, zones: true).layout.Snapshot();
+            MapLayout after = MapModelBuilder.FromProjectMap(map, open, null, saved, false, zones: true).layout;
+
+            Assert.IsTrue(after.Get(inside[0]).Pinned);
+            foreach (string id in inside)
+            {
+                Assert.AreEqual(moved.X - before.Get(id).X, after.Get(inside[0]).X - after.Get(id).X, 0.1f);
+                Assert.AreEqual(moved.Y - before.Get(id).Y, after.Get(inside[0]).Y - after.Get(id).Y, 0.1f);
+            }
+        }
+
+        [Test]
+        public void Map_WithMovedItems_PutsNewAssetsAside()
+        {
+            DependencyGraph graph = CreateProject(60, 1);
+            HashSet<string> expanded = new HashSet<string> { "dir:Assets", "dir:Assets/F1" };
+            MapLayout layout = MapModelBuilder.FromProjectMap(new ProjectMap(graph, _ => true), expanded, null, null, false, zones: true).layout;
+            layout.Bodies[0].Pinned = true;
+            graph.AddOrGetNode("new1", "Assets/F1/New1.cs", NodeKind.Script, null, true);
+            graph.AddOrGetNode("new2", "Assets/New2.cs", NodeKind.Script, null, true);
+            graph.AddOrGetNode("new3", "Packages/New/New3.cs", NodeKind.Script, null, true);
+
+            (MapModel model, MapLayout after) = MapModelBuilder.FromProjectMap(new ProjectMap(graph, _ => true), expanded, null, layout.Snapshot(), false, zones: true);
+            Assert.IsFalse(model.Rearranged);
+            AssertReadable(model, after);
+        }
+
+        [Test]
+        public void Map_ItemsStartFromTheirCluster_AndGoBackToIt()
+        {
+            ProjectMap map = new(CreateProject(60, 1), _ => true);
+            (MapModel closed, MapLayout closedLayout) = MapModelBuilder.FromProjectMap(map, new HashSet<string> { "dir:Assets" }, null, null, false);
+            (MapModel opened, MapLayout openedLayout) = MapModelBuilder.FromProjectMap(map, new HashSet<string> { "dir:Assets", "dir:Assets/F1" }, null, null, false);
+            Dictionary<string, Vector2> before = Positions(closedLayout), after = Positions(openedLayout);
+            List<string> inside = opened.Items.Where(i => !before.ContainsKey(i.Id)).Select(i => i.Id).ToList();
+            Assert.IsNotEmpty(inside);
+
+            Dictionary<string, Vector2> opening = MapModelBuilder.GetStartPositions(closed, before, opened);
+            foreach (MapItem item in opened.Items)
+                Assert.AreEqual(before[inside.Contains(item.Id) ? "dir:Assets/F1" : item.Id], opening[item.Id], item.Label);
+
+            Dictionary<string, Vector2> closing = MapModelBuilder.GetStartPositions(opened, after, closed);
+            Vector2 middle = inside.Aggregate(Vector2.zero, (sum, id) => sum + after[id]) / inside.Count;
+            Assert.Less(Vector2.Distance(middle, closing["dir:Assets/F1"]), 0.1f);
+
+            static Dictionary<string, Vector2> Positions(MapLayout layout) => layout.Bodies.ToDictionary(b => b.Id, b => new Vector2(b.X, b.Y));
         }
 
         [TestCase(NodeStyle.Circles)]

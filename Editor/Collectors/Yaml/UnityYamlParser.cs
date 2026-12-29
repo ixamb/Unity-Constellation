@@ -73,7 +73,6 @@ namespace Constellation.Editor.Collectors.Yaml
     {
         public const int GameObjectClassId = 1;
         public const int TransformClassId = 4;
-        public const int MonoBehaviourClassId = 114;
         public const int RectTransformClassId = 224;
         public const int PrefabInstanceClassId = 1001;
 

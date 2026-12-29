@@ -67,6 +67,10 @@ packages, `Plugins` folders. The gear opens the settings of that window; **Windo
   bottom left names the shapes and link colors on screen.
 - On the map grouped by folder, folders that hold an `.asmdef` have a dashed orange outline and a badge.
 - To move around, drag with the middle button, or hold Alt (Option on macOS) and drag. The wheel zooms.
+- In the search field, Enter goes to the next match. A match inside a closed folder leads to that folder.
+- A folder of the project map opens where it is, and the rest makes room. Drag items to arrange the map your way. If it
+  gets too spread out, **Reset layout of this map**, in the right-click menu, places everything again.
+- **Animations**, in the settings, turns off the movements and fades.
 - Drag the background to select several elements, or Shift + click them. Dragging one moves them all. Right-click the
   selection to show the path between two of its elements.
 - To see one part only, right-click a zone or a cluster and choose **Show only…**.
@@ -229,6 +233,10 @@ deleted as a whole. Empty folders are left in place.
 | `ProjectSettings/ConstellationRules.json` | Architecture rules, entry points, ignored diagnostics | When you edit them |
 | Unused files you choose | Moved to the system trash | When you delete them from **Unused assets**, after a confirmation |
 | The file you choose | Exports | When you export. The window asks before writing in `Assets` |
+
+## Credits
+
+Made with the help of [Claude Code](https://claude.com/claude-code), by Anthropic.
 
 ## License
 

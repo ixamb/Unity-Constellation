@@ -76,9 +76,6 @@ namespace Constellation.Editor.Core
             }
         }
 
-        /// <summary>Number of assets a build includes (scripts aside).</summary>
-        public int IncludedCount => _parents.Count;
-
         public BuildStatus GetStatus(Node node)
         {
             if (node == null || node.Kind == NodeKind.Settings || node.Kind == NodeKind.Missing)

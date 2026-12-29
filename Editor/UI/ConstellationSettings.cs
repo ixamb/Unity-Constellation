@@ -101,6 +101,13 @@ namespace Constellation.Editor.UI
 
         internal static bool IsMapLight => MapTheme == MapTheme.Light || (MapTheme == MapTheme.Unity && !EditorGUIUtility.isProSkin);
 
+        /// <summary>On the maps, items and the view slide to their new place, highlights fade in.</summary>
+        public static bool AnimateMaps
+        {
+            get => GetBool("AnimateMaps", true);
+            set => SetBool("AnimateMaps", value, true);
+        }
+
         // ---------- Links list ----------
 
         /// <summary>True once the option was set (older versions kept it in the window preferences).</summary>

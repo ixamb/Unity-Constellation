@@ -63,24 +63,52 @@ namespace Constellation.Editor.Core
 
         public IReadOnlyList<Body> Bodies => _bodies;
 
+        private const string RememberedPrefix = "in:";
+
+        /// <summary>
+        /// Items that are not on the map for now (content of a folder closed after something was moved in it, moved folder
+        /// that was opened): their place around the middle of what replaced them, to put them back there.
+        /// </summary>
+        internal Dictionary<string, SavedPosition> Remembered { get; private set; } = new(StringComparer.Ordinal);
+
+        /// <summary>The items that were on the map, and those that were remembered.</summary>
+        internal static (Dictionary<string, SavedPosition> shown, Dictionary<string, SavedPosition> remembered) Split(IReadOnlyDictionary<string, SavedPosition> saved)
+        {
+            Dictionary<string, SavedPosition> shown = new(StringComparer.Ordinal), remembered = new(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, SavedPosition> pair in saved)
+            {
+                if (pair.Key.StartsWith(RememberedPrefix, StringComparison.Ordinal))
+                    remembered[pair.Key.Substring(RememberedPrefix.Length)] = pair.Value;
+                else
+                    shown[pair.Key] = pair.Value;
+            }
+            return (shown, remembered);
+        }
+
         public Body Get(string id) => id != null && _bodiesById.TryGetValue(id, out Body body) ? body : null;
 
         /// <summary>
         /// Puts every item back where it was left, moved items included. False, and nothing moves, when the saved items
-        /// are not the same: everything has to be placed again, so that new items never land on others.
+        /// are not the same: see <see cref="StaticLayout.Adapt"/>, or place everything again.
         /// </summary>
         public bool Restore(IReadOnlyDictionary<string, SavedPosition> saved)
         {
-            if (saved == null || saved.Count != _bodies.Count || !_bodies.All(b => saved.ContainsKey(b.Id)))
+            if (saved == null)
+                return false;
+            (Dictionary<string, SavedPosition> shown, Dictionary<string, SavedPosition> remembered) = Split(saved);
+            if (shown.Count != _bodies.Count || !_bodies.All(b => shown.ContainsKey(b.Id)))
                 return false;
             foreach (Body body in _bodies)
-                (body.X, body.Y, body.Pinned) = (saved[body.Id].X, saved[body.Id].Y, saved[body.Id].Pinned);
+                (body.X, body.Y, body.Pinned) = (shown[body.Id].X, shown[body.Id].Y, shown[body.Id].Pinned);
+            Remembered = remembered;
             return true;
         }
 
         /// <summary>Current positions and pins, to save or to carry over to the next layout.</summary>
         public Dictionary<string, SavedPosition> Snapshot() =>
-            _bodies.ToDictionary(b => b.Id, b => new SavedPosition(b.X, b.Y, b.Pinned), StringComparer.Ordinal);
+            _bodies.Select(b => (b.Id, position: new SavedPosition(b.X, b.Y, b.Pinned)))
+                .Concat(Remembered.Select(r => (RememberedPrefix + r.Key, r.Value)))
+                .ToDictionary(p => p.Item1, p => p.Item2, StringComparer.Ordinal);
 
         /// <summary>FNV-1a hash: unlike string.GetHashCode, stable across sessions.</summary>
         public static uint StableHash(string text)

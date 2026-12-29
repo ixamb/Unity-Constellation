@@ -71,8 +71,8 @@ namespace Constellation.Editor.UI
         /// <summary>Shown while the map is limited to one group: names it, and goes back to the whole map.</summary>
         private Button _showAllButton;
 
-        /// <summary>Zones were just turned on: the shown map is rearranged zone by zone.</summary>
-        private bool _arrangeZonesRequested;
+        /// <summary>The shown map is placed again: zones were just turned on, or everything closed.</summary>
+        private bool _arrangeRequested;
 
         // The project map is rebuilt only when the index or the type filter changes.
         private ProjectMap _projectMap;
@@ -262,6 +262,7 @@ namespace Constellation.Editor.UI
         {
             string key = ConstellationLayouts.GetCenterKey(target.Id) + (_shownCycle != null ? ":cycles" : string.Empty) + LayoutSuffix;
             bool sameCenter = key == _shownLayoutKey && !_resetLayoutRequested;
+            bool fromConstellation = _shownLayoutKey?.StartsWith(ConstellationLayouts.GetCenterKey(string.Empty), System.StringComparison.Ordinal) == true;
             SaveShownLayout();
             IReadOnlyDictionary<string, SavedPosition> saved = _resetLayoutRequested || _restyleRequested ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
             ScriptAssemblies assemblies = GetScriptAssemblies();
@@ -272,7 +273,7 @@ namespace Constellation.Editor.UI
             model.ShowBuildStatus = showBuildStatus;
             _restyleRequested = false;
             model.VisibleKinds = ConstellationPalette.GetKinds(_shownCycle != null ? LinkGroup.All : visibleLinks); // strands only for the kinds shown
-            _graphView.SetModel(model, layout, keepCamera: sameCenter && !model.Rearranged);
+            _graphView.SetModel(model, layout, keepCamera: sameCenter && !model.Rearranged, animate: fromConstellation);
             _shownLayoutKey = key;
             _resetLayoutRequested = false;
             ShowGraph(true);
@@ -426,7 +427,7 @@ namespace Constellation.Editor.UI
             Button expand = new(ExpandOneLevel) { text = Tr("map.expand_level"), tooltip = Tr("map.expand_level.tooltip") };
             expand.AddToClassList("cst-graph-action");
             _mapActions.Add(expand);
-            Button collapse = new(() => SetExpanded(new List<string>())) { text = Tr("map.collapse_all"), tooltip = Tr("map.collapse_all.tooltip") };
+            Button collapse = new(CollapseAll) { text = Tr("map.collapse_all"), tooltip = Tr("map.collapse_all.tooltip") };
             collapse.AddToClassList("cst-graph-action");
             _mapActions.Add(collapse);
             return _mapActions;
@@ -572,6 +573,13 @@ namespace Constellation.Editor.UI
                 graphSearch = evt.newValue;
                 _graphView.SetSearch(graphSearch);
             });
+            searchField.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode is not (KeyCode.Return or KeyCode.KeypadEnter))
+                    return;
+                _graphView.ShowNextMatch();
+                evt.StopPropagation(); // the field keeps the focus: Enter again goes on
+            }, TrickleDown.TrickleDown);
             toolbar.Add(searchField);
 
             return toolbar;
@@ -741,7 +749,7 @@ namespace Constellation.Editor.UI
             string layoutKey = MapLayoutKey;
             bool sameMap = _shownLayoutKey == layoutKey && !_resetLayoutRequested;
             SaveShownLayout();
-            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || _restyleRequested || _arrangeZonesRequested ? null
+            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || _restyleRequested || _arrangeRequested ? null
                 : sameMap ? _graphView.GetLayout()
                 : ConstellationLayouts.Get(layoutKey);
             ScriptAssemblies assemblies = GetScriptAssemblies();
@@ -753,8 +761,8 @@ namespace Constellation.Editor.UI
                 violations: CheckRules(graph).Violations);
             _restyleRequested = false;
             model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
-            _arrangeZonesRequested = false;
-            _graphView.SetModel(model, layout, keepCamera: sameMap && !model.Rearranged);
+            _arrangeRequested = false;
+            _graphView.SetModel(model, layout, keepCamera: sameMap && !model.Rearranged, animate: sameMap);
             _shownLayoutKey = layoutKey;
             _resetLayoutRequested = false;
             ShowGraph(true);
@@ -768,8 +776,19 @@ namespace Constellation.Editor.UI
 
         private void Expand(string itemId)
         {
-            if (!ExpandedItems.Contains(itemId))
-                SetExpanded(new List<string>(ExpandedItems) { itemId });
+            if (ExpandedItems.Contains(itemId))
+                return;
+            HashSet<string> before = new(_graphView.Model?.Items.Select(i => i.Id) ?? Enumerable.Empty<string>());
+            SetExpanded(new List<string>(ExpandedItems) { itemId });
+            _graphView.Reveal(_graphView.Model?.Items.Select(i => i.Id).Where(id => !before.Contains(id)).ToHashSet() ?? before);
+        }
+
+        /// <summary>Also the time to tidy up a map that spread out as folders were opened, unless the user arranged it.</summary>
+        private void CollapseAll()
+        {
+            _arrangeRequested = !_graphView.GetLayout().Values.Any(p => p.Pinned);
+            SetExpanded(new List<string>());
+            _graphView.Frame();
         }
 
         /// <summary>Collapses a folder and everything opened inside it.</summary>
@@ -816,6 +835,7 @@ namespace Constellation.Editor.UI
             if (capped)
                 Debug.Log($"[Constellation] Expand one level stopped at {MaxExpandedItems} items; double-click a cluster to open it.");
             SetExpanded(expanded.ToList());
+            _graphView.Frame();
         }
 
         private void OnMapItemClicked(MapItem item)
@@ -902,7 +922,7 @@ namespace Constellation.Editor.UI
             if (!inConstellation && cutLinks.Count == 0)
             {
                 menu.AppendAction(Tr("map.expand_level"), _ => ExpandOneLevel());
-                menu.AppendAction(Tr("map.collapse_all"), _ => SetExpanded(new List<string>()));
+                menu.AppendAction(Tr("map.collapse_all"), _ => CollapseAll());
                 menu.AppendSeparator();
                 AppendShowOnly(menu, null);
                 menu.AppendSeparator();
@@ -923,7 +943,7 @@ namespace Constellation.Editor.UI
             if (show == showZones)
                 return;
             showZones = show;
-            _arrangeZonesRequested = show;
+            _arrangeRequested = show;
             Refresh();
         }
 

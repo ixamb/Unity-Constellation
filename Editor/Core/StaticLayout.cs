@@ -168,6 +168,213 @@ namespace Constellation.Editor.Core
                 body.Pinned = layerOf(body.Id) == 0;
         }
 
+        /// <summary>
+        /// Project map after folders were opened or closed: every item stays where it was, what comes out of a folder takes
+        /// its place, and the rest makes room for it. Items are only ever moved apart, whole sides of the map at a time, so
+        /// none can land on another. False when the saved map has nothing in common with this one.
+        /// </summary>
+        /// <param name="holderBefore">The saved item that held an item which was not on the map, or null.</param>
+        /// <param name="holderNow">The item that holds a saved item which is no longer on the map, or null.</param>
+        public static bool Adapt(MapLayout layout, Func<string, Footprint> room, IEnumerable<(string from, string to)> links,
+            IReadOnlyList<LayoutGroup> groups, IReadOnlyDictionary<string, SavedPosition> saved,
+            Func<string, string> holderBefore, Func<string, string> holderNow)
+        {
+            if (saved == null)
+                return false;
+            (Dictionary<string, SavedPosition> before, Dictionary<string, SavedPosition> remembered) = MapLayout.Split(saved);
+            List<MapLayout.Body> placed = layout.Bodies.Where(b => before.ContainsKey(b.Id)).ToList();
+            foreach (MapLayout.Body body in placed)
+                (body.X, body.Y, body.Pinned) = (before[body.Id].X, before[body.Id].Y, before[body.Id].Pinned);
+
+            // What replaces what: a folder by its content, or the other way around.
+            Dictionary<string, (HashSet<string> added, HashSet<string> removed)> swaps = new(StringComparer.Ordinal);
+            List<string> fresh = new();
+            foreach (MapLayout.Body body in layout.Bodies.Where(b => !before.ContainsKey(b.Id)))
+            {
+                if (holderBefore(body.Id) is string holder && before.ContainsKey(holder))
+                    AddSwap(holder, body.Id, holder);
+                else
+                    fresh.Add(body.Id);
+            }
+            foreach (string id in before.Keys.Where(id => layout.Get(id) == null))
+            {
+                if (holderNow(id) is string holder && fresh.Contains(holder))
+                    AddSwap(holder, holder, id);
+            }
+            fresh.RemoveAll(swaps.ContainsKey);
+            if (placed.Count == 0 && swaps.Count == 0)
+                return false; // nothing in common
+
+            List<(LayoutGroup group, HashSet<string> members, float padding)> zones = GetZones(groups);
+            List<(string from, string to)> allLinks = links.ToList();
+
+            // Swaps that wait for their turn are points on the map, which move with the rest.
+            List<(MapLayout.Body point, List<string> added)> waiting = new();
+            foreach ((HashSet<string> added, HashSet<string> removed) in swaps.Values)
+            {
+                List<SavedPosition> places = removed.Select(id => before[id]).ToList();
+                MapLayout.Body point = new(added.First())
+                {
+                    X = (places.Min(p => p.X) + places.Max(p => p.X)) * 0.5f,
+                    Y = (places.Min(p => p.Y) + places.Max(p => p.Y)) * 0.5f,
+                };
+                if (places.Any(p => p.Pinned))
+                {
+                    foreach (string id in removed)
+                        layout.Remembered[id] = new SavedPosition(before[id].X - point.X, before[id].Y - point.Y, before[id].Pinned);
+                }
+                waiting.Add((point, added.ToList()));
+            }
+            placed.AddRange(waiting.Select(w => w.point));
+            foreach ((MapLayout.Body point, List<string> added) in waiting)
+            {
+                placed.Remove(point);
+                Insert(added, point.X, point.Y, below: false);
+            }
+
+            // New assets: under the others of their folder.
+            foreach (IGrouping<LayoutGroup, string> group in fresh.GroupBy(id => zones.LastOrDefault(z => z.members.Contains(id) && placed.Any(b => z.members.Contains(b.Id))).group).ToList())
+            {
+                HashSet<string> members = group.Key != null ? new HashSet<string>(group.Key.Members, StringComparer.Ordinal) : null;
+                Box around = Bounds(placed.Where(b => members == null || members.Contains(b.Id)), 1f);
+                Insert(group.ToList(), (around.Left + around.Right) * 0.5f, around.Bottom, below: true);
+            }
+
+            foreach (KeyValuePair<string, SavedPosition> pair in remembered.Where(r => layout.Get(r.Key) == null))
+                layout.Remembered.TryAdd(pair.Key, pair.Value);
+            return true;
+
+            void AddSwap(string key, string added, string removed)
+            {
+                if (!swaps.TryGetValue(key, out (HashSet<string> added, HashSet<string> removed) swap))
+                    swaps[key] = swap = (new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
+                swap.added.Add(added);
+                swap.removed.Add(removed);
+            }
+
+            void Insert(List<string> ids, float x, float y, bool below)
+            {
+                HashSet<string> inside = new HashSet<string>(ids, StringComparer.Ordinal);
+                List<MapLayout.Body> bodies = ids.Select(layout.Get).ToList();
+                if (ids.All(remembered.ContainsKey))
+                {
+                    foreach (MapLayout.Body body in bodies)
+                        (body.X, body.Y, body.Pinned) = (remembered[body.Id].X, remembered[body.Id].Y, remembered[body.Id].Pinned);
+                }
+                else
+                {
+                    MapLayout block = new(ids, id => layout.Get(id).IsBox ? (layout.Get(id).HalfWidth, layout.Get(id).HalfHeight) : null);
+                    Arrange(block, room, allLinks.Where(l => inside.Contains(l.from) && inside.Contains(l.to)),
+                        zones.Where(z => z.members.IsSubsetOf(inside)).Select(z => z.group).ToList());
+                    foreach (MapLayout.Body body in bodies)
+                        (body.X, body.Y) = (block.Get(body.Id).X, block.Get(body.Id).Y);
+                }
+
+                float middleX = (bodies.Min(b => b.X) + bodies.Max(b => b.X)) * 0.5f, middleY = (bodies.Min(b => b.Y) + bodies.Max(b => b.Y)) * 0.5f;
+                (LayoutGroup group, HashSet<string> members, float padding) own = zones.FirstOrDefault(z => z.members.SetEquals(inside));
+                float drop = below ? middleY - Bounds(bodies, 1f / MinNameZoom).Top + own.padding + BlockGap : 0f;
+                foreach (MapLayout.Body body in bodies)
+                    (body.X, body.Y) = (body.X + x - middleX, body.Y + y - middleY + drop);
+
+                // Zones around the others: they need room too.
+                Dictionary<string, float> paddings = new(StringComparer.Ordinal);
+                foreach ((LayoutGroup _, HashSet<string> members, float padding) in zones.Where(z => !z.members.Overlaps(inside)))
+                {
+                    foreach (string id in members)
+                        paddings.TryAdd(id, padding);
+                }
+
+                Box point = new(x, y, x, y);
+                Box taken = Bounds(bodies, 1f / MinNameZoom).Inflate(own.padding);
+                float missing = own.group != null ? Math.Max(0f, own.group.LabelWidth - taken.Right + taken.Left) * 0.5f : 0f;
+                MakeRoom(point, point, new Box(taken.Left - missing, taken.Top, taken.Right + missing, taken.Bottom), _ => false, paddings);
+
+                // The zones around are larger now: the same for each of them, from the inside out.
+                for (int i = zones.Count - 1; i >= 0; i--)
+                {
+                    HashSet<string> members = zones[i].members;
+                    if (!members.Contains(ids[0]) || members.IsSubsetOf(inside))
+                        continue;
+                    List<MapLayout.Body> others = placed.Where(b => members.Contains(b.Id)).ToList();
+                    if (others.Count == 0)
+                        continue;
+                    Box wide = Bounds(others, 1f / MinNameZoom);
+                    MakeRoom(Bounds(others, 1f), wide.Inflate(zones[i].padding), wide.Union(taken).Inflate(zones[i].padding), members.Contains, paddings);
+                }
+                placed.AddRange(bodies);
+            }
+
+            // Something went from "old" (names included: "oldWide") to "now": pushes away what is on each side of it.
+            void MakeRoom(Box old, Box oldWide, Box now, Func<string, bool> isInside, Dictionary<string, float> paddings)
+            {
+                float left = 0f, right = 0f, up = 0f, down = 0f;
+                foreach (MapLayout.Body body in placed)
+                {
+                    if (isInside(body.Id))
+                        continue;
+                    Box wide = BoxOf(body, 1f / MinNameZoom).Inflate(BlockGap + paddings.GetValueOrDefault(body.Id));
+                    if (wide.Left >= now.Right || wide.Right <= now.Left || wide.Top >= now.Bottom || wide.Bottom <= now.Top)
+                        continue;
+                    Box box = BoxOf(body, 1f);
+                    // Never further than what it grew by: what was close by stays as close.
+                    float toRight = box.Left >= old.Right ? Math.Min(now.Right - wide.Left, now.Right - oldWide.Right) : float.MaxValue;
+                    float toLeft = box.Right <= old.Left ? Math.Min(wide.Right - now.Left, oldWide.Left - now.Left) : float.MaxValue;
+                    float toBottom = box.Top >= old.Bottom ? Math.Min(now.Bottom - wide.Top, now.Bottom - oldWide.Bottom) : float.MaxValue;
+                    float toTop = box.Bottom <= old.Top ? Math.Min(wide.Bottom - now.Top, oldWide.Top - now.Top) : float.MaxValue;
+                    float least = Math.Min(Math.Min(toRight, toLeft), Math.Min(toBottom, toTop));
+                    if (least == float.MaxValue || least <= 0f)
+                        continue; // the user put it there, or it has its room
+                    if (least == toRight)
+                        right = Math.Max(right, least);
+                    else if (least == toLeft)
+                        left = Math.Max(left, least);
+                    else if (least == toBottom)
+                        down = Math.Max(down, least);
+                    else
+                        up = Math.Max(up, least);
+                }
+                foreach (MapLayout.Body body in placed)
+                {
+                    if (isInside(body.Id))
+                        continue;
+                    body.X += body.X >= old.Right ? right : body.X <= old.Left ? -left : 0f;
+                    body.Y += body.Y >= old.Bottom ? down : body.Y <= old.Top ? -up : 0f;
+                }
+            }
+
+            Box BoxOf(MapLayout.Body body, float scale)
+            {
+                Footprint own = layout.Get(body.Id) == body ? room(body.Id) : default; // a point
+                return new Box(body.X - own.Left * scale, body.Y - own.Top * scale, body.X + own.Right * scale, body.Y + own.Bottom * scale);
+            }
+
+            Box Bounds(IEnumerable<MapLayout.Body> bodies, float scale) => bodies.Select(b => BoxOf(b, scale)).Aggregate((a, b) => a.Union(b));
+        }
+
+        private readonly struct Box
+        {
+            public Box(float left, float top, float right, float bottom) => (Left, Top, Right, Bottom) = (left, top, right, bottom);
+
+            public readonly float Left, Top, Right, Bottom;
+
+            public Box Inflate(float by) => new(Left - by, Top - by, Right + by, Bottom + by);
+
+            public Box Union(Box other) => new(Math.Min(Left, other.Left), Math.Min(Top, other.Top), Math.Max(Right, other.Right), Math.Max(Bottom, other.Bottom));
+        }
+
+        /// <summary>The groups, parents first, with the padding of their outline.</summary>
+        private static List<(LayoutGroup group, HashSet<string> members, float padding)> GetZones(IReadOnlyList<LayoutGroup> groups)
+        {
+            Dictionary<string, int> levels = groups.ToDictionary(g => g.Id, _ => 0, StringComparer.Ordinal);
+            foreach (LayoutGroup group in groups.Reverse())
+            {
+                if (group.ParentId != null && levels.TryGetValue(group.ParentId, out int parent))
+                    levels[group.ParentId] = Math.Max(parent, levels[group.Id] + 1);
+            }
+            return groups.Select(g => (g, new HashSet<string>(g.Members, StringComparer.Ordinal),
+                MapLayout.ZonePadding + levels[g.Id] * MapLayout.ZonePaddingPerLevel)).ToList();
+        }
+
         private static void Place(Block block, float left, float top)
         {
             foreach ((MapLayout.Body body, float x, float y) in block.Bodies)

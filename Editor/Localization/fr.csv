@@ -152,7 +152,7 @@ toolbar.open_maps.tooltip,"Ouvre la fenêtre des cartes : carte du projet, const
 toolbar.scan.tooltip,Relit tout le projet. Rarement nécessaire : les changements sont suivis tout seuls.
 index.menu.tooltip,"Ce qui est scanné, et quand"
 message.show_selected,Afficher {0}
-map.search.tooltip,Met en valeur les éléments dont le nom contient ce texte
+map.search.tooltip,"Met en valeur les éléments dont le nom contient ce texte. Entrée va au suivant."
 toolbar.follow_selection,Suivre la sélection
 toolbar.follow_selection.tooltip,Recentre sur l'asset sélectionné dans la fenêtre Project (les dossiers sont ignorés).
 toolbar.include_packages,Inclure les packages
@@ -503,6 +503,8 @@ HighlightTrigger.Hover,Survol
 HighlightTrigger.Click,Clic
 settings.highlight.tooltip,"Survol : passer la souris sur un élément met en valeur ses liens directs.
 Clic : clique sur un élément, un lien ou une zone pour les mettre en valeur ; ils le restent quand la souris bouge (pratique sur les cartes emmêlées). Clique de nouveau dessus, clique sur le fond ou appuie sur Échap pour effacer."
+settings.animations,Animations
+settings.animations.tooltip,"Les éléments et la vue glissent jusqu'à leur nouvelle place, et les mises en valeur apparaissent en fondu. À désactiver si le mouvement te gêne ou si une très grande carte saccade."
 settings.lists,Listes
 settings.link_details,Afficher les détails des liens
 settings.link_details.tooltip,"Sous chaque lien, indique où se trouve la référence dans l'asset source : objet, component et champ (« Player/Body › Health (script) », « Player › Hud.target »), avec les surcharges signalées."

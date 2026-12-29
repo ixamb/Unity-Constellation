@@ -177,6 +177,10 @@ namespace Constellation.Editor.UI
             highlight.RegisterValueChangedCallback(evt => ConstellationSettings.HighlightTrigger = evt.newValue);
             map.Add(highlight);
 
+            Toggle animations = new(Tr("settings.animations")) { value = ConstellationSettings.AnimateMaps, tooltip = Tr("settings.animations.tooltip") };
+            animations.RegisterValueChangedCallback(evt => ConstellationSettings.AnimateMaps = evt.newValue);
+            map.Add(animations);
+
             // ---------- Links list ----------
             VisualElement links = AddSection(sections, Tr("settings.lists"));
             links.style.display = scope == SettingsScope.Maps ? DisplayStyle.None : DisplayStyle.Flex;
@@ -241,6 +245,7 @@ namespace Constellation.Editor.UI
                 nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
                 theme.SetValueWithoutNotify(ConstellationSettings.MapTheme);
                 highlight.SetValueWithoutNotify(ConstellationSettings.HighlightTrigger);
+                animations.SetValueWithoutNotify(ConstellationSettings.AnimateMaps);
                 details.SetValueWithoutNotify(ConstellationSettings.ShowLinkDetails);
                 tags.SetValueWithoutNotify(ConstellationSettings.ShowLinkTags);
                 counts.SetValueWithoutNotify(ConstellationSettings.ShowLinkCounts);

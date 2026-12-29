@@ -152,7 +152,7 @@ toolbar.open_maps.tooltip,"Opens the window of the maps: project map, constellat
 toolbar.scan.tooltip,Reads the whole project again. Rarely needed: the changes are followed on their own.
 index.menu.tooltip,"What is scanned, and when"
 message.show_selected,Show {0}
-map.search.tooltip,Highlights the elements whose name contains this text
+map.search.tooltip,"Highlights the elements whose name contains this text. Enter goes to the next one."
 toolbar.follow_selection,Follow selection
 toolbar.follow_selection.tooltip,Recenter on the asset selected in the Project window (folders are ignored).
 toolbar.include_packages,Include Packages
@@ -503,6 +503,8 @@ HighlightTrigger.Hover,Hover
 HighlightTrigger.Click,Click
 settings.highlight.tooltip,"Hover: passing the mouse over an item brings out its direct links.
 Click: click an item, a link or a zone to bring them out; they stay while the mouse moves on (handy on tangled maps). Click it again, click the background or press Esc to clear."
+settings.animations,Animations
+settings.animations.tooltip,"Items and the view slide to their new place, and highlights fade in. Turn it off if the movement bothers you or if a very large map stutters."
 settings.lists,Lists
 settings.link_details,Show link details
 settings.link_details.tooltip,"Under each link, show where the reference is inside the source asset: object, component and field (""Player/Body › Health (script)"", ""Player › Hud.target""), overrides marked."

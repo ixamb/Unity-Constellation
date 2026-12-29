@@ -410,9 +410,6 @@ namespace Constellation.Editor.Index
             Forget();
         }
 
-        /// <summary>Size of the cache file in bytes, or 0.</summary>
-        public static long CacheSize => File.Exists(_cachePath) ? new FileInfo(_cachePath).Length : 0;
-
         private static Dictionary<string, long> ComputeStamps(ScanScope scope)
         {
             Dictionary<string, long> stamps = new Dictionary<string, long>(StringComparer.Ordinal);

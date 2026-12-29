@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Constellation.Editor.Core;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static Constellation.Editor.Core.Localization;
@@ -78,7 +79,31 @@ namespace Constellation.Editor.UI
         /// <summary>What was selected before the rectangle, kept with Shift or Ctrl/Cmd.</summary>
         private readonly List<string> _selectedBefore = new();
         private bool _frameWhenSized;
+
+        // Transition to a new model: items slide from where they were shown (or from their cluster) to their place.
+        // Only what is drawn moves: the layout already holds the final positions.
+        private const float MoveSeconds = 0.35f;
+        private readonly IVisualElementScheduledItem _mover;
+        private IReadOnlyDictionary<string, Vector2> _moveStarts; // null when nothing moves
+        private double _moveBegan; // at the first frame: building a large map must not eat up the movement
+        private float _moveProgress;
+        private (float zoom, Vector2 pan) _moveFrom, _moveTo;
+
+        /// <summary>Items (by id) and zones that were not on the previous map: they fade in on their way.</summary>
+        private readonly HashSet<object> _appearing = new();
+
+        /// <summary>Items that are no longer on the map: they fade out on their way to the cluster that takes them.</summary>
+        private readonly List<(MapItem item, MapLayout.Body body, Vector2 from, Vector2 to)> _leaving = new();
+
+        // Transition to a new highlight: opacities go from what was drawn to what should be.
+        private const float FadeSeconds = 0.15f;
+        private readonly IVisualElementScheduledItem _fader;
+        private double _fadeBegan;
+        private float _fadeProgress = 1f;
+        private Dictionary<object, Vector2> _fadeFrom = new(), _drawnOpacities = new();
+
         private string _search = string.Empty;
+        private string _matchId; // the last one shown by ShowNextMatch
 
         public StarMapView()
         {
@@ -89,6 +114,10 @@ namespace Constellation.Editor.UI
             EnableInClassList("cst-graph--light", ConstellationPalette.IsLight);
             style.backgroundColor = ConstellationPalette.Background;
             generateVisualContent += Draw;
+            _mover = schedule.Execute(StepMove).Every(16);
+            _mover.Pause();
+            _fader = schedule.Execute(StepFade).Every(16);
+            _fader.Pause();
 
             _labelLayer = new VisualElement { pickingMode = PickingMode.Ignore };
             _labelLayer.AddToClassList("cst-graph-labels");
@@ -149,7 +178,7 @@ namespace Constellation.Editor.UI
                 if (_frameWhenSized && contentRect.width > 1f && contentRect.height > 1f)
                 {
                     _frameWhenSized = false;
-                    Frame();
+                    (_zoom, _pan) = GetFrame();
                 }
                 Redraw();
             });
@@ -218,9 +247,21 @@ namespace Constellation.Editor.UI
         /// <summary>
         /// Shows a model. The layout must contain one body per item. With <paramref name="keepCamera"/>,
         /// the zoom and pan are kept (e.g. when a cluster is expanded); otherwise the view is framed.
+        /// With <paramref name="animate"/>, items slide from the map shown until now; those it did not have fade in.
         /// </summary>
-        public void SetModel(MapModel value, MapLayout layout, bool keepCamera = false)
+        public void SetModel(MapModel value, MapLayout layout, bool keepCamera = false, bool animate = false)
         {
+            MapModel previous = _model;
+            MapLayout previousLayout = _layout;
+            Dictionary<string, Vector2> shown = animate && ConstellationSettings.AnimateMaps && _layout != null ? _layout.Bodies.ToDictionary(b => b.Id, GetShownPosition, StringComparer.Ordinal) : null;
+            (float, Vector2) camera = (_zoom, _pan);
+            if (_moveStarts != null)
+                (_zoom, _pan) = _moveTo;
+            _moveStarts = null;
+            _appearing.Clear();
+            _leaving.Clear();
+            _mover.Pause();
+
             _model = value;
             _layout = value != null ? layout : null;
             _items.Clear();
@@ -303,7 +344,7 @@ namespace Constellation.Editor.UI
                 if (!keepCamera)
                 {
                     _frameWhenSized = contentRect.width < 1f || float.IsNaN(contentRect.width);
-                    Frame();
+                    (_zoom, _pan) = GetFrame();
                 }
             }
 
@@ -311,8 +352,101 @@ namespace Constellation.Editor.UI
             BuildLegend();
             BuildControls();
             UpdateInfo();
+            if (shown != null && _model != null && !_frameWhenSized)
+            {
+                _appearing.UnionWith(_items.Keys.Where(id => !shown.ContainsKey(id)));
+                _appearing.UnionWith(_model.Zones.Where(z => previous.Zones.All(p => p.Id != z.Id)));
+                // The same movement backwards: where the old items would come from if the new map were replaced by the old one.
+                Dictionary<string, Vector2> places = _layout.Bodies.ToDictionary(b => b.Id, b => new Vector2(b.X, b.Y), StringComparer.Ordinal);
+                Dictionary<string, Vector2> ends = MapModelBuilder.GetStartPositions(_model, places, previous);
+                foreach (MapItem item in previous.Items.Where(i => !_items.ContainsKey(i.Id)))
+                    _leaving.Add((item, previousLayout.Get(item.Id), shown[item.Id], ends.TryGetValue(item.Id, out Vector2 end) ? end : shown[item.Id]));
+                StartMove(MapModelBuilder.GetStartPositions(previous, shown, _model), camera);
+            }
             Redraw();
         }
+
+        private void StartMove(Dictionary<string, Vector2> starts, (float zoom, Vector2 pan) camera)
+        {
+            _moveTo = (_zoom, _pan);
+            if (camera == _moveTo && _appearing.Count == 0 && _leaving.Count == 0 && _layout.Bodies.All(b => !starts.TryGetValue(b.Id, out Vector2 start) || start == new Vector2(b.X, b.Y)))
+                return;
+            _moveStarts = starts;
+            _moveFrom = camera;
+            _moveBegan = -1;
+            _moveProgress = 0f;
+            (_zoom, _pan) = camera;
+            _mover.Resume();
+        }
+
+        private void StepMove()
+        {
+            double now = EditorApplication.timeSinceStartup;
+            if (_moveBegan < 0)
+                _moveBegan = now;
+            float time = (float)(now - _moveBegan) / MoveSeconds;
+            if (_moveStarts == null || time >= 1f)
+            {
+                EndMove();
+                return;
+            }
+            _moveProgress = Mathf.SmoothStep(0f, 1f, time);
+            _zoom = Mathf.Lerp(_moveFrom.zoom, _moveTo.zoom, _moveProgress);
+            _pan = Vector2.Lerp(_moveFrom.pan, _moveTo.pan, _moveProgress);
+            Redraw();
+        }
+
+        /// <summary>Everything at its place at once: the end of the movement, or the user acts on the map.</summary>
+        private void EndMove()
+        {
+            _mover.Pause();
+            if (_moveStarts == null)
+                return;
+            _moveStarts = null;
+            _appearing.Clear();
+            _leaving.Clear();
+            (_zoom, _pan) = _moveTo;
+            Redraw();
+        }
+
+        /// <summary>The view slides to another place; items on their way go on to theirs.</summary>
+        private void Glide((float zoom, Vector2 pan) camera)
+        {
+            if (_moveStarts != null && _moveProgress == 0f)
+            {
+                _moveTo = camera; // the map has just changed: one movement for both
+                return;
+            }
+            Dictionary<string, Vector2> starts = new(StringComparer.Ordinal);
+            if (_moveStarts != null)
+                starts = _layout.Bodies.ToDictionary(b => b.Id, GetShownPosition, StringComparer.Ordinal);
+            (float, Vector2) from = (_zoom, _pan);
+            EndMove();
+            (_zoom, _pan) = camera;
+            if (ConstellationSettings.AnimateMaps)
+                StartMove(starts, from);
+            Redraw();
+        }
+
+        private void StepFade()
+        {
+            _fadeProgress = Mathf.Clamp01((float)(EditorApplication.timeSinceStartup - _fadeBegan) / FadeSeconds);
+            if (_fadeProgress >= 1f)
+                _fader.Pause();
+            MarkDirtyRepaint();
+        }
+
+        /// <summary>Opacities to draw something with, on the way from those it had before the highlight changed.</summary>
+        private Vector2 Fade(object key, float first, float second = 0f)
+        {
+            Vector2 target = new(first, second);
+            Vector2 drawn = _fadeProgress < 1f && _fadeFrom.TryGetValue(key, out Vector2 from) ? Vector2.Lerp(from, target, _fadeProgress) : target;
+            _drawnOpacities[key] = drawn;
+            return drawn * GetPresence(key);
+        }
+
+        /// <summary>1, less for what is still fading in.</summary>
+        private float GetPresence(object key) => _moveStarts != null && _appearing.Contains(key) ? _moveProgress : 1f;
 
         /// <summary>Current positions and pins, to save the layout or keep items in place when the model changes.</summary>
         public Dictionary<string, SavedPosition> GetLayout() =>
@@ -325,14 +459,45 @@ namespace Constellation.Editor.UI
             Redraw();
         }
 
-        /// <summary>Fits every item in the view.</summary>
-        public void Frame()
+        /// <summary>Goes to the next item that matches the search, from top to bottom, and highlights it.</summary>
+        public void ShowNextMatch()
         {
-            if (_layout == null || _layout.Bodies.Count == 0)
+            if (_layout == null)
                 return;
+            List<MapLayout.Body> matches = _layout.Bodies.Where(b => MatchesSearch(_items[b.Id])).OrderBy(b => b.Y).ThenBy(b => b.X).ToList();
+            if (matches.Count == 0)
+                return;
+            MapLayout.Body next = matches[(matches.FindIndex(b => b.Id == _matchId) + 1) % matches.Count];
+            _matchId = next.Id;
+            SetHovered(next.Id, null, null);
+            float zoom = Mathf.Max(_moveStarts != null ? _moveTo.zoom : _zoom, 1f); // close enough to read
+            Glide((zoom, -new Vector2(next.X, next.Y) * zoom));
+        }
+
+        /// <summary>Fits every item in the view.</summary>
+        public void Frame() => Glide(GetFrame());
+
+        /// <summary>Brings items into view, zooming out if they need it; nothing moves when they are all visible.</summary>
+        public void Reveal(ICollection<string> ids)
+        {
+            List<MapLayout.Body> bodies = _layout?.Bodies.Where(b => ids.Contains(b.Id)).ToList();
+            if (bodies == null || bodies.Count == 0 || _frameWhenSized)
+                return;
+            (float zoom, Vector2 pan) = _moveStarts != null ? _moveTo : (_zoom, _pan);
+            Rect bounds = GetWorldBounds(bodies);
+            Vector2 middle = contentRect.size * 0.5f + pan;
+            if (middle.x + bounds.xMin * zoom >= 0f && middle.x + bounds.xMax * zoom <= contentRect.width
+                && middle.y + bounds.yMin * zoom >= 0f && middle.y + bounds.yMax * zoom <= contentRect.height)
+                return;
+            zoom = Mathf.Min(zoom, GetFrame(bodies).zoom);
+            Glide((zoom, -bounds.center * zoom));
+        }
+
+        private Rect GetWorldBounds(IEnumerable<MapLayout.Body> bodies)
+        {
 
             float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
-            foreach (MapLayout.Body body in _layout.Bodies)
+            foreach (MapLayout.Body body in bodies)
             {
                 float extentX = body.IsBox ? body.HalfWidth : _items[body.Id].IsCluster ? _items[body.Id].Radius : 0f;
                 float extentY = body.IsBox ? body.HalfHeight : _items[body.Id].IsCluster ? _items[body.Id].Radius : 0f;
@@ -343,22 +508,38 @@ namespace Constellation.Editor.UI
                 maxY = Math.Max(maxY, body.Y + extentY);
             }
 
+            return Rect.MinMaxRect(minX, minY, maxX, maxY);
+        }
+
+        /// <param name="bodies">What to fit in the view; by default, everything.</param>
+        private (float zoom, Vector2 pan) GetFrame(IReadOnlyList<MapLayout.Body> bodies = null)
+        {
+            bodies ??= _layout?.Bodies;
+            if (bodies == null || bodies.Count == 0)
+                return (_zoom, _pan);
+            Rect bounds = GetWorldBounds(bodies);
             float margin = _model.Zones.Count > 0 ? 60f : 0f; // room for the outlines and names of the zones
-            float width = Math.Max(maxX - minX, 1f) + 140f + margin;
-            float height = Math.Max(maxY - minY, 1f) + 100f + margin;
+            float width = Math.Max(bounds.width, 1f) + 140f + margin;
+            float height = Math.Max(bounds.height, 1f) + 100f + margin;
             Vector2 size = contentRect.size;
             if (float.IsNaN(size.x) || size.x < 1f || size.y < 1f)
                 size = new Vector2(800f, 500f);
-            _zoom = Mathf.Clamp(Mathf.Min(size.x / width, size.y / height), MinZoom, 1.5f);
-            _pan = -new Vector2((minX + maxX) * 0.5f, (minY + maxY) * 0.5f) * _zoom;
-            Redraw();
+            float zoom = Mathf.Clamp(Mathf.Min(size.x / width, size.y / height), MinZoom, 1.5f);
+            return (zoom, -bounds.center * zoom);
         }
 
         // ---------- Coordinates ----------
 
         private Vector2 Origin => contentRect.size * 0.5f + _pan;
 
-        private Vector2 ToScreen(MapLayout.Body body) => Origin + new Vector2(body.X, body.Y) * _zoom;
+        private Vector2 ToScreen(MapLayout.Body body) => Origin + GetShownPosition(body) * _zoom;
+
+        /// <summary>Where the item is drawn, in world units: its place, or on the way to it.</summary>
+        private Vector2 GetShownPosition(MapLayout.Body body)
+        {
+            Vector2 place = new(body.X, body.Y);
+            return _moveStarts != null && _moveStarts.TryGetValue(body.Id, out Vector2 start) ? Vector2.Lerp(start, place, _moveProgress) : place;
+        }
 
         private Vector2 ToWorld(Vector2 screen) => (screen - Origin) / _zoom;
 
@@ -525,6 +706,7 @@ namespace Constellation.Editor.UI
 
         private void OnPointerDown(PointerDownEvent evt)
         {
+            EndMove();
             Focus();
             if (evt.button > 2 || evt.button == 1 || (evt.button == 0 && evt.ctrlKey && !evt.actionKey)) // Ctrl + click is a right click on macOS
                 return;
@@ -752,6 +934,7 @@ namespace Constellation.Editor.UI
 
         private void OnWheel(WheelEvent evt)
         {
+            EndMove();
             Vector2 mouse = evt.localMousePosition;
             Vector2 world = ToWorld(mouse);
             float factor = evt.delta.y > 0 ? 1f / 1.12f : 1.12f;
@@ -786,6 +969,15 @@ namespace Constellation.Editor.UI
             _hoveredLink = link;
             UpdatePathToCenter();
             UpdateInfo();
+            if (ConstellationSettings.AnimateMaps)
+            {
+                if (_drawnOpacities.Count > 0) // empty when the highlight changes twice before a frame
+                    (_fadeFrom, _drawnOpacities) = (_drawnOpacities, _fadeFrom);
+                _drawnOpacities.Clear();
+                _fadeBegan = EditorApplication.timeSinceStartup;
+                _fadeProgress = 0f;
+                _fader.Resume();
+            }
             Repaint();
         }
 
@@ -865,6 +1057,7 @@ namespace Constellation.Editor.UI
             if (_layout == null)
                 return;
 
+            _drawnOpacities.Clear();
             foreach (MapZone zone in _model.Zones) // parents first: nested zones are drawn over them
                 DrawZone(painter, zone);
 
@@ -873,6 +1066,9 @@ namespace Constellation.Editor.UI
                 if (_items[body.Id].IsCluster && IsOnScreen(body))
                     DrawNebula(painter, body, _items[body.Id]);
             }
+
+            if (_moveStarts != null)
+                DrawLeaving(painter);
 
             foreach (MapLink link in _model.Links)
             {
@@ -893,6 +1089,24 @@ namespace Constellation.Editor.UI
                     DrawStar(painter, body, item);
             }
             DrawSelection(painter);
+        }
+
+        /// <summary>Items that left the map: only their shape, on the way out.</summary>
+        private void DrawLeaving(Painter2D painter)
+        {
+            foreach ((MapItem item, MapLayout.Body body, Vector2 from, Vector2 to) in _leaving)
+            {
+                Vector2 position = Origin + Vector2.Lerp(from, to, _moveProgress) * _zoom;
+                Vector2 half = body.IsBox && IsBoxed(item) ? new Vector2(body.HalfWidth, body.HalfHeight) * BoxScale : Vector2.one * GetScreenRadius(item);
+                Rect bounds = new(position - half, half * 2f);
+                if (!IsOnScreen(bounds))
+                    continue;
+                Color color = item.Color;
+                color.a = (item.IsCluster ? 0.25f : 0.8f) * (1f - _moveProgress);
+                painter.fillColor = color;
+                RoundedRect(painter, bounds, body.IsBox && IsBoxed(item) ? Mathf.Clamp(4f * _zoom, 1.5f, 6f) : float.MaxValue);
+                painter.Fill();
+            }
         }
 
         // ---------- Zones ----------
@@ -995,9 +1209,10 @@ namespace Constellation.Editor.UI
             painter.ClosePath();
 
             Color color = zone.Color;
-            painter.fillColor = new Color(color.r, color.g, color.b, hovered ? 0.1f : highlighted ? 0.045f : 0.02f);
+            Vector2 opacity = Fade(zone, hovered ? 0.1f : highlighted ? 0.045f : 0.02f, hovered ? 0.95f : highlighted ? 0.5f : 0.15f);
+            painter.fillColor = new Color(color.r, color.g, color.b, opacity.x);
             painter.Fill();
-            painter.strokeColor = new Color(color.r, color.g, color.b, hovered ? 0.95f : highlighted ? 0.5f : 0.15f);
+            painter.strokeColor = new Color(color.r, color.g, color.b, opacity.y);
             painter.lineWidth = hovered ? 2f : 1.2f;
             painter.lineJoin = LineJoin.Round;
             painter.Stroke();
@@ -1006,7 +1221,7 @@ namespace Constellation.Editor.UI
             {
                 // An assembly boundary: a thicker dashed rim in the assembly color, just outside the outline.
                 Color rim = ConstellationPalette.Assembly;
-                rim.a = hovered ? 0.95f : highlighted ? 0.7f : 0.35f;
+                rim.a = (hovered ? 0.95f : highlighted ? 0.7f : 0.35f) * GetPresence(zone);
                 DashedPolygon(painter, outline, rim, hovered ? 2.6f : 2f);
             }
         }
@@ -1064,6 +1279,9 @@ namespace Constellation.Editor.UI
                 if (strands.Count == 0)
                     strands.Add(ConstellationPalette.ForMap(ConstellationPalette.GetEdgeColor(link.Kinds)));
             }
+
+            Vector2 opacity = Fade(link, lineAlpha, arrowAlpha) * Mathf.Min(GetPresence(link.From), GetPresence(link.To));
+            (lineAlpha, arrowAlpha) = (opacity.x, opacity.y);
 
             float width = link.Declared
                 ? 1f
@@ -1159,7 +1377,7 @@ namespace Constellation.Editor.UI
             Vector2 position = ToScreen(body);
             float radius = GetScreenRadius(item);
             bool hovered = item.Id == _hoveredId;
-            float dim = IsHighlighted(item.Id) ? 1f : 0.18f;
+            float dim = Fade(item.Id, IsHighlighted(item.Id) ? 1f : 0.18f).x;
             Color color = item.Faded ? Color.Lerp(item.Color, ConstellationPalette.Background, 0.45f) : item.Color;
 
             Color glow = color;
@@ -1231,7 +1449,8 @@ namespace Constellation.Editor.UI
         {
             Rect box = GetScreenBox(body);
             bool hovered = item.Id == _hoveredId;
-            float dim = IsHighlighted(item.Id) ? 1f : 0.18f;
+            Vector2 opacity = IsHighlighted(item.Id) ? Fade(item.Id, 1f, 0.95f) : Fade(item.Id, 0.18f, 0.5f);
+            float dim = opacity.x;
             Color color = item.Faded ? Color.Lerp(item.Color, ConstellationPalette.Background, 0.45f) : item.Color;
             float corner = Mathf.Clamp(4f * _zoom, 1.5f, 6f);
 
@@ -1245,7 +1464,7 @@ namespace Constellation.Editor.UI
             }
 
             Color fill = Color.Lerp(ConstellationPalette.Background, color, hovered ? 0.4f : 0.28f);
-            fill.a = dim < 1f ? 0.5f : 0.95f;
+            fill.a = opacity.y;
             painter.fillColor = fill;
             RoundedRect(painter, box, corner);
             painter.Fill();
@@ -1387,7 +1606,7 @@ namespace Constellation.Editor.UI
             Vector2 position = ToScreen(body);
             float radius = GetScreenRadius(item);
             bool hovered = item.Id == _hoveredId;
-            float dim = IsHighlighted(item.Id) ? 1f : 0.25f;
+            float dim = Fade(item.Id, IsHighlighted(item.Id) ? 1f : 0.25f).x;
             Color color = item.Color;
 
             // Soft layered glow.
@@ -1470,7 +1689,7 @@ namespace Constellation.Editor.UI
                 zoneLabel.style.width = rect.width;
                 zoneLabel.style.height = rect.height;
                 zoneLabel.style.fontSize = MapModelBuilder.ZoneLabelFontSize;
-                zoneLabel.style.opacity = zone.Id == _hoveredZoneId ? 1f : IsZoneHighlighted(zone) ? 0.85f : 0.3f;
+                zoneLabel.style.opacity = (zone.Id == _hoveredZoneId ? 1f : IsZoneHighlighted(zone) ? 0.85f : 0.3f) * GetPresence(zone);
             }
 
             bool showAllStars = _zoom >= StaticLayout.MinNameZoom || _items.Count <= 25;
@@ -1490,6 +1709,7 @@ namespace Constellation.Editor.UI
                     continue;
                 }
                 bool highlighted = IsHighlighted(body.Id);
+                label.style.opacity = _moveStarts != null ? GetPresence(body.Id) : StyleKeyword.Null;
                 if (_badges.TryGetValue(body.Id, out Label badge))
                     PlaceBadge(badge, body, item, highlighted);
                 if (body.IsBox && IsBoxed(item))

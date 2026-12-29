@@ -2,6 +2,17 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [2.1.0] - 2026-12-29
+
+- Added: on the project map, items slide out of their folder when it opens and back into it when it closes, and the view
+  follows. A click or the wheel ends the movement at once.
+- Added: the view also slides when it is framed and when a constellation gets another center; items that join or leave the
+  map, and highlights, fade in and out.
+- Added: in the search field of the maps, Enter goes to the next match.
+- Added: **Animations**, in the settings of the maps, turns these movements off.
+- Changed: a folder of the project map opens where it is, and the rest makes room, instead of everything being placed again.
+  What you moved stays, also inside a folder that you close and open again. **Collapse all** tidies the map if you moved nothing.
+
 ## [2.0.0] - 2026-12-29
 
 - Fixed: **Unused assets** listed the contents of folders marked as Addressable, and the assets of AssetBundles.

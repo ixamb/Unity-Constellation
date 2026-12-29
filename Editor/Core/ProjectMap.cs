@@ -314,6 +314,22 @@ namespace Constellation.Editor.Core
             return null;
         }
 
+        /// <summary>Id of the visible cluster that holds an item (asset, folder or kind group) which is not visible itself, or null.</summary>
+        public string GetHolder(string itemId, ICollection<string> visibleIds)
+        {
+            if (Graph.TryGetNode(itemId, out Node node))
+                return GetItemIdOf(node, visibleIds);
+            string path = itemId.StartsWith(FolderPrefix, StringComparison.Ordinal) ? itemId.Substring(FolderPrefix.Length)
+                : itemId.StartsWith(KindGroupPrefix, StringComparison.Ordinal) ? itemId.Substring(KindGroupPrefix.Length, itemId.LastIndexOf('#') - KindGroupPrefix.Length)
+                : null;
+            for (Folder folder = GetFolder(path); folder != null; folder = folder.Parent)
+            {
+                if (visibleIds.Contains(folder.ItemId))
+                    return folder.ItemId;
+            }
+            return null;
+        }
+
         /// <summary>Links between visible items; links inside one item are dropped, parallel ones are merged.</summary>
         public List<Link> AggregateLinks(IEnumerable<Item> visibleItems, Func<Edge, bool> edgeFilter = null,
             Func<Edge, bool> breaksRule = null)

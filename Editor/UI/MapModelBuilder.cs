@@ -327,9 +327,16 @@ namespace Constellation.Editor.UI
             ReserveNames(model);
             if (!layout.Restore(previousPositions))
             {
-                StaticLayout.Arrange(layout, id => GetFootprint(model, itemsById[id]), model.Links.Select(l => (l.From, l.To)),
-                    model.Zones.Select(z => new LayoutGroup(z.Id, z.ParentId, z.MemberIds, GetZoneLabelSize(z.Label, z.AssemblyBadge).width)).ToList());
-                model.Rearranged = true;
+                List<LayoutGroup> groups = model.Zones.Select(z => new LayoutGroup(z.Id, z.ParentId, z.MemberIds, GetZoneLabelSize(z.Label, z.AssemblyBadge).width)).ToList();
+                Footprint Room(string id) => GetFootprint(model, itemsById[id]);
+                IEnumerable<(string, string)> pairs = model.Links.Select(l => (l.From, l.To));
+                if (!StaticLayout.Adapt(layout, Room, pairs, groups, previousPositions,
+                        id => GetEnclosingClusters(itemsById[id]).FirstOrDefault(previousPositions.ContainsKey),
+                        id => map.GetHolder(id, itemsById.Keys)))
+                {
+                    StaticLayout.Arrange(layout, Room, pairs, groups);
+                    model.Rearranged = true;
+                }
             }
             BendLinks(model, layout);
             return (model, layout);
@@ -481,6 +488,46 @@ namespace Constellation.Editor.UI
                 default:
                     return TranslateName(folder.Path);
             }
+        }
+
+        /// <summary>
+        /// Where the items of a project map start from when it replaces another state of it: where they were, else the
+        /// cluster they come out of, else the middle of the items they gather. An item without any of them is left out.
+        /// </summary>
+        /// <param name="shown">Positions of the items of <paramref name="previous"/>.</param>
+        public static Dictionary<string, Vector2> GetStartPositions(MapModel previous, IReadOnlyDictionary<string, Vector2> shown, MapModel model)
+        {
+            Dictionary<string, (Vector2 sum, int count)> gathered = new(StringComparer.Ordinal);
+            foreach (MapItem item in previous.Items)
+            {
+                foreach (string cluster in GetEnclosingClusters(item))
+                {
+                    gathered.TryGetValue(cluster, out (Vector2 sum, int count) total);
+                    gathered[cluster] = (total.sum + shown[item.Id], total.count + 1);
+                }
+            }
+
+            Dictionary<string, Vector2> starts = new(StringComparer.Ordinal);
+            foreach (MapItem item in model.Items)
+            {
+                string origin = shown.ContainsKey(item.Id) ? item.Id : GetEnclosingClusters(item).FirstOrDefault(shown.ContainsKey);
+                if (origin != null)
+                    starts[item.Id] = shown[origin];
+                else if (gathered.TryGetValue(item.Id, out (Vector2 sum, int count) total))
+                    starts[item.Id] = total.sum / total.count;
+            }
+            return starts;
+        }
+
+        /// <summary>Ids of the clusters that hold the item when they are closed, innermost first.</summary>
+        private static IEnumerable<string> GetEnclosingClusters(MapItem mapItem)
+        {
+            if (mapItem.Tag is not ProjectMap.Item item)
+                yield break;
+            if (item.Node != null && item.Parent != null)
+                yield return ProjectMap.GetKindGroupId(item.Parent, item.Node.Kind);
+            for (ProjectMap.Folder folder = item.Parent; folder != null; folder = folder.Parent)
+                yield return folder.ItemId;
         }
 
         /// <summary>Assets represented by a map item.</summary>
