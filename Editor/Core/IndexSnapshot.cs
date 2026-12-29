@@ -35,7 +35,7 @@ namespace Constellation.Editor.Core
         private const uint Magic = 0x4C545343; // "CSTL"
 
         /// <summary>Bumped whenever the layout changes; older files are ignored (and replaced by the next scan).</summary>
-        public const int FormatVersion = 5; // 2: code usage links; 3: code types as nodes; 4: their summaries; 5: every use of a type
+        public const int FormatVersion = 6; // 2: code usage links; 3: code types as nodes; 4: their summaries; 5: every use of a type; 6: static state
 
         public static void Write(Stream stream, IndexSnapshot snapshot)
         {

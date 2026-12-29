@@ -390,13 +390,13 @@ architecture.no_cause,No element stands out.
 architecture.circularity,{0} of {1} types are in a loop
 architecture.propagation,a change to a type can reach {0} of the others on average
 architecture.concentration,the {0} busiest crossroads hold {1} of the links
-architecture.global_access,{0} of the links go through singletons or static members
+architecture.global_access,{0} of the links go through singletons or static state
 architecture.rules,{0} of the links break a rule
 architecture.rules.none,no rule to check: does not count
 architecture.cause.circularity,"in a loop of {0} types; without it, {1} fewer types are in loops"
 architecture.cause.propagation,"passes on changes: depends on {0}, reaches {1}, directly or not"
 architecture.cause.concentration,"uses {0}, used by {1}"
-architecture.cause.global_access,singletons or static members: {0}
+architecture.cause.global_access,singletons or static state: {0}
 architecture.cause.rules,broken rules: {0}
 diagnostics.part,Diagnose
 diagnostics.part.tooltip,"The whole project, or one assembly, namespace or folder: the grade and every list are then about that part only"
@@ -427,7 +427,7 @@ diagnostics.unused_references,Unused assembly references
 diagnostics.unused_references.why,"Declared in an .asmdef, but the scan sees no link that needs them. It does not see everything (reflection, types reached through another assembly…): check that the code compiles after removing one."
 diagnostics.unused_references.tooltip,Click to ping the assembly definition
 diagnostics.hubs,Highly connected types
-diagnostics.hubs.why,At least {0} links with other code: a change there spreads far. Not always a fault.
+diagnostics.hubs.why,"At least {0} links with other code, with {1} or more each way: changes come in and spread from there. Not always a fault."
 diagnostics.hubs.tag,uses {0} · used by {1}
 diagnostics.ignore_hint,"Right-click an entry below to ignore it, for the whole team."
 diagnostics.ignore,Ignore {0}

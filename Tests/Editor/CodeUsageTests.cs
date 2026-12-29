@@ -154,6 +154,16 @@ namespace Constellation.Tests.Tests.Editor
             Assert.IsFalse(CodeUsageScanner.IsEntryPoint(typeof(Consumer)));
         }
 
+        private static class NoState { public const int Max = 3; public static readonly string Name = "a"; public static int Twice(int value) => value * 2; }
+        private static class Property { public static int Count { get; set; } }
+        private static class ReadonlyList { public static readonly List<int> All = new(); }
+
+        [TestCase(typeof(NoState), false)]
+        [TestCase(typeof(Property), true)]
+        [TestCase(typeof(ReadonlyList), true)]
+        public void KeepsStaticState_SeesFieldsThatCanChange(System.Type type, bool expected) =>
+            Assert.AreEqual(expected, CodeUsageScanner.KeepsStaticState(type));
+
         [Test]
         public void Scan_IgnoresTheClassItselfAndFrameworkClasses()
         {

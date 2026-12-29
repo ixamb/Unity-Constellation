@@ -47,6 +47,9 @@ namespace Constellation.Editor.Core
 
         /// <summary>Called by Unity itself ([RuntimeInitializeOnLoadMethod], [MenuItem], custom editors…).</summary>
         EntryPoint = 1 << 2,
+
+        /// <summary>Keeps static state that can change: using its static members is a global access.</summary>
+        StaticState = 1 << 3,
     }
 
     /// <summary>

@@ -172,6 +172,8 @@ namespace Constellation.Editor.Collectors.Code
                 traits |= CodeTypeTraits.Abstract;
             if (CodeUsageScanner.IsEntryPoint(type))
                 traits |= CodeTypeTraits.EntryPoint;
+            if (CodeUsageScanner.KeepsStaticState(type))
+                traits |= CodeTypeTraits.StaticState;
             node.CodeTraits = traits;
 
             for (Type current = type.BaseType; current != null; current = current.BaseType)

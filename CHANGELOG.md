@@ -2,6 +2,14 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.47.0] - 2026-12-29
+
+- Changed: in the grade, static members count as **global access** only when their class keeps static state. Extension
+  methods and helpers no longer lower it.
+- Changed: **Highly connected types** lists only types with at least 5 links each way, without tests and entry points.
+- Changed: types that depend on nearly nothing (identifiers, base interfaces) are no longer blamed for propagation.
+- The index is built again, and a reference saved before this version has to be saved again.
+
 ## [1.46.0] - 2026-12-29
 
 - Added: **Export report…** in **Diagnostics** saves the grade, the priorities and the problems shown as a Markdown file.

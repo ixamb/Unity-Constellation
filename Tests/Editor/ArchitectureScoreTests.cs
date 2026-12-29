@@ -138,8 +138,27 @@ namespace Constellation.Tests.Tests.Editor
             Assert.IsTrue(Get(after, ArchitectureCriterion.GlobalAccess).Causes.Any(c => c.Node.Id == "t00"), "it explains the score");
             Assert.IsFalse(after.Priorities.Any(p => p.Node.Id == "t00"), "its role is accepted: the fix is in what uses it");
 
-            Assert.IsTrue(ProblemAnalysis.FindHubs(graph).Any(h => h.node.Id == "t00"));
-            Assert.IsFalse(ProblemAnalysis.FindHubs(graph, entryPoints: entryPoints).Any(h => h.node.Id == "t00"));
+        }
+
+        [Test]
+        public void StaticMembers_AreGlobalAccess_OnlyWithStaticState()
+        {
+            DependencyGraph graph = CreateLayers(Enumerable.Range(0, 10).Select(i => (i, 39, EdgeKind.StaticAccess)).ToArray());
+            Assert.AreEqual(100, Get(Grade(graph), ArchitectureCriterion.GlobalAccess).Score);
+            graph.TryGetNode("t39", out Node target);
+            target.CodeTraits |= CodeTypeTraits.StaticState;
+            Assert.Less(Get(Grade(graph), ArchitectureCriterion.GlobalAccess).Score.Value, 100);
+        }
+
+        [Test]
+        public void BuildingBlock_IsNotBlamedForPropagation()
+        {
+            // t39 uses nothing and t34 only uses t39, but almost everything uses t39.
+            DependencyGraph graph = CreateLayers(Enumerable.Range(0, 30).Select(i => (i, 39, EdgeKind.TypeUse)).ToArray());
+            CriterionScore propagation = Get(Grade(graph), ArchitectureCriterion.Propagation);
+            Assert.Less(propagation.Score.Value, 100);
+            Assert.IsNotEmpty(propagation.Causes);
+            Assert.IsFalse(propagation.Causes.Any(c => c.Node.Id == "t39" || c.Node.Id == "t34"));
         }
 
         [Test]

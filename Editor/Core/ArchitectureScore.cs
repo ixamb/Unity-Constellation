@@ -176,12 +176,12 @@ namespace Constellation.Editor.Core
 
         private readonly struct Link
         {
-            public Link(int from, int to, Edge edge, bool breaksRule)
+            public Link(int from, int to, Node target, Edge edge, bool breaksRule)
             {
                 Edge = edge;
                 From = from;
                 To = to;
-                IsGlobal = edge.Has(EdgeKind.SingletonAccess) || edge.Has(EdgeKind.StaticAccess);
+                IsGlobal = edge.Has(EdgeKind.SingletonAccess) || (edge.Has(EdgeKind.StaticAccess) && (target.CodeTraits & CodeTypeTraits.StaticState) != 0);
                 BreaksRule = breaksRule;
             }
 
@@ -228,7 +228,7 @@ namespace Constellation.Editor.Core
                 {
                     if (!indexOf.TryGetValue(edge.TargetId, out int target))
                         continue;
-                    _links.Add(new Link(i, target, edge, _hasRules && violations.Contains(edge)));
+                    _links.Add(new Link(i, target, _nodes[target], edge, _hasRules && violations.Contains(edge)));
                 }
             }
         }
@@ -325,7 +325,7 @@ namespace Constellation.Editor.Core
                     continue;
                 score.Causes.AddRange(without
                     .Select(w => (index: w.Key, part: GetPart(c, now, w.Value)))
-                    .Where(w => w.part > 1e-9)
+                    .Where(w => w.part > 1e-9 && !(criterion == ArchitectureCriterion.Propagation && IsBuildingBlock(w.index, now)))
                     .OrderByDescending(w => w.part).ThenByDescending(w => (long)now.Uses[w.index].Count * now.Users[w.index].Count).ThenBy(w => w.index)
                     .Take(MaxCauses)
                     .Select(w => new ArchitectureCause
@@ -366,19 +366,20 @@ namespace Constellation.Editor.Core
             // By what each one weighs even past the worst score, where the points no longer move.
             // Not the entry points: their role is accepted, what is left to fix is in the types that use them.
             List<(int index, double weight)> Rank() => without.Where(w => !_entryPoints.Contains(_nodes[w.Key].Id))
-                .Select(w => (index: w.Key, weight: Enumerable.Range(0, Scales.Length).Where(c => GetScore(c, now.Shares[c]) < 100).Sum(c => GetWeight(c, w.Value))))
+                .Select(w => (index: w.Key, weight: Enumerable.Range(0, Scales.Length).Where(c => GetScore(c, now.Shares[c]) < 100).Sum(c => GetWeight(c, w.Key, w.Value))))
                 .Where(w => w.weight > 1e-9)
                 .OrderByDescending(w => w.weight).ThenBy(w => w.index).ToList();
 
-            double GetWeight(int c, Measure next) => Scales[c].weight * (now.Shares[c] - next.Shares[c]) / Scales[c].bad;
+            double GetWeight(int c, int index, Measure next) => c == (int)ArchitectureCriterion.Propagation && IsBuildingBlock(index, now) ? 0
+                : Scales[c].weight * (now.Shares[c] - next.Shares[c]) / Scales[c].bad;
 
             void AddPriority(int index, double weight)
             {
                 Measure next = without[index];
                 List<int> lowered = report.Criteria.Where(c => c.Score < 100).Select(c => (int)c.Criterion).ToList();
-                List<int> notable = lowered.Where(c => GetPart(c, now, next) >= NotablePart).ToList();
+                List<int> notable = lowered.Where(c => GetWeight(c, index, next) > 0 && GetPart(c, now, next) >= NotablePart).ToList();
                 if (notable.Count == 0)
-                    notable = lowered.OrderByDescending(c => GetWeight(c, next)).Take(1).ToList();
+                    notable = lowered.OrderByDescending(c => GetWeight(c, index, next)).Take(1).ToList();
                 report.Priorities.Add(new ArchitectureCause
                 {
                     Node = _nodes[index],
@@ -609,6 +610,13 @@ namespace Constellation.Editor.Core
             Enumerable.Range(0, uses.Length).Where(i => uses[i].Count > 0 && users[i].Count > 0)
                 .OrderByDescending(i => Math.Min(uses[i].Count, users[i].Count)).ThenByDescending(i => uses[i].Count + users[i].Count).ThenBy(i => i);
 
+        /// <summary>
+        /// Depends on one other type at most, directly or not (an identifier, a base interface): it is reused, and passes on
+        /// next to no change but its own.
+        /// </summary>
+        private static bool IsBuildingBlock(int index, Measure now) => now.Uses[index].Count == 0
+            || (now.Uses[index].Count == 1 && now.Uses[now.Uses[index][0]].All(i => i == index));
+
         private static int CountReached(List<int>[] users, int start, int[] reachedBy)
         {
             bool[] seen = new bool[users.Length];
@@ -646,7 +654,7 @@ namespace Constellation.Editor.Core
                 broken[link.To] += link.BreaksRule ? 1 : 0;
             }
             return Top(i => now.LoopSize[i] > 0 ? 1 + (long)now.Uses[i].Count * now.Users[i].Count : 0)
-                .Concat(Top(i => (long)now.ReachedBy[i] * now.Users[i].Count))
+                .Concat(Top(i => IsBuildingBlock(i, now) ? 0 : (long)now.ReachedBy[i] * now.Users[i].Count))
                 .Concat(Top(i => Math.Min(now.Uses[i].Count, now.Users[i].Count)))
                 .Concat(Top(i => globals[i]))
                 .Concat(Top(i => broken[i]))

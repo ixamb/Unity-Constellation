@@ -445,6 +445,16 @@ namespace Constellation.Editor.Collectors.Code
             return declaring.IsGenericType && declaring.GetGenericArguments().Contains(returned);
         }
 
+        /// <summary>
+        /// Whether a type has a static field that can change: not const, and not readonly unless it is a collection.
+        /// Without one, its static members are plain functions (extension methods, helpers).
+        /// </summary>
+        public static bool KeepsStaticState(Type type) => !type.IsEnum
+            && type.GetFields(AllDeclared).Any(f => f.IsStatic && !f.IsLiteral && (!f.IsInitOnly || IsCollection(f.FieldType)));
+
+        private static bool IsCollection(Type type) => typeof(System.Collections.ICollection).IsAssignableFrom(type)
+            || type.GetInterfaces().Append(type).Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>));
+
         /// <summary>GetComponent&lt;T&gt;(), GetComponent(typeof(T)), AddComponent, FindObjectOfType… of UnityEngine.</summary>
         private static bool TryGetLookup(MethodBase called, Type lastToken, out Type looked)
         {

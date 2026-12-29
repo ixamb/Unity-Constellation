@@ -71,7 +71,7 @@ game. Each list is limited to 20 entries, and ignored problems are only counted.
 - **Circular dependencies**: elements that depend on each other. To see the loops of one element, right-click it on a map
   or in the Project window (**Constellation** menu) and choose **Show circular dependencies**.
 - **Unused assembly references**: declared in an `.asmdef`, but no known link needs them.
-- **Highly connected types**: 20 links or more with other code.
+- **Highly connected types**: 20 links or more with other code, with at least 5 each way. Tests are left out.
 
 Right-click an entry to ignore it once your team accepts it; missing references and broken rules can also be ignored for a
 whole element. **Ignored**, at the bottom, lists them. A new problem is still reported, and so is a loop that another
@@ -84,7 +84,7 @@ element joins. The grade and the red links of the maps do not change.
 | Circularity | Types caught in loops, above all in a large one | 35% |
 | Propagation | A change to a type reaches many others | 25% |
 | Concentration | A few types that both use and are used hold most of the links | 15% |
-| Global access | Links through singletons and other static members | 15% |
+| Global access | Links through singletons, and static members of classes that keep static state (not extension methods or helpers) | 15% |
 | Architecture rules | Links that break a rule (left out when there is no rule) | 10% |
 
 **Look at these first** lists the bottlenecks: each suspect is measured by grading the project again without its links, so
@@ -101,8 +101,8 @@ order that leaves few links going backwards; it is a suggestion, not always the 
 the map** draws two folders with the links between them, those to cut in dashed red.
 
 **Entry points**: a composition root or a bootstrapper uses almost everything, on purpose. Right-click it on a map or in a
-list and choose **Entry point**: what it uses no longer counts in the grade nor in the highly connected types, but what
-uses it still does. An entry point is never among the elements to look at first. **Diagnostics** always lists
+list and choose **Entry point**: what it uses no longer counts in the grade, but what uses it still does. It is no longer
+listed in the highly connected types. An entry point is never among the elements to look at first. **Diagnostics** always lists
 the types left out this way, with what uses them. Its loops stay under *Circular dependencies*.
 
 **Following the grade**: save a reference in the **Changes** view. The grade then shows the difference since that scan, for

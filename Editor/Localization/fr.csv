@@ -390,13 +390,13 @@ architecture.no_cause,Aucun élément ne ressort.
 architecture.circularity,{0} types sur {1} sont dans une boucle
 architecture.propagation,modifier un type peut toucher {0} des autres en moyenne
 architecture.concentration,types les plus chargés ({0}) : {1} des liens
-architecture.global_access,{0} des liens passent par des singletons ou des membres statiques
+architecture.global_access,{0} des liens passent par des singletons ou un état statique
 architecture.rules,{0} des liens enfreignent une règle
 architecture.rules.none,aucune règle à vérifier : ne compte pas
 architecture.cause.circularity,"dans une boucle de {0} types ; sans lui, {1} types de moins sont dans une boucle"
 architecture.cause.propagation,"transmet les changements : dépend de {0}, en touche {1}, directement ou non"
 architecture.cause.concentration,"utilise {0}, utilisé par {1}"
-architecture.cause.global_access,singletons ou membres statiques : {0}
+architecture.cause.global_access,singletons ou état statique : {0}
 architecture.cause.rules,règles enfreintes : {0}
 diagnostics.part,Diagnostiquer
 diagnostics.part.tooltip,"Le projet entier, ou une assembly, un namespace ou un dossier : la note et toutes les listes ne concernent alors que cette partie"
@@ -427,7 +427,7 @@ diagnostics.unused_references,Références d'assembly inutilisées
 diagnostics.unused_references.why,"Déclarées dans un .asmdef, mais le scan ne voit aucun lien qui en ait besoin. Il ne voit pas tout (réflexion, types atteints à travers une autre assembly…) : vérifie que le code compile après en avoir retiré une."
 diagnostics.unused_references.tooltip,Clique pour montrer l'assembly definition
 diagnostics.hubs,Types très connectés
-diagnostics.hubs.why,Au moins {0} liens avec d'autre code : un changement s'y propage loin. Ce n'est pas toujours un défaut.
+diagnostics.hubs.why,"Au moins {0} liens avec d'autre code, dont {1} ou plus dans chaque sens : les changements y arrivent et en repartent. Ce n'est pas toujours un défaut."
 diagnostics.hubs.tag,utilise {0} · utilisé par {1}
 diagnostics.ignore_hint,"Clic droit sur une entrée ci-dessous pour l'ignorer, pour toute l'équipe."
 diagnostics.ignore,Ignorer {0}

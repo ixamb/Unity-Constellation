@@ -178,16 +178,17 @@ namespace Constellation.Editor.Core
         }
 
         /// <summary>
-        /// Scanned types with at least <paramref name="minimum"/> links with other code, most connected first. What the
-        /// <paramref name="entryPoints"/> (ids) use does not count.
+        /// Scanned types with at least <paramref name="minimum"/> links with other code, a quarter of them each way, most
+        /// connected first. One that is only used (an identifier, a base type) or only uses is not listed; nor are tests and
+        /// <paramref name="entryPoints"/> (ids).
         /// </summary>
         public static List<(Node node, int uses, int usedBy)> FindHubs(DependencyGraph graph, int minimum = HubLinks, ICollection<string> entryPoints = null)
         {
             bool IsCode(string id) => graph.TryGetNode(id, out Node node) && node.IsCodeType;
-            return graph.Nodes.Where(n => n.IsCodeType && n.InScope)
+            return graph.Nodes.Where(n => n.IsCodeType && n.InScope && !n.Path.Contains("/Tests/") && entryPoints?.Contains(n.Id) != true)
                 .Select(n => (node: n, uses: graph.GetOutgoing(n.Id).Count(e => IsCode(e.TargetId)),
                     usedBy: graph.GetIncoming(n.Id).Count(e => IsCode(e.SourceId))))
-                .Where(h => (entryPoints?.Contains(h.node.Id) == true ? 0 : h.uses) + h.usedBy >= minimum)
+                .Where(h => h.uses + h.usedBy >= minimum && Math.Min(h.uses, h.usedBy) >= minimum / 4)
                 .OrderByDescending(h => h.uses + h.usedBy).ThenBy(h => h.node.Path, StringComparer.Ordinal)
                 .ToList();
         }

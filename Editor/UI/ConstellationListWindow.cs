@@ -791,7 +791,7 @@ namespace Constellation.Editor.UI
                 return row;
             }, IgnoredDiagnostic.UnusedReference);
 
-            AddProblems(Tr("diagnostics.hubs"), Tr("diagnostics.hubs.why", ProblemAnalysis.HubLinks), hubs, hub =>
+            AddProblems(Tr("diagnostics.hubs"), Tr("diagnostics.hubs.why", ProblemAnalysis.HubLinks, ProblemAnalysis.HubLinks / 4), hubs, hub =>
             {
                 VisualElement entry = CreateRow(hub.node, null, LinkDirection.Dependents, new Ancestry(null, null));
                 entry.Q(className: "cst-row").Add(CreateTag(Tr("diagnostics.hubs.tag", hub.uses, hub.usedBy), null));

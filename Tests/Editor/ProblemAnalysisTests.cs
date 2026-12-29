@@ -78,6 +78,16 @@ namespace Constellation.Tests.Tests.Editor
             (Node node, int uses, int usedBy) = ProblemAnalysis.FindHubs(graph, 3).Single();
             Assert.AreEqual(("hub", 1, 2), (node.Id, uses, usedBy));
             Assert.IsEmpty(ProblemAnalysis.FindHubs(graph, 4));
+            Assert.IsEmpty(ProblemAnalysis.FindHubs(graph, 3, new[] { "hub" }), "an entry point");
+        }
+
+        [Test]
+        public void Hubs_AreUsedAndUseALot()
+        {
+            (string, string)[] users = Enumerable.Range(0, 20).Select(i => ($"u{i}", "hub")).ToArray();
+            (string, string)[] uses = Enumerable.Range(0, 5).Select(i => ("hub", $"x{i}")).ToArray();
+            Assert.IsEmpty(ProblemAnalysis.FindHubs(CreateGraph(users.Concat(uses.Take(4)).ToArray())), "mostly used: a building block");
+            Assert.AreEqual("hub", ProblemAnalysis.FindHubs(CreateGraph(users.Concat(uses).ToArray())).Single().node.Id);
         }
 
         [Test]
