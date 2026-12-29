@@ -20,7 +20,7 @@ namespace Constellation.Editor.Collectors.Code
         private readonly Dictionary<string, List<string>> _addresses = new(StringComparer.Ordinal);
 
         /// <param name="assetPaths">All project asset paths.</param>
-        /// <param name="addressables">Addressables entries as (address, asset path).</param>
+        /// <param name="addressables">Addressables entries as (address or label, asset path).</param>
         public SoftReferenceResolver(IEnumerable<string> assetPaths, IEnumerable<(string address, string path)> addressables = null)
         {
             foreach (string path in assetPaths)
@@ -89,7 +89,7 @@ namespace Constellation.Editor.Collectors.Code
             }
         }
 
-        /// <summary>SceneManager accepts a scene name ("Arena") or a path with or without "Assets/" and ".unity".</summary>
+        /// <summary>SceneManager accepts a scene name ("Arena") or a path with or without "Assets/" and ".unity", in any case.</summary>
         private List<string> ResolveScene(string argument)
         {
             string withoutExtension = argument.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)
@@ -101,11 +101,12 @@ namespace Constellation.Editor.Collectors.Code
                 return _scenes.Where(scene =>
                 {
                     string scenePath = scene.Substring(0, scene.Length - ".unity".Length);
-                    return scenePath == withoutExtension || scenePath == "Assets/" + withoutExtension;
+                    return scenePath.Equals(withoutExtension, StringComparison.OrdinalIgnoreCase)
+                        || scenePath.Equals("Assets/" + withoutExtension, StringComparison.OrdinalIgnoreCase);
                 }).ToList();
             }
 
-            return _scenes.Where(scene => NodePaths.GetFileNameWithoutExtension(scene) == withoutExtension).ToList();
+            return _scenes.Where(scene => NodePaths.GetFileNameWithoutExtension(scene).Equals(withoutExtension, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
         private static void Add(Dictionary<string, List<string>> map, string key, string value)
@@ -120,20 +121,30 @@ namespace Constellation.Editor.Collectors.Code
     public static class AddressablesCatalog
     {
         private static readonly Regex EntryPattern = new(
-            @"m_GUID:\s*([0-9a-fA-F]{32})\s*\r?\n\s*m_Address:\s*(.*?)\s*\r?\n", RegexOptions.Compiled);
+            @"m_GUID:\s*([0-9a-fA-F]{32})\s*\r?\n\s*m_Address:\s*(.*?)\s*\r?\n"
+            + @"(?:[ \t]*m_ReadOnly:.*\n)?(?:[ \t]*m_SerializedLabels:[ \t]*\r?\n(?:[ \t]*- (?!m_GUID:)(?<label>.*)\n)*)?", RegexOptions.Compiled);
 
-        /// <summary>Entries of one AddressableAssetGroup file as (asset GUID, address).</summary>
-        public static List<(string guid, string address)> ParseGroup(string groupYaml)
+        /// <summary>Entries of one AddressableAssetGroup file as (asset GUID, address, labels).</summary>
+        public static List<(string guid, string address, string[] labels)> ParseGroup(string groupYaml)
         {
-            List<(string, string)> entries = new List<(string, string)>();
+            List<(string, string, string[])> entries = new List<(string, string, string[])>();
             foreach (Match match in EntryPattern.Matches(groupYaml))
             {
-                string address = match.Groups[2].Value;
-                if (address.Length >= 2 && (address[0] == '\'' || address[0] == '"') && address[address.Length - 1] == address[0])
-                    address = address.Substring(1, address.Length - 2);
-                entries.Add((match.Groups[1].Value.ToLowerInvariant(), address));
+                string[] labels = match.Groups["label"].Captures.Cast<Capture>().Select(c => Unquote(c.Value.Trim())).ToArray();
+                entries.Add((match.Groups[1].Value.ToLowerInvariant(), Unquote(match.Groups[2].Value), labels));
             }
             return entries;
         }
+
+        /// <summary>
+        /// The assets of a folder marked as Addressable: each one is loaded by the address of the folder followed by its
+        /// relative path. Scripts are left out, as Addressables does.
+        /// </summary>
+        public static IEnumerable<(string address, string path)> GetFolderAssets(string address, string folder, IEnumerable<string> assetPaths) =>
+            assetPaths.Where(p => p.StartsWith(folder + "/", StringComparison.Ordinal) && !p.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (address + p.Substring(folder.Length), p));
+
+        private static string Unquote(string text) =>
+            text.Length >= 2 && (text[0] == '\'' || text[0] == '"') && text[text.Length - 1] == text[0] ? text.Substring(1, text.Length - 2) : text;
     }
 }

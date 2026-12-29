@@ -115,7 +115,7 @@ namespace Constellation.Tests.Tests.Editor
         private static bool IsSample(Type type) => type.Namespace == typeof(Manager).Namespace;
 
         private static string[] Describe(Type type) =>
-            CodeUsageScanner.Scan(type, IsSample)
+            CodeUsageScanner.ScanOwnCode(type, t => IsSample(t) && !t.Name.StartsWith("<", StringComparison.Ordinal) ? t : null)
                 .Select(u => $"{u.Kind} {u.Target.Name}: {u.Description}")
                 .OrderBy(s => s, StringComparer.Ordinal)
                 .ToArray();
@@ -170,7 +170,7 @@ namespace Constellation.Tests.Tests.Editor
             // Manager only uses its own statics; Singleton<T> returns a generic parameter.
             CollectionAssert.IsEmpty(Describe(typeof(Manager)));
             CollectionAssert.IsEmpty(Describe(typeof(Singleton<>)));
-            CollectionAssert.IsEmpty(CodeUsageScanner.Scan(typeof(Player), _ => false));
+            CollectionAssert.IsEmpty(CodeUsageScanner.ScanOwnCode(typeof(Player), _ => null));
         }
 
         [TestCase(typeof(Manager), typeof(Manager), true)]

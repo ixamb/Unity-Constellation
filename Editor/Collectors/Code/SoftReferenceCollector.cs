@@ -19,7 +19,7 @@ namespace Constellation.Editor.Collectors.Code
 
         public string DisplayName => "scan_step.soft_references";
 
-        /// <summary>GUIDs of the assets marked as Addressable (they are loaded at runtime, hence used).</summary>
+        /// <summary>GUIDs of the assets marked as Addressable, alone or by their folder (they are loaded at runtime, hence used).</summary>
         public HashSet<string> AddressableGuids { get; } = new(StringComparer.Ordinal);
 
         public bool Collect(DependencyGraph graph, ScanScope scope, ProgressCallback progress)
@@ -31,7 +31,7 @@ namespace Constellation.Editor.Collectors.Code
             SoftReferenceResolver resolver = new(allPaths, ReadAddressables(allPaths));
 
             List<Node> scripts = graph.Nodes
-                .Where(n => n.InScope && n.Kind == NodeKind.Script && n.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                .Where(n => n.InScope && n.Kind == NodeKind.Script && !n.IsCodeType && n.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
             for (int i = 0; i < scripts.Count; i++)
@@ -93,12 +93,27 @@ namespace Constellation.Editor.Collectors.Code
                     continue;
                 }
 
-                foreach ((string guid, string address) in AddressablesCatalog.ParseGroup(text))
+                foreach ((string guid, string address, string[] labels) in AddressablesCatalog.ParseGroup(text))
                 {
                     AddressableGuids.Add(guid);
                     string path = AssetDatabase.GUIDToAssetPath(guid);
-                    if (!string.IsNullOrEmpty(path))
-                        entries.Add((address, path));
+                    if (string.IsNullOrEmpty(path))
+                        continue;
+
+                    entries.Add((address, path));
+                    if (!AssetDatabase.IsValidFolder(path))
+                    {
+                        entries.AddRange(labels.Select(label => (label, path)));
+                        continue;
+                    }
+                    foreach ((string address, string path) asset in AddressablesCatalog.GetFolderAssets(address, path, allPaths))
+                    {
+                        if (AssetDatabase.IsValidFolder(asset.path))
+                            continue;
+                        AddressableGuids.Add(AssetDatabase.AssetPathToGUID(asset.path));
+                        entries.Add(asset);
+                        entries.AddRange(labels.Select(label => (label, asset.path)));
+                    }
                 }
             }
             return entries;

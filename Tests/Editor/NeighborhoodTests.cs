@@ -82,49 +82,5 @@ namespace Constellation.Tests.Tests.Editor
         {
             Assert.IsNull(Neighborhood.Extract(CreateGraph(), "nope", 2, NeighborhoodDirection.Both));
         }
-
-        [Test]
-        public void Layout_PinsCenter_SeparatesSides_AndSettles()
-        {
-            Neighborhood hood = Neighborhood.Extract(CreateGraph(), "enemy", 2, NeighborhoodDirection.Both);
-            ForceLayout layout = new ForceLayout(hood);
-
-            ForceLayout.Body center = layout.Get("enemy");
-            Assert.IsTrue(center.Pinned);
-            Assert.Greater(layout.Get("health").X, 0f, "dependencies start on the right");
-            Assert.Less(layout.Get("scene").X, 0f, "dependents start on the left");
-
-            float first = layout.Step();
-            for (int i = 0; i < 300; i++)
-                layout.Step();
-            float last = layout.Step();
-
-            Assert.AreEqual(0f, center.X);
-            Assert.AreEqual(0f, center.Y);
-            Assert.Less(last, first);
-            Assert.Less(last, 0.5f, "the simulation settles");
-
-            foreach (ForceLayout.Body a in layout.Bodies)
-            {
-                foreach (ForceLayout.Body b in layout.Bodies.Where(b => b != a))
-                    Assert.Greater(System.Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y)), 10.0, $"{a.Id} and {b.Id} overlap");
-            }
-        }
-
-        [Test]
-        public void Layout_IsDeterministic()
-        {
-            Neighborhood hood = Neighborhood.Extract(CreateGraph(), "scene", 2, NeighborhoodDirection.Both);
-            ForceLayout first = new ForceLayout(hood);
-            ForceLayout second = new ForceLayout(hood);
-            first.Settle(100);
-            second.Settle(100);
-
-            foreach (ForceLayout.Body body in first.Bodies)
-            {
-                Assert.AreEqual(body.X, second.Get(body.Id).X);
-                Assert.AreEqual(body.Y, second.Get(body.Id).Y);
-            }
-        }
     }
 }

@@ -217,25 +217,18 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
-        public void Layout_RestoreKeepsCenterAndPins()
+        public void Layout_IsRestoredWhole_OrNotAtAll()
         {
-            DependencyGraph graph = CreateSnapshot().Graph;
-            Neighborhood hood = Neighborhood.Extract(graph, "player", 2, NeighborhoodDirection.Both);
-            ForceLayout layout = new ForceLayout(hood);
-            int restored = layout.Restore(new Dictionary<string, SavedPosition>
-            {
-                { "player", new SavedPosition(500, 500, false) },
-                { "health", new SavedPosition(120, -40, true) },
-            });
+            MapLayout layout = new(new[] { "player", "health" });
+            Dictionary<string, SavedPosition> saved = new() { ["health"] = new SavedPosition(120, -40, true) };
+            Assert.IsFalse(layout.Restore(null));
+            Assert.IsFalse(layout.Restore(saved), "an item is new: everything is placed again");
+            Assert.AreEqual(0f, layout.Get("health").X);
 
-            Assert.AreEqual(1, restored);
-            Assert.AreEqual(0f, layout.Get("player").X, "the center stays in the middle");
-            Assert.AreEqual(120f, layout.Get("health").X);
-            Assert.IsTrue(layout.Get("health").Pinned);
-
-            layout.Settle(200);
-            Assert.AreEqual(120f, layout.Get("health").X, "pinned bodies do not move");
-            Assert.IsTrue(layout.Snapshot()["health"].Pinned);
+            saved["player"] = new SavedPosition(500, 300, false);
+            Assert.IsTrue(layout.Restore(saved));
+            Assert.AreEqual((500f, 300f, false), (layout.Get("player").X, layout.Get("player").Y, layout.Get("player").Pinned));
+            CollectionAssert.AreEquivalent(saved, layout.Snapshot());
         }
     }
 }

@@ -214,6 +214,20 @@ Material:
         }
 
         [Test]
+        public void Parser_ReadsReferencesCutOverTwoLines()
+        {
+            const string yaml = "--- !u!1001 &1\nPrefabInstance:\n  m_Modification:\n    m_Modifications:\n"
+                + "    - target: {fileID: 1, guid: " + PlayerGuid + ",\n        type: 3}\n      propertyPath: data\n"
+                + "      objectReference: {fileID: 11400000, guid: " + TextureGuid + ",\n        type: 2}\n"
+                + "  m_SourcePrefab: {fileID: 100100000, guid: " + EnemyGuid + ",\n    type: 3}\n";
+            YamlObject instance = UnityYamlParser.Parse(yaml).Single();
+
+            Assert.AreEqual(EnemyGuid, instance.SourcePrefab.Guid);
+            YamlReference reference = instance.References.Single();
+            Assert.AreEqual((TextureGuid, 2, "data"), (reference.Guid, reference.Type, reference.OverriddenProperty));
+        }
+
+        [Test]
         public void Extractor_Material_SkipsBuiltinGuidsAndKeepsListPaths()
         {
             List<ExtractedReference> references = Extract(Material, false);

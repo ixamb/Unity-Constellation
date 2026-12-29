@@ -49,11 +49,11 @@ namespace Constellation.Editor.Collectors.Code
 
     /// <summary>
     /// Finds asset-loading calls whose argument is a string literal. Text-based heuristic: arguments built
-    /// at runtime or stored in constants are not seen. Pure C#.
+    /// at runtime ("Items/" + id) or stored in constants are not seen. Pure C#.
     /// </summary>
     public static class SoftReferenceScanner
     {
-        private const string Generic = @"\s*(?:<[^>()]*>)?\s*\(\s*""([^""\\]*)""";
+        private const string Generic = @"\s*(?:<[^>()]*>)?\s*\(\s*""([^""\\]*)""\s*[,)]";
 
         private static readonly (Regex pattern, SoftReferenceKind kind)[] Patterns =
         {

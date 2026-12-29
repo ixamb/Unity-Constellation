@@ -116,11 +116,15 @@ namespace Constellation.Editor.Collectors.Code
         {
             if (type == typeof(object))
                 return true;
-            string assembly = type.Assembly.GetName().Name;
-            return assembly == "mscorlib" || assembly == "netstandard"
-                || assembly.StartsWith("System", StringComparison.Ordinal)
-                || assembly.StartsWith("UnityEngine", StringComparison.Ordinal)
-                || assembly.StartsWith("UnityEditor", StringComparison.Ordinal);
+            return IsFrameworkAssembly(type.Assembly.GetName().Name);
+        }
+
+        /// <summary>"System" and "System.Core", but not a project assembly named "Systems".</summary>
+        public static bool IsFrameworkAssembly(string name)
+        {
+            int dot = name.IndexOf('.');
+            string root = dot < 0 ? name : name.Substring(0, dot);
+            return name == "mscorlib" || name == "netstandard" || root == "System" || root == "UnityEngine" || root == "UnityEditor";
         }
     }
 }

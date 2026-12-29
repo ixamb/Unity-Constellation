@@ -126,6 +126,11 @@ namespace Constellation.Editor.Collectors.Yaml
                     continue;
                 }
 
+                // Unity cuts long lines inside a reference: "{fileID: …, guid: …," then "type: 3}" on the next line.
+                int reference = line.IndexOf("{fileID:", StringComparison.Ordinal);
+                if (reference >= 0 && line.IndexOf('}', reference) < 0)
+                    line += " " + reader.ReadLine()?.TrimStart();
+
                 ParseLine(state, line);
             }
             return objects;

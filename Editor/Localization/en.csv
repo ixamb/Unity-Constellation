@@ -185,6 +185,7 @@ scope.without_plugins,without Plugins
 stale.rescan_to_update,Rescan to update the links.
 stale.unsupported_option,The index was made with an option that no longer exists.
 stale.packages_changed,Packages changed since the last scan.
+stale.update_failed,The last update failed (see the console).
 stale.assets_changed,{0} assets changed since the last scan.
 stale.assets_changed_no_auto_update,{0} assets changed since the last update. Click Update to apply them (automatic updates are off).
 stale.scripts_changed,"Scripts changed: code links (inheritance, fields, requires, editors) will be updated after compilation."
@@ -502,10 +503,6 @@ HighlightTrigger.Hover,Hover
 HighlightTrigger.Click,Click
 settings.highlight.tooltip,"Hover: passing the mouse over an item brings out its direct links.
 Click: click an item, a link or a zone to bring them out; they stay while the mouse moves on (handy on tangled maps). Click it again, click the background or press Esc to clear."
-settings.physics,Physics
-settings.physics.tooltip,"On: items attract and repel each other until the map settles.
-Off: items are placed at once, in columns, with room for their names; nothing moves by itself. Best for large projects, where the simulation slows the editor down.
-Each mode keeps its own layouts."
 settings.lists,Lists
 settings.link_details,Show link details
 settings.link_details.tooltip,"Under each link, show where the reference is inside the source asset: object, component and field (""Player/Body › Health (script)"", ""Player › Hud.target""), overrides marked."

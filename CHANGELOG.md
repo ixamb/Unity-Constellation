@@ -2,6 +2,20 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [2.0.0] - 2026-12-29
+
+- Fixed: **Unused assets** listed the contents of folders marked as Addressable, and the assets of AssetBundles.
+- Fixed: names completed at runtime (`Resources.Load("Items/" + id)`), Addressables labels, and scene names in another case
+  were reported as missing references.
+- Fixed: links of the code were lost in assemblies whose name starts like a framework one (`Systems`, `UnityEngineExtensions`…).
+- Fixed: assets loaded by name were linked to every type of the file, instead of its main type.
+- Fixed: references that Unity writes over two lines had no object nor field detail, and were not reported when missing.
+- Fixed: after an error during an update, the index was incomplete but shown as up to date. It now asks for a rescan.
+- Removed: the **Physics** setting of the maps, off by default. Items are always placed in columns, with room for their names.
+- Fixed: the center of a constellation went back to its first place when the view was refreshed after it was moved.
+- Changed: the index is written before scripts reload and when the editor quits, no longer at each change of an asset.
+- The index is built again, and a reference saved before this version has to be saved again.
+
 ## [1.49.1] - 2026-12-29
 
 - Fixed: the documentation, changelog and license links of the Package Manager open those of the package.

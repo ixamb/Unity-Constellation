@@ -27,9 +27,9 @@ namespace Constellation.Editor.UI
 
         /// <param name="saved">Saved positions and pins to restore, or null.</param>
         /// <param name="assemblyOf">Assembly of a script (null for other assets), shown in its details.</param>
-        public static (MapModel model, ForceLayout layout) FromNeighborhood(Neighborhood neighborhood,
+        public static (MapModel model, MapLayout layout) FromNeighborhood(Neighborhood neighborhood,
             IReadOnlyDictionary<string, SavedPosition> saved = null, Func<Node, string> assemblyOf = null,
-            NodeStyle nodeStyle = NodeStyle.Circles, Func<Node, BuildStatus> buildStatusOf = null, bool physics = true,
+            NodeStyle nodeStyle = NodeStyle.Circles, Func<Node, BuildStatus> buildStatusOf = null,
             IReadOnlyDictionary<Edge, ArchitectureRule> violations = null)
         {
             MapModel model = new() { NodeStyle = nodeStyle };
@@ -95,41 +95,25 @@ namespace Constellation.Editor.UI
             model.Controls.Add(("help.frame", "help.frame.action"));
             model.LegendKinds.AddRange(neighborhood.Nodes.Select(n => n.Kind).Distinct().OrderBy(k => k));
             Dictionary<string, MapItem> itemsById = model.Items.ToDictionary(i => i.Id, StringComparer.Ordinal);
-            ForceLayout layout = new(neighborhood, box: id => GetNodeBox(model, itemsById[id]));
-            int restored = layout.Restore(saved);
-            layout.SetAlpha(GetStartAlpha(restored, layout.Bodies.Count - 1));
-            if (!physics)
+            MapLayout layout = new(neighborhood.Nodes.Select(n => n.Id), id => GetNodeBox(model, itemsById[id]));
+            ReserveNames(model, item => LayerOf(item.Id) < 0);
+            if (!layout.Restore(saved))
             {
-                // Dependents on the left, their names too: links then reach the items on their other side.
-                int LayerOf(string id) =>
-                    neighborhood.GetSide(id) == LinkDirection.Dependents ? -neighborhood.GetDepth(id) : neighborhood.GetDepth(id);
-                ReserveNames(model, item => LayerOf(item.Id) < 0);
-                if (!FreezeSaved(layout, saved))
-                {
-                    StaticLayout.ArrangeLayers(layout, id => GetFootprint(model, itemsById[id]),
-                        model.Links.Select(l => (l.From, l.To)), LayerOf);
-                    model.Rearranged = true;
-                }
-                BendLinks(model, layout);
+                StaticLayout.ArrangeLayers(layout, id => GetFootprint(model, itemsById[id]),
+                    model.Links.Select(l => (l.From, l.To)), LayerOf);
+                model.Rearranged = true;
             }
+            BendLinks(model, layout);
             return (model, layout);
+
+            // Dependents on the left, their names too: links then reach the items on their other side.
+            int LayerOf(string id) =>
+                neighborhood.GetSide(id) == LinkDirection.Dependents ? -neighborhood.GetDepth(id) : neighborhood.GetDepth(id);
             string NameOf(string id) => nodesById.TryGetValue(id, out Node node) ? node.Name : id;
         }
 
-        // ---------- Without physics ----------
-
-        /// <summary>
-        /// Same items as in the saved layout: it is shown as it was left, moved items included. Otherwise false, and
-        /// everything is placed again, so that new items never land on others.
-        /// </summary>
-        private static bool FreezeSaved(ForceLayout layout, IReadOnlyDictionary<string, SavedPosition> saved)
-        {
-            layout.Frozen = saved != null && saved.Count == layout.Bodies.Count && layout.Bodies.All(b => saved.ContainsKey(b.Id));
-            return layout.Frozen;
-        }
-
-        /// <summary>Curves the links around the items where they are now. Only without physics: names have their room then.</summary>
-        public static void BendLinks(MapModel model, ForceLayout layout)
+        /// <summary>Curves the links around the items where they are now.</summary>
+        public static void BendLinks(MapModel model, MapLayout layout)
         {
             Dictionary<string, MapItem> itemsById = model.Items.ToDictionary(i => i.Id, StringComparer.Ordinal);
             float[] bends = LinkCurves.Choose(layout, id => GetFootprint(model, itemsById[id]), model.Links.Select(l => (l.From, l.To)).ToList());
@@ -194,9 +178,6 @@ namespace Constellation.Editor.UI
         /// </summary>
         public static float GetClusterDrawnRadius(float radius) => radius + Mathf.Clamp(radius * 0.08f, 1.5f, 5f);
 
-        /// <summary>Room kept around a cluster in the layout, beyond its ring: for its name and a margin.</summary>
-        public const float ClusterPadding = 10f;
-
         /// <param name="expanded">Expanded folder and kind-group ids.</param>
         /// <param name="edgeFilter">Links to aggregate (null: all).</param>
         /// <param name="previousPositions">Positions (and pins) from the previous or saved layout, to keep the map stable.</param>
@@ -204,14 +185,13 @@ namespace Constellation.Editor.UI
         /// <param name="grouping">How the map's groups are organized (folders, assemblies or namespaces), for labels and texts.</param>
         /// <param name="declaredReferences">Assembly references (from, to) drawn dashed when no observed link already joins them.</param>
         /// <param name="violations">Links that break an architecture rule, drawn red; null when there is none.</param>
-        /// <param name="physics">False: every item is placed at once, without simulation (see <see cref="StaticLayout"/>).</param>
         /// <param name="zones">Outline open groups as zones, and keep their members together in the layout.</param>
-        public static (MapModel model, ForceLayout layout) FromProjectMap(ProjectMap map, ICollection<string> expanded,
+        public static (MapModel model, MapLayout layout) FromProjectMap(ProjectMap map, ICollection<string> expanded,
             Func<Edge, bool> edgeFilter, IReadOnlyDictionary<string, SavedPosition> previousPositions, bool highlightUnused,
             Func<Node, string> assemblyOf = null, MapGrouping grouping = MapGrouping.Folders,
             IEnumerable<(string from, string to)> declaredReferences = null, bool zones = false,
             NodeStyle nodeStyle = NodeStyle.Circles, IReadOnlyDictionary<string, string> assemblyFolders = null,
-            bool physics = true, IReadOnlyDictionary<Edge, ArchitectureRule> violations = null)
+            IReadOnlyDictionary<Edge, ArchitectureRule> violations = null)
         {
             List<ProjectMap.Item> visible = map.GetVisibleItems(expanded);
             List<ProjectMap.Link> links = map.AggregateLinks(visible, edgeFilter, violations != null ? violations.ContainsKey : null);
@@ -343,46 +323,15 @@ namespace Constellation.Editor.UI
             };
 
             Dictionary<string, MapItem> itemsById = model.Items.ToDictionary(i => i.Id, StringComparer.Ordinal);
-            ForceLayout layout = new(
-                model.Items.Select(i => i.Id).ToList(),
-                model.Links.Select(l => (l.From, l.To)),
-                // A cluster takes its disc and ring, plus room around for its name written below.
-                size: id => itemsById[id].IsCluster ? GetClusterDrawnRadius(itemsById[id].Radius) + ClusterPadding : 6f,
-                box: id => GetNodeBox(model, itemsById[id]),
-                initialPosition: id => GetInitialPosition(map, (ProjectMap.Item)itemsById[id].Tag, previousPositions));
-            if (!physics)
+            MapLayout layout = new(model.Items.Select(i => i.Id), id => GetNodeBox(model, itemsById[id]));
+            ReserveNames(model);
+            if (!layout.Restore(previousPositions))
             {
-                ReserveNames(model);
-                if (!FreezeSaved(layout, previousPositions))
-                {
-                    StaticLayout.Arrange(layout, id => GetFootprint(model, itemsById[id]), model.Links.Select(l => (l.From, l.To)),
-                        model.Zones.Select(z => new LayoutGroup(z.Id, z.ParentId, z.MemberIds, GetZoneLabelSize(z.Label, z.AssemblyBadge).width)).ToList());
-                    model.Rearranged = true;
-                }
-                BendLinks(model, layout);
-                return (model, layout);
+                StaticLayout.Arrange(layout, id => GetFootprint(model, itemsById[id]), model.Links.Select(l => (l.From, l.To)),
+                    model.Zones.Select(z => new LayoutGroup(z.Id, z.ParentId, z.MemberIds, GetZoneLabelSize(z.Label, z.AssemblyBadge).width)).ToList());
+                model.Rearranged = true;
             }
-            int known = 0;
-            if (previousPositions != null)
-            {
-                foreach (ForceLayout.Body body in layout.Bodies)
-                {
-                    if (!previousPositions.TryGetValue(body.Id, out SavedPosition previous))
-                        continue;
-                    known++;
-                    if (previous.Pinned)
-                        body.Pinned = true;
-                }
-                layout.SetAlpha(GetStartAlpha(known, layout.Bodies.Count));
-            }
-            if (model.Zones.Count > 0)
-            {
-                // Zone names take no room: drawn as tabs on the outlines, they would otherwise stretch the zones.
-                layout.SetGroups(model.Zones.Select(z => new LayoutGroup(z.Id, z.ParentId, z.MemberIds)));
-                // A new map starts zone by zone: mixed groups would jam before they separate.
-                if (GetStartAlpha(known, layout.Bodies.Count) >= 1f)
-                    layout.ArrangeByGroups();
-            }
+            BendLinks(model, layout);
             return (model, layout);
         }
 
@@ -418,7 +367,7 @@ namespace Constellation.Editor.UI
                 for (ProjectMap.Folder up = folder.Parent; up != null && parent == null; up = up.Parent)
                     zones.TryGetValue(up, out parent);
 
-                uint hash = ForceLayout.StableHash(folder.Path);
+                uint hash = MapLayout.StableHash(folder.Path);
                 MapZone zone = new()
                 {
                     Id = folder.ItemId,
@@ -534,56 +483,6 @@ namespace Constellation.Editor.UI
             }
         }
 
-        /// <summary>
-        /// Where a new item appears: where it was, else where its parent cluster was (with a stable jitter),
-        /// else at the centroid of its former children (when collapsing), else the default spiral.
-        /// </summary>
-        private static (float x, float y)? GetInitialPosition(ProjectMap map, ProjectMap.Item item,
-            IReadOnlyDictionary<string, SavedPosition> previous)
-        {
-            if (previous == null || previous.Count == 0)
-                return null;
-            if (previous.TryGetValue(item.Id, out SavedPosition same))
-                return (same.X, same.Y);
-
-            uint hash = ForceLayout.StableHash(item.Id);
-            float angle = (hash & 0xFFFF) / 65535f * Mathf.PI * 2f;
-            float distance = 10f + (hash >> 16) % 40;
-            Vector2 jitter = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * distance;
-
-            // Kind group or star that came out of a kind group.
-            if (item.Node != null && previous.TryGetValue(ProjectMap.GetKindGroupId(item.Folder, item.Node.Kind), out SavedPosition group))
-                return (group.X + jitter.x, group.Y + jitter.y);
-            for (ProjectMap.Folder folder = item.Parent; folder != null && folder != map.Root; folder = folder.Parent)
-            {
-                if (previous.TryGetValue(folder.ItemId, out SavedPosition parent))
-                    return (parent.X + jitter.x, parent.Y + jitter.y);
-            }
-
-            // Collapsed: centroid of what was shown inside.
-            if (item.Folder != null && item.Type == ProjectMap.ItemType.Folder)
-            {
-                string prefix = item.Folder.Path + "/";
-                Vector2 sum = Vector2.zero;
-                int count = 0;
-                foreach (KeyValuePair<string, SavedPosition> pair in previous)
-                {
-                    // Group path of what was shown: a folder cluster, or the group holding a star.
-                    string path = pair.Key.StartsWith(ProjectMap.FolderPrefix, StringComparison.Ordinal)
-                        ? pair.Key.Substring(ProjectMap.FolderPrefix.Length)
-                        : map.Graph.TryGetNode(pair.Key, out Node node) ? map.GetFolderOf(node)?.Path : null;
-                    if (path != null && (path == item.Folder.Path || path.StartsWith(prefix, StringComparison.Ordinal)))
-                    {
-                        sum += new Vector2(pair.Value.X, pair.Value.Y);
-                        count++;
-                    }
-                }
-                if (count > 0)
-                    return (sum.x / count, sum.y / count);
-            }
-            return (jitter.x * 4f, jitter.y * 4f);
-        }
-
         /// <summary>Assets represented by a map item.</summary>
         public static IEnumerable<Node> EnumerateAssets(ProjectMap.Item item)
         {
@@ -663,18 +562,6 @@ namespace Constellation.Editor.UI
             if (more > 0)
                 text.Append('\n').Append(Tr("count.more", more));
             return text.ToString();
-        }
-
-        /// <summary>
-        /// Starting temperature: a layout whose positions are mostly known (restored, or expanding one cluster)
-        /// only needs to adjust, so it starts cool and nothing already in place jumps around.
-        /// </summary>
-        private static float GetStartAlpha(int known, int total)
-        {
-            if (total <= 0)
-                return 1f;
-            float fraction = (float)known / total;
-            return fraction >= 0.8f ? 0.1f : fraction >= 0.3f ? 0.4f : 1f;
         }
 
         private static float GetStarRadius(int degree) => 3.5f + Mathf.Sqrt(degree) * 1.6f;

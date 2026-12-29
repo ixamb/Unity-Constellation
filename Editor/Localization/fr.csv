@@ -185,6 +185,7 @@ scope.without_plugins,sans Plugins
 stale.rescan_to_update,Rescanne pour mettre à jour les liens.
 stale.unsupported_option,L'index a été fait avec une option qui n'existe plus.
 stale.packages_changed,Des packages ont changé depuis le dernier scan.
+stale.update_failed,La dernière mise à jour a échoué (voir la console).
 stale.assets_changed,{0} assets ont changé depuis le dernier scan.
 stale.assets_changed_no_auto_update,{0} assets ont changé depuis la dernière mise à jour. Clique sur Mettre à jour pour les appliquer (la mise à jour automatique est désactivée).
 stale.scripts_changed,"Des scripts ont changé : les liens de code (héritage, champs, requires, éditeurs) seront mis à jour après la compilation."
@@ -502,10 +503,6 @@ HighlightTrigger.Hover,Survol
 HighlightTrigger.Click,Clic
 settings.highlight.tooltip,"Survol : passer la souris sur un élément met en valeur ses liens directs.
 Clic : clique sur un élément, un lien ou une zone pour les mettre en valeur ; ils le restent quand la souris bouge (pratique sur les cartes emmêlées). Clique de nouveau dessus, clique sur le fond ou appuie sur Échap pour effacer."
-settings.physics,Physique
-settings.physics.tooltip,"Activée : les éléments s'attirent et se repoussent jusqu'à ce que la carte se stabilise.
-Désactivée : les éléments sont placés d'un coup, en colonnes, avec de la place pour leurs noms ; rien ne bouge tout seul. Préférable sur les gros projets, où la simulation ralentit l'éditeur.
-Chaque mode garde ses propres dispositions."
 settings.lists,Listes
 settings.link_details,Afficher les détails des liens
 settings.link_details.tooltip,"Sous chaque lien, indique où se trouve la référence dans l'asset source : objet, component et champ (« Player/Body › Health (script) », « Player › Hud.target »), avec les surcharges signalées."

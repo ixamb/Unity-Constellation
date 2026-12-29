@@ -21,7 +21,7 @@ namespace Constellation.Editor.Core
 
     /// <summary>
     /// Finds assets that cannot be reached from the project roots (settings, scenes in build, Resources,
-    /// Addressables, editor code…) by following links forward. Pure C#.
+    /// Addressables, AssetBundles, editor code…) by following links forward. Pure C#.
     /// </summary>
     public static class UsageAnalysis
     {
@@ -37,13 +37,14 @@ namespace Constellation.Editor.Core
         /// Default root rule: settings files, types that Unity calls by itself, assets loaded by path at runtime or used by the editor, and file
         /// types that Unity uses without serialized references (assembly definitions, plugins, shader includes…).
         /// </summary>
-        public static bool IsDefaultRoot(Node node, ISet<string> addressableGuids)
+        /// <param name="loadedGuids">Assets loaded at runtime by Addressables or AssetBundles.</param>
+        public static bool IsDefaultRoot(Node node, ISet<string> loadedGuids)
         {
             if (node.Kind == NodeKind.Settings)
                 return true;
             if ((node.CodeTraits & CodeTypeTraits.EntryPoint) != 0)
                 return true;
-            if (addressableGuids != null && addressableGuids.Contains(node.Id))
+            if (loadedGuids != null && loadedGuids.Contains(node.Id))
                 return true;
 
             string path = "/" + node.Path;

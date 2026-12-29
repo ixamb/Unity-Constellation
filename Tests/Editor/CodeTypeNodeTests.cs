@@ -205,7 +205,7 @@ namespace Game
             player.ClassName = "Game.Player";
 
             Neighborhood hood = Neighborhood.Extract(graph, "type:Game.Player", 1, NeighborhoodDirection.Both);
-            (MapModel model, ForceLayout layout) = MapModelBuilder.FromNeighborhood(hood, nodeStyle: NodeStyle.Boxes);
+            (MapModel model, MapLayout layout) = MapModelBuilder.FromNeighborhood(hood, nodeStyle: NodeStyle.Boxes);
             MapItem item = model.Items.Single(i => i.Id == "type:Game.Player");
             StringAssert.StartsWith("Player — class (MonoBehaviour)\nGame.Player\nAssets/Scripts/Player.cs (declares 4 types)", item.Info);
 

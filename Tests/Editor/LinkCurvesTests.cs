@@ -14,11 +14,17 @@ namespace Constellation.Tests.Tests.Editor
             ["a"] = (0f, 0f), ["b"] = (400f, 0f), ["wall"] = (200f, 0f), ["far"] = (0f, 300f),
         };
 
+        private static MapLayout Place(IEnumerable<string> ids, Func<string, (float x, float y)> positionOf)
+        {
+            MapLayout layout = new(ids);
+            foreach (MapLayout.Body body in layout.Bodies)
+                (body.X, body.Y) = positionOf(body.Id);
+            return layout;
+        }
+
         private static float[] Choose(params (string from, string to)[] links)
         {
-            ForceLayout layout = new(Places.Keys.ToList(), links, initialPosition: id => Places[id]);
-            layout.Frozen = true;
-            return LinkCurves.Choose(layout, id => id == "wall" ? new Footprint(40f, 40f, 12f, 12f) : new Footprint(6f, 6f, 6f, 6f), links);
+            return LinkCurves.Choose(Place(Places.Keys, id => Places[id]), id => id == "wall" ? new Footprint(40f, 40f, 12f, 12f) : new Footprint(6f, 6f, 6f, 6f), links);
         }
 
         [Test]
@@ -51,7 +57,7 @@ namespace Constellation.Tests.Tests.Editor
             Random random = new(3);
             List<string> ids = Enumerable.Range(0, 3000).Select(i => "n" + i).ToList();
             List<(string, string)> links = Enumerable.Range(0, LinkCurves.MaxLinks).Select(_ => (ids[random.Next(3000)], ids[random.Next(3000)])).ToList();
-            ForceLayout layout = new(ids, links, initialPosition: id => (int.Parse(id.Substring(1)) % 40 * 160f, int.Parse(id.Substring(1)) / 40 * 24f));
+            MapLayout layout = Place(ids, id => (int.Parse(id.Substring(1)) % 40 * 160f, int.Parse(id.Substring(1)) / 40 * 24f));
             Stopwatch watch = Stopwatch.StartNew();
             LinkCurves.Choose(layout, _ => new Footprint(6f, 100f, 8f, 8f), links);
             Console.WriteLine($"{links.Count} links curved in {watch.ElapsedMilliseconds} ms");

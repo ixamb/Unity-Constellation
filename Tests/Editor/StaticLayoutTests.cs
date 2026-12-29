@@ -41,7 +41,7 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         /// <summary>Rectangle of an item with its name, at a zoom where names keep their size on screen.</summary>
-        private static (float left, float top, float right, float bottom) Room(MapItem item, ForceLayout.Body body, float zoom)
+        private static (float left, float top, float right, float bottom) Room(MapItem item, MapLayout.Body body, float zoom)
         {
             float x = body.X * zoom, y = body.Y * zoom;
             if (body.IsBox)
@@ -55,7 +55,7 @@ namespace Constellation.Tests.Tests.Editor
             return (x - r - Math.Max(-item.NameRoom, 0f), y - Math.Max(r, 7f), x + r + Math.Max(item.NameRoom, 0f), y + Math.Max(r, 7f));
         }
 
-        private static void AssertReadable(MapModel model, ForceLayout layout)
+        private static void AssertReadable(MapModel model, MapLayout layout)
         {
             foreach (float zoom in new[] { 1f, StaticLayout.MinNameZoom })
             {
@@ -75,32 +75,30 @@ namespace Constellation.Tests.Tests.Editor
         [TestCase(NodeStyle.Circles, true)]
         [TestCase(NodeStyle.Boxes, true)]
         [TestCase(NodeStyle.Circles, false)]
-        public void Map_NothingOverlaps_NothingMoves(NodeStyle style, bool open)
+        public void Map_NothingOverlaps_AndIsAlwaysTheSame(NodeStyle style, bool open)
         {
             for (int seed = 0; seed < 4; seed++)
             {
                 ProjectMap map = new(CreateProject(400, seed), _ => true);
                 HashSet<string> expanded = open ? AllFolders(map) : new HashSet<string> { "dir:Assets", "dir:Assets/F1" };
-                (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false,
-                    zones: true, nodeStyle: style, physics: false);
+                (MapModel model, MapLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false,
+                    zones: true, nodeStyle: style);
 
                 AssertReadable(model, layout);
-                Dictionary<string, SavedPosition> before = layout.Snapshot();
-                Assert.AreEqual(0f, layout.Step());
-                Assert.IsTrue(layout.IsStill);
-                Assert.IsTrue(layout.Bodies.All(b => b.X == before[b.Id].X && b.Y == before[b.Id].Y));
+                MapLayout again = MapModelBuilder.FromProjectMap(map, expanded, null, null, false, zones: true, nodeStyle: style).layout;
+                CollectionAssert.AreEquivalent(layout.Snapshot(), again.Snapshot());
 
                 // A zone's rectangle, as outlined, holds none of the other zones' items.
                 foreach (MapZone zone in model.Zones)
                 {
-                    float padding = ForceLayout.ZonePadding + zone.NestedLevels * ForceLayout.ZonePaddingPerLevel;
+                    float padding = MapLayout.ZonePadding + zone.NestedLevels * MapLayout.ZonePaddingPerLevel;
                     HashSet<string> members = new HashSet<string>(zone.MemberIds);
                     List<(float left, float top, float right, float bottom)> rooms = model.Items.Where(i => members.Contains(i.Id)).Select(i => Room(i, layout.Get(i.Id), 1f)).ToList();
                     float left = rooms.Min(r => r.left) - padding, right = rooms.Max(r => r.right) + padding;
                     float top = rooms.Min(r => r.top) - padding, bottom = rooms.Max(r => r.bottom) + padding;
                     foreach (MapItem other in model.Items.Where(i => !members.Contains(i.Id)))
                     {
-                        ForceLayout.Body body = layout.Get(other.Id);
+                        MapLayout.Body body = layout.Get(other.Id);
                         Assert.IsFalse(body.X > left && body.X < right && body.Y > top && body.Y < bottom, $"{other.Label} in {zone.Label}");
                     }
                 }
@@ -112,17 +110,16 @@ namespace Constellation.Tests.Tests.Editor
         {
             ProjectMap map = new(CreateProject(60, 1), _ => true);
             HashSet<string> expanded = new HashSet<string> { "dir:Assets" };
-            (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false, zones: true, physics: false);
+            (MapModel model, MapLayout layout) = MapModelBuilder.FromProjectMap(map, expanded, null, null, false, zones: true);
             Assert.IsTrue(model.Rearranged);
             layout.Bodies[0].X = 5000f;
 
-            (MapModel same, ForceLayout kept) = MapModelBuilder.FromProjectMap(map, expanded, null, layout.Snapshot(), false, zones: true, physics: false);
+            (MapModel same, MapLayout kept) = MapModelBuilder.FromProjectMap(map, expanded, null, layout.Snapshot(), false, zones: true);
             Assert.IsFalse(same.Rearranged);
-            Assert.IsTrue(kept.IsStill);
             Assert.AreEqual(5000f, kept.Bodies[0].X);
 
             expanded.Add("dir:Assets/F1");
-            (MapModel opened, ForceLayout again) = MapModelBuilder.FromProjectMap(map, expanded, null, kept.Snapshot(), false, zones: true, physics: false);
+            (MapModel opened, MapLayout again) = MapModelBuilder.FromProjectMap(map, expanded, null, kept.Snapshot(), false, zones: true);
             Assert.IsTrue(opened.Rearranged);
             AssertReadable(opened, again);
         }
@@ -132,7 +129,7 @@ namespace Constellation.Tests.Tests.Editor
         public void Constellation_ReadsFromLeftToRight(NodeStyle style)
         {
             Neighborhood hood = Neighborhood.Extract(CreateProject(300, 2), "n0", 2, NeighborhoodDirection.Both);
-            (MapModel model, ForceLayout layout) = MapModelBuilder.FromNeighborhood(hood, nodeStyle: style, physics: false);
+            (MapModel model, MapLayout layout) = MapModelBuilder.FromNeighborhood(hood, nodeStyle: style);
 
             Assert.Greater(model.Items.Count, 50);
             AssertReadable(model, layout);
@@ -145,7 +142,7 @@ namespace Constellation.Tests.Tests.Editor
         {
             ProjectMap map = new(CreateProject(5000, 3), _ => true);
             Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
-            MapModelBuilder.FromProjectMap(map, AllFolders(map), null, null, false, zones: true, physics: false);
+            MapModelBuilder.FromProjectMap(map, AllFolders(map), null, null, false, zones: true);
             Assert.Less(watch.ElapsedMilliseconds, 3000);
             Console.WriteLine($"5000 assets placed in {watch.ElapsedMilliseconds} ms");
         }
@@ -154,7 +151,7 @@ namespace Constellation.Tests.Tests.Editor
         public void EmptyMap_DoesNotFail()
         {
             ProjectMap map = new(CreateProject(5, 0), _ => false);
-            Assert.AreEqual(0, MapModelBuilder.FromProjectMap(map, new HashSet<string>(), null, null, false, physics: false).layout.Bodies.Count);
+            Assert.AreEqual(0, MapModelBuilder.FromProjectMap(map, new HashSet<string>(), null, null, false).layout.Bodies.Count);
         }
     }
 }

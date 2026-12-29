@@ -177,14 +177,6 @@ namespace Constellation.Editor.UI
             highlight.RegisterValueChangedCallback(evt => ConstellationSettings.HighlightTrigger = evt.newValue);
             map.Add(highlight);
 
-            Toggle physics = new(Tr("settings.physics"))
-            {
-                value = ConstellationSettings.Physics,
-                tooltip = Tr("settings.physics.tooltip"),
-            };
-            physics.RegisterValueChangedCallback(evt => ConstellationSettings.Physics = evt.newValue);
-            map.Add(physics);
-
             // ---------- Links list ----------
             VisualElement links = AddSection(sections, Tr("settings.lists"));
             links.style.display = scope == SettingsScope.Maps ? DisplayStyle.None : DisplayStyle.Flex;
@@ -249,7 +241,6 @@ namespace Constellation.Editor.UI
                 nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
                 theme.SetValueWithoutNotify(ConstellationSettings.MapTheme);
                 highlight.SetValueWithoutNotify(ConstellationSettings.HighlightTrigger);
-                physics.SetValueWithoutNotify(ConstellationSettings.Physics);
                 details.SetValueWithoutNotify(ConstellationSettings.ShowLinkDetails);
                 tags.SetValueWithoutNotify(ConstellationSettings.ShowLinkTags);
                 counts.SetValueWithoutNotify(ConstellationSettings.ShowLinkCounts);

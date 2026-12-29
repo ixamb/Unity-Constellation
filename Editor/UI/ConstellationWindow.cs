@@ -54,7 +54,7 @@ namespace Constellation.Editor.UI
         private ToolbarMenu _linksMenu;
         private ToolbarMenu _kindsMenu;
 
-        /// <summary>The node style just changed: the shown map is shaken up so that nodes make room for their new shape.</summary>
+        /// <summary>The node style just changed: the shown map is arranged again, with room for their new shape.</summary>
         private bool _restyleRequested;
 
         private Toolbar _graphToolbar;
@@ -260,18 +260,17 @@ namespace Constellation.Editor.UI
 
         private void ShowConstellation(DependencyGraph graph, Node target)
         {
-            string key = ConstellationLayouts.GetCenterKey(target.Id) + (_shownCycle != null ? ":cycles" : string.Empty) + PhysicsLayoutSuffix;
+            string key = ConstellationLayouts.GetCenterKey(target.Id) + (_shownCycle != null ? ":cycles" : string.Empty) + LayoutSuffix;
             bool sameCenter = key == _shownLayoutKey && !_resetLayoutRequested;
             SaveShownLayout();
-            bool physics = ConstellationSettings.Physics;
-            IReadOnlyDictionary<string, SavedPosition> saved = _resetLayoutRequested || (_restyleRequested && !physics) ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
+            IReadOnlyDictionary<string, SavedPosition> saved = _resetLayoutRequested || _restyleRequested ? null : sameCenter ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
             ScriptAssemblies assemblies = GetScriptAssemblies();
             BuildAnalysis build = ConstellationIndex.GetBuildAnalysis(assemblies.IsRuntime);
-            (MapModel model, ForceLayout layout) = MapModelBuilder.FromNeighborhood(BuildNeighborhood(graph, target), saved,
-                assemblies.GetAssembly, ConstellationSettings.NodeStyle, build != null ? build.GetStatus : null, physics,
+            (MapModel model, MapLayout layout) = MapModelBuilder.FromNeighborhood(BuildNeighborhood(graph, target), saved,
+                assemblies.GetAssembly, ConstellationSettings.NodeStyle, build != null ? build.GetStatus : null,
                 CheckRules(graph).Violations);
             model.ShowBuildStatus = showBuildStatus;
-            ApplyRestyle(layout);
+            _restyleRequested = false;
             model.VisibleKinds = ConstellationPalette.GetKinds(_shownCycle != null ? LinkGroup.All : visibleLinks); // strands only for the kinds shown
             _graphView.SetModel(model, layout, keepCamera: sameCenter && !model.Rearranged);
             _shownLayoutKey = key;
@@ -604,10 +603,10 @@ namespace Constellation.Editor.UI
         /// <summary>A map limited to one group has its own layout: the whole map finds its positions back.</summary>
         private string MapLayoutKey => (mapGrouping == MapGrouping.Assemblies ? ConstellationLayouts.ProjectMapKey + ":assemblies"
             : mapGrouping == MapGrouping.Namespaces ? ConstellationLayouts.ProjectMapKey + ":namespaces"
-            : ConstellationLayouts.ProjectMapKey) + (string.IsNullOrEmpty(mapOnly) ? string.Empty : ":only:" + mapOnly) + PhysicsLayoutSuffix;
+            : ConstellationLayouts.ProjectMapKey) + (string.IsNullOrEmpty(mapOnly) ? string.Empty : ":only:" + mapOnly) + LayoutSuffix;
 
-        /// <summary>Layouts with and without physics are saved apart: switching back finds the other one unchanged.</summary>
-        private static string PhysicsLayoutSuffix => ConstellationSettings.Physics ? string.Empty : ":static";
+        /// <summary>Layouts saved without it come from the physics of former versions: their items overlap here.</summary>
+        private const string LayoutSuffix = ":static";
 
         private ProjectMap GetProjectMap(DependencyGraph graph)
         {
@@ -712,14 +711,13 @@ namespace Constellation.Editor.UI
 
             graph.TryGetNode(cuts[0].SourceId, out Node from);
             graph.TryGetNode(cuts[0].TargetId, out Node to);
-            string key = $"{ConstellationLayouts.ProjectMapKey}:cuts:{ArchitectureScore.GetFolder(from)}>{ArchitectureScore.GetFolder(to)}{PhysicsLayoutSuffix}";
+            string key = $"{ConstellationLayouts.ProjectMapKey}:cuts:{ArchitectureScore.GetFolder(from)}>{ArchitectureScore.GetFolder(to)}{LayoutSuffix}";
             bool sameMap = _shownLayoutKey == key && !_resetLayoutRequested;
             SaveShownLayout();
-            bool physics = ConstellationSettings.Physics;
-            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || (_restyleRequested && !physics) ? null
+            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || _restyleRequested ? null
                 : sameMap ? _graphView.GetLayout() : ConstellationLayouts.Get(key);
-            (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, map.GetAllExpanded(), context.Contains, previous,
-                highlightUnused: false, GetScriptAssemblies().GetAssembly, zones: true, nodeStyle: ConstellationSettings.NodeStyle, physics: physics);
+            (MapModel model, MapLayout layout) = MapModelBuilder.FromProjectMap(map, map.GetAllExpanded(), context.Contains, previous,
+                highlightUnused: false, GetScriptAssemblies().GetAssembly, zones: true, nodeStyle: ConstellationSettings.NodeStyle);
             HashSet<(string, string)> pairs = new(cuts.Select(e => (e.SourceId, e.TargetId)));
             foreach (MapLink link in model.Links.Where(l => pairs.Contains((l.From, l.To))))
             {
@@ -727,7 +725,7 @@ namespace Constellation.Editor.UI
                 link.Info += "\n" + Tr("info.to_cut");
             }
             model.ShowsCuts = true;
-            ApplyRestyle(layout);
+            _restyleRequested = false;
             model.VisibleKinds = ConstellationPalette.GetKinds(LinkGroup.All);
             _graphView.SetModel(model, layout, keepCamera: sameMap && !model.Rearranged);
             _shownLayoutKey = key;
@@ -743,39 +741,23 @@ namespace Constellation.Editor.UI
             string layoutKey = MapLayoutKey;
             bool sameMap = _shownLayoutKey == layoutKey && !_resetLayoutRequested;
             SaveShownLayout();
-            bool physics = ConstellationSettings.Physics;
-            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || (!physics && (_restyleRequested || _arrangeZonesRequested)) ? null
+            IReadOnlyDictionary<string, SavedPosition> previous = _resetLayoutRequested || _restyleRequested || _arrangeZonesRequested ? null
                 : sameMap ? _graphView.GetLayout()
                 : ConstellationLayouts.Get(layoutKey);
             ScriptAssemblies assemblies = GetScriptAssemblies();
             bool byAssembly = mapGrouping == MapGrouping.Assemblies;
-            (MapModel model, ForceLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string>(ExpandedItems),
+            (MapModel model, MapLayout layout) = MapModelBuilder.FromProjectMap(map, new HashSet<string>(ExpandedItems),
                 edge => (ConstellationPalette.GetGroups(edge.Kinds) & visibleLinks) != 0, previous, highlightUnused,
                 assemblies.GetAssembly, mapGrouping, byAssembly && showAssemblyReferences ? assemblies.References : null,
                 zones: showZones, nodeStyle: ConstellationSettings.NodeStyle, assemblyFolders: assemblies.DefinitionFolders,
-                physics: physics, violations: CheckRules(graph).Violations);
-            ApplyRestyle(layout);
+                violations: CheckRules(graph).Violations);
+            _restyleRequested = false;
             model.VisibleKinds = ConstellationPalette.GetKinds(visibleLinks); // strands only for the kinds shown
-            bool arranged = _arrangeZonesRequested && layout.GroupCount > 0;
-            if (arranged)
-            {
-                layout.ArrangeByGroups();
-                layout.SetAlpha(1f);
-            }
             _arrangeZonesRequested = false;
-            _graphView.SetModel(model, layout, keepCamera: sameMap && previous?.Count > 0 && !arranged && !model.Rearranged);
+            _graphView.SetModel(model, layout, keepCamera: sameMap && !model.Rearranged);
             _shownLayoutKey = layoutKey;
             _resetLayoutRequested = false;
             ShowGraph(true);
-        }
-
-        /// <summary>After a change of node style, the layout warms up so that nodes make room for their new shape.</summary>
-        private void ApplyRestyle(ForceLayout layout)
-        {
-            if (!_restyleRequested)
-                return;
-            _restyleRequested = false;
-            layout.Reheat(0.5f);
         }
 
         private void SetExpanded(List<string> expanded)

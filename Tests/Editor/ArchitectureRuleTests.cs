@@ -105,14 +105,14 @@ namespace Constellation.Tests.Tests.Editor
             DependencyGraph graph = CreateGraph();
             RuleReport report = ArchitectureRules.Check(graph, new[] { new ArchitectureRule { from = "Assets/Core", to = "Assets/UI" } }, _ => null);
             MapModel map = MapModelBuilder.FromProjectMap(new ProjectMap(graph, _ => true), new HashSet<string> { "dir:Assets" }, null, null,
-                false, physics: false, violations: report.Violations).model;
+                false, violations: report.Violations).model;
 
             MapLink broken = map.Links.Single(l => l.BreaksRule);
             Assert.AreEqual(("dir:Assets/Core", "dir:Assets/UI"), (broken.From, broken.To));
             StringAssert.Contains("2 links break a rule: Assets/Core must not depend on Assets/UI", broken.Info);
 
             Neighborhood hood = Neighborhood.Extract(graph, "save", 1, NeighborhoodDirection.Both);
-            MapModel constellation = MapModelBuilder.FromNeighborhood(hood, physics: false, violations: report.Violations).model;
+            MapModel constellation = MapModelBuilder.FromNeighborhood(hood, violations: report.Violations).model;
             Assert.AreEqual(2, constellation.Links.Count(l => l.BreaksRule));
         }
     }

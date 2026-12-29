@@ -130,8 +130,8 @@ namespace Constellation.Editor.UI
         public bool IsCluster;
 
         /// <summary>
-        /// Without physics: width kept for the name beside a star, in world units; negative when the name is on its
-        /// left. 0 when the layout does not keep room for it.
+        /// Width kept for the name beside a star, in world units; negative when the name is on its left. 0 when the
+        /// layout does not keep room for it.
         /// </summary>
         public float NameRoom;
 
@@ -213,7 +213,7 @@ namespace Constellation.Editor.UI
     /// <summary>What a <see cref="StarMapView"/> displays, independent of where it comes from.</summary>
     public sealed class MapModel
     {
-        /// <summary>Without physics: the positions were computed anew, instead of being those saved.</summary>
+        /// <summary>The positions were computed anew, instead of being those saved.</summary>
         public bool Rearranged;
 
         public List<MapItem> Items = new();

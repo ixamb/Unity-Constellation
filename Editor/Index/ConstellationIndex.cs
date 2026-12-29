@@ -15,7 +15,8 @@ namespace Constellation.Editor.Index
     /// <summary>
     /// Holds the project graph. It is saved to Library/Constellation/ (Unity's local cache folder, never
     /// imported nor versioned), reloaded lazily after a domain reload or an editor restart, checked against
-    /// file stamps, and kept up to date incrementally when assets change. The project itself is never modified.
+    /// file stamps, and kept up to date incrementally when assets change. Updates are written before a domain reload
+    /// and when the editor quits. The project itself is never modified.
     /// </summary>
     [InitializeOnLoad]
     public static class ConstellationIndex
@@ -33,6 +34,7 @@ namespace Constellation.Editor.Index
 
         private static IndexSnapshot _snapshot;
         private static bool _loadAttempted;
+        private static bool _dirty; // updated since the cache file was written
         private static List<UnusedAsset> _unusedAssets;
         private static BuildAnalysis _buildAnalysis;
         private static readonly HashSet<string> PendingChanged = new(StringComparer.Ordinal);
@@ -51,7 +53,8 @@ namespace Constellation.Editor.Index
         private static bool TypesAreOlderThanCode => EditorApplication.isCompiling
             || (_scriptsChangedSinceDomainLoad && (EditorUtility.scriptCompilationFailed || EditorApplication.isPlaying));
 
-        private static string CachePath => Path.Combine(CacheDirectory, "index.bin");
+        private static readonly string DefaultCachePath = Path.Combine(CacheDirectory, "index.bin");
+        private static string _cachePath = DefaultCachePath;
 
         static ConstellationIndex()
         {
@@ -60,6 +63,8 @@ namespace Constellation.Editor.Index
                 _settingsChanged = true;
                 ScheduleUpdate();
             };
+            AssemblyReloadEvents.beforeAssemblyReload += Flush;
+            EditorApplication.quitting += Flush;
         }
 
         /// <summary>The graph, loaded from the cache on first use; null if the project was never scanned.</summary>
@@ -177,7 +182,8 @@ namespace Constellation.Editor.Index
             _settingsChanged = false;
             _rescanReason = null;
             LastUpdateCount = 0;
-            Save();
+            _dirty = true;
+            Flush();
             OnGraphChanged();
             return true;
         }
@@ -203,9 +209,15 @@ namespace Constellation.Editor.Index
             DependencyGraph graph = Graph;
             if (graph == null)
                 return Array.Empty<UnusedAsset>();
-            HashSet<string> addressables = _snapshot.AddressableGuids;
-            return _unusedAssets ??= UsageAnalysis.FindUnused(graph, node => UsageAnalysis.IsDefaultRoot(node, addressables));
+            if (_unusedAssets != null)
+                return _unusedAssets;
+            HashSet<string> loaded = new(AddressableGuids.Concat(GetBundledAssets().Select(a => a.guid)), StringComparer.Ordinal);
+            return _unusedAssets = UsageAnalysis.FindUnused(graph, node => UsageAnalysis.IsDefaultRoot(node, loaded));
         }
+
+        private static IEnumerable<(string guid, string bundle)> GetBundledAssets() =>
+            AssetDatabase.GetAllAssetBundleNames().SelectMany(bundle =>
+                AssetDatabase.GetAssetPathsFromAssetBundle(bundle).Select(path => (AssetDatabase.AssetPathToGUID(path), bundle)));
 
         /// <summary>
         /// Settings files whose references are part of a player build (render pipelines, always included shaders,
@@ -237,11 +249,8 @@ namespace Constellation.Editor.Index
             }
             foreach (string guid in AddressableGuids)
                 roots.Add((guid, "Addressables"));
-            foreach (string bundle in AssetDatabase.GetAllAssetBundleNames())
-            {
-                foreach (string path in AssetDatabase.GetAssetPathsFromAssetBundle(bundle))
-                    roots.Add((AssetDatabase.AssetPathToGUID(path), $"AssetBundle \"{bundle}\""));
-            }
+            foreach ((string guid, string bundle) in GetBundledAssets())
+                roots.Add((guid, $"AssetBundle \"{bundle}\""));
             foreach (Node node in graph.Nodes)
             {
                 string path = "/" + node.Path;
@@ -269,13 +278,13 @@ namespace Constellation.Editor.Index
             if (_snapshot != null || _loadAttempted)
                 return;
             _loadAttempted = true;
-            if (!File.Exists(CachePath))
+            if (!File.Exists(_cachePath))
                 return;
 
             Stopwatch stopwatch = Stopwatch.StartNew();
             try
             {
-                using (BufferedStream stream = new(File.OpenRead(CachePath), 1 << 16))
+                using (BufferedStream stream = new(File.OpenRead(_cachePath), 1 << 16))
                     _snapshot = IndexSerializer.Read(stream);
             }
             catch (Exception exception) when (exception is InvalidDataException || exception is IOException || exception is UnauthorizedAccessException)
@@ -310,10 +319,32 @@ namespace Constellation.Editor.Index
                 ScheduleUpdate();
         }
 
-        private static void Save()
+        /// <summary>Writes the index if it changed.</summary>
+        internal static void Flush()
         {
-            if (_snapshot != null)
-                Write(CachePath);
+            if (_dirty && _snapshot != null)
+                _dirty = !Write(_cachePath);
+        }
+
+        /// <summary>For the tests: works on another cache file, to leave the index of the user alone; null to come back to it.</summary>
+        internal static void UseCacheFile(string path)
+        {
+            Flush();
+            _cachePath = path ?? DefaultCachePath;
+            Forget();
+        }
+
+        /// <summary>Drops the index in memory; it is read again from its file, if any, on next use.</summary>
+        private static void Forget()
+        {
+            _snapshot = null;
+            _loadAttempted = false;
+            _dirty = false;
+            LoadedFromCache = false;
+            PendingChanged.Clear();
+            PendingDeleted.Clear();
+            _rescanReason = null;
+            OnGraphChanged();
         }
 
         private static bool Write(string path)
@@ -374,19 +405,13 @@ namespace Constellation.Editor.Index
         /// <summary>Forgets the index and deletes its cache file (Library/Constellation/index.bin).</summary>
         public static void DeleteCache()
         {
-            if (File.Exists(CachePath))
-                File.Delete(CachePath);
-            _snapshot = null;
-            _loadAttempted = true;
-            LoadedFromCache = false;
-            PendingChanged.Clear();
-            PendingDeleted.Clear();
-            _rescanReason = null;
-            OnGraphChanged();
+            if (File.Exists(_cachePath))
+                File.Delete(_cachePath);
+            Forget();
         }
 
         /// <summary>Size of the cache file in bytes, or 0.</summary>
-        public static long CacheSize => File.Exists(CachePath) ? new FileInfo(CachePath).Length : 0;
+        public static long CacheSize => File.Exists(_cachePath) ? new FileInfo(_cachePath).Length : 0;
 
         private static Dictionary<string, long> ComputeStamps(ScanScope scope)
         {
@@ -466,7 +491,7 @@ namespace Constellation.Editor.Index
         private static bool IsTracked(string path) =>
             ScanScopes.IsScanned(path, _snapshot.Scope) || ScanScopes.IsUnderAssets(path);
 
-        private static bool IsCodeFile(string path) =>
+        internal static bool IsCodeFile(string path) =>
             path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".asmdef", StringComparison.OrdinalIgnoreCase)
@@ -626,6 +651,14 @@ namespace Constellation.Editor.Index
                 // 7. Targets nothing points to anymore (out-of-scope assets, unresolved names) are dropped.
                 graph.RemoveDetachedNodes(n => !n.InScope && n.Kind != NodeKind.Settings);
             }
+            catch
+            {
+                // The graph is half updated. The file still holds the last valid index: do not replace it.
+                _dirty = false;
+                _rescanReason = () => Tr("stale.update_failed");
+                OnGraphChanged();
+                throw;
+            }
             finally
             {
                 if (showProgress)
@@ -635,7 +668,7 @@ namespace Constellation.Editor.Index
             LastUpdateTime = DateTime.Now;
             LastUpdateCount = changed.Count + deleted.Count;
             LastUpdateDuration = stopwatch.Elapsed;
-            Save();
+            _dirty = true;
             OnGraphChanged();
             return true;
         }

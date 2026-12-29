@@ -18,8 +18,8 @@ namespace Constellation.Editor.Core
     }
 
     /// <summary>
-    /// Places the bodies of a <see cref="ForceLayout"/> at once, without simulation: every item gets its own room,
-    /// name included, so nothing overlaps. Freezes the layout. Deterministic, close to linear time. Pure C#.
+    /// Places the bodies of a <see cref="MapLayout"/> at once: every item gets its own room,
+    /// name included, so nothing overlaps. Deterministic, close to linear time. Pure C#.
     /// </summary>
     public static class StaticLayout
     {
@@ -44,11 +44,11 @@ namespace Constellation.Editor.Core
 
             /// <summary>Free width to keep on its right.</summary>
             public float Gap = BlockGap;
-            public readonly List<(ForceLayout.Body body, float x, float y)> Bodies = new();
+            public readonly List<(MapLayout.Body body, float x, float y)> Bodies = new();
 
             public void Add(Block inner, float x, float y)
             {
-                foreach ((ForceLayout.Body body, float bx, float by) in inner.Bodies)
+                foreach ((MapLayout.Body body, float bx, float by) in inner.Bodies)
                     Bodies.Add((body, bx + x, by + y));
             }
         }
@@ -58,7 +58,7 @@ namespace Constellation.Editor.Core
         /// its subgroups.
         /// </summary>
         /// <param name="groups">Zones, parents before their children; a label width is the least width of the zone.</param>
-        public static void Arrange(ForceLayout layout, Func<string, Footprint> room,
+        public static void Arrange(MapLayout layout, Func<string, Footprint> room,
             IEnumerable<(string from, string to)> links, IReadOnlyList<LayoutGroup> groups)
         {
             Dictionary<string, List<string>> neighbors = GetNeighbors(links);
@@ -70,13 +70,12 @@ namespace Constellation.Editor.Core
                 foreach (string id in group.Members)
                     innermost[id] = group.Id; // children come last and win
             }
-            ILookup<string, ForceLayout.Body> direct = layout.Bodies.ToLookup(b => innermost.TryGetValue(b.Id, out string group) ? group : string.Empty);
+            ILookup<string, MapLayout.Body> direct = layout.Bodies.ToLookup(b => innermost.TryGetValue(b.Id, out string group) ? group : string.Empty);
 
             Block map = Build(string.Empty);
             Place(map, -map.Width * 0.5f, -map.Height * 0.5f);
-            foreach (ForceLayout.Body body in layout.Bodies)
+            foreach (MapLayout.Body body in layout.Bodies)
                 body.Pinned = false;
-            layout.Frozen = true;
             return;
 
             Block Build(string groupId)
@@ -88,7 +87,7 @@ namespace Constellation.Editor.Core
                     Block content = Build(child.Id);
                     if (content.Bodies.Count == 0)
                         continue;
-                    float padding = ForceLayout.ZonePadding + content.Levels * ForceLayout.ZonePaddingPerLevel;
+                    float padding = MapLayout.ZonePadding + content.Levels * MapLayout.ZonePaddingPerLevel;
                     Block zone = new()
                     {
                         Width = Math.Max(content.Width + padding * 2f, child.LabelWidth),
@@ -100,15 +99,15 @@ namespace Constellation.Editor.Core
                     levels = Math.Max(levels, content.Levels + 1);
                 }
 
-                List<ForceLayout.Body> bodies = OrderByLinks(direct[groupId].ToList(), neighbors);
-                foreach (ForceLayout.Body body in bodies.Where(b => room(b.Id).Height > MaxRowHeight))
+                List<MapLayout.Body> bodies = OrderByLinks(direct[groupId].ToList(), neighbors);
+                foreach (MapLayout.Body body in bodies.Where(b => room(b.Id).Height > MaxRowHeight))
                 {
                     Footprint own = room(body.Id);
                     Block block = new() { Width = own.Left + own.Right, Height = own.Height, Gap = GapAfter(own.Left + own.Right) };
                     block.Bodies.Add((body, own.Left, own.Top));
                     blocks.Add(block);
                 }
-                List<ForceLayout.Body> rows = bodies.Where(b => room(b.Id).Height <= MaxRowHeight).ToList();
+                List<MapLayout.Body> rows = bodies.Where(b => room(b.Id).Height <= MaxRowHeight).ToList();
                 if (rows.Count > 0)
                 {
                     float area = rows.Sum(b => (room(b.Id).Left + room(b.Id).Right + Stagger) * (room(b.Id).Height + RowGap));
@@ -125,19 +124,19 @@ namespace Constellation.Editor.Core
         /// height of those they are linked to.
         /// </summary>
         /// <param name="layerOf">0 for the center, else the depth: positive on the right, negative on the left.</param>
-        public static void ArrangeLayers(ForceLayout layout, Func<string, Footprint> room,
+        public static void ArrangeLayers(MapLayout layout, Func<string, Footprint> room,
             IEnumerable<(string from, string to)> links, Func<string, int> layerOf)
         {
             Dictionary<string, List<string>> neighbors = GetNeighbors(links);
             float maxHeight = Math.Max(8f, 2f * (float)Math.Sqrt(layout.Bodies.Count)) * 30f;
             HashSet<string> placed = new HashSet<string>(StringComparer.Ordinal);
             float right = 0f, left = 0f;
-            foreach (IGrouping<int, ForceLayout.Body> layer in layout.Bodies.GroupBy(b => layerOf(b.Id)).OrderBy(g => Math.Abs(g.Key)).ThenBy(g => g.Key))
+            foreach (IGrouping<int, MapLayout.Body> layer in layout.Bodies.GroupBy(b => layerOf(b.Id)).OrderBy(g => Math.Abs(g.Key)).ThenBy(g => g.Key))
             {
-                List<ForceLayout.Body> bodies = OrderByLinks(layer.ToList(), neighbors).OrderBy(HeightOf).ToList();
+                List<MapLayout.Body> bodies = OrderByLinks(layer.ToList(), neighbors).OrderBy(HeightOf).ToList();
                 if (layer.Key == 0)
                 {
-                    foreach (ForceLayout.Body center in bodies)
+                    foreach (MapLayout.Body center in bodies)
                     {
                         center.X = center.Y = 0f;
                         right = room(center.Id).Right;
@@ -158,21 +157,20 @@ namespace Constellation.Editor.Core
                 continue;
 
                 // Average height of the linked items already placed, those closer to the center.
-                float HeightOf(ForceLayout.Body body)
+                float HeightOf(MapLayout.Body body)
                 {
                     if (!neighbors.TryGetValue(body.Id, out List<string> linked))
                         return 0f;
                     return linked.Where(placed.Contains).Select(id => layout.Get(id).Y).DefaultIfEmpty(0f).Average();
                 }
             }
-            foreach (ForceLayout.Body body in layout.Bodies)
+            foreach (MapLayout.Body body in layout.Bodies)
                 body.Pinned = layerOf(body.Id) == 0;
-            layout.Frozen = true;
         }
 
         private static void Place(Block block, float left, float top)
         {
-            foreach ((ForceLayout.Body body, float x, float y) in block.Bodies)
+            foreach ((MapLayout.Body body, float x, float y) in block.Bodies)
                 (body.X, body.Y) = (left + x, top + y);
         }
 
@@ -181,13 +179,13 @@ namespace Constellation.Editor.Core
         /// Fill the columns row by row, so that the order reads from top to bottom across all of them; otherwise one
         /// column after the other.
         /// </param>
-        private static Block Columns(List<ForceLayout.Body> bodies, Func<string, Footprint> room, float maxHeight, bool alternate)
+        private static Block Columns(List<MapLayout.Body> bodies, Func<string, Footprint> room, float maxHeight, bool alternate)
         {
             float total = bodies.Sum(b => room(b.Id).Height + RowGap);
             int count = Math.Max(1, Math.Min(bodies.Count, (int)Math.Ceiling(total / Math.Max(maxHeight, 1f))));
-            List<ForceLayout.Body>[] columns = new List<ForceLayout.Body>[count];
+            List<MapLayout.Body>[] columns = new List<MapLayout.Body>[count];
             for (int c = 0; c < count; c++)
-                columns[c] = new List<ForceLayout.Body>();
+                columns[c] = new List<MapLayout.Body>();
             for (int i = 0; i < bodies.Count; i++)
                 columns[alternate ? i % count : (int)((long)i * count / bodies.Count)].Add(bodies[i]);
 
@@ -261,11 +259,11 @@ namespace Constellation.Editor.Core
         }
 
         /// <summary>Linked bodies next to each other: breadth-first from the most connected ones.</summary>
-        private static List<ForceLayout.Body> OrderByLinks(List<ForceLayout.Body> bodies, Dictionary<string, List<string>> neighbors)
+        private static List<MapLayout.Body> OrderByLinks(List<MapLayout.Body> bodies, Dictionary<string, List<string>> neighbors)
         {
-            Dictionary<string, ForceLayout.Body> left = bodies.ToDictionary(b => b.Id, StringComparer.Ordinal);
-            List<ForceLayout.Body> ordered = new List<ForceLayout.Body>(bodies.Count);
-            foreach (ForceLayout.Body start in bodies.OrderByDescending(b => neighbors.TryGetValue(b.Id, out List<string> n) ? n.Count : 0))
+            Dictionary<string, MapLayout.Body> left = bodies.ToDictionary(b => b.Id, StringComparer.Ordinal);
+            List<MapLayout.Body> ordered = new List<MapLayout.Body>(bodies.Count);
+            foreach (MapLayout.Body start in bodies.OrderByDescending(b => neighbors.TryGetValue(b.Id, out List<string> n) ? n.Count : 0))
             {
                 if (!left.Remove(start.Id))
                     continue;
@@ -277,7 +275,7 @@ namespace Constellation.Editor.Core
                         continue;
                     foreach (string id in linked)
                     {
-                        if (left.TryGetValue(id, out ForceLayout.Body body))
+                        if (left.TryGetValue(id, out MapLayout.Body body))
                         {
                             left.Remove(id);
                             ordered.Add(body);

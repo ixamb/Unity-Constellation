@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Constellation.Editor.Collectors.Code;
 using Constellation.Editor.Core;
@@ -27,6 +28,8 @@ class Spawner : MonoBehaviour
         Addressables.LoadAssetAsync<GameObject>(""hero"");
         UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>(""Assets/Art/Wall.png"");
         Resources.Load(name); // not a literal: ignored
+        Resources.Load(""Items/"" + id); // only the start of the name: ignored
+        SceneManager.LoadScene(""Level"" + number);
     }
 }";
 
@@ -89,6 +92,8 @@ class Spawner : MonoBehaviour
             Assert.AreEqual(2, Resolve(SoftReferenceKind.Scene, "Arena").Count);
             CollectionAssert.AreEqual(new[] { "Assets/Scenes/Levels/Arena.unity" }, Resolve(SoftReferenceKind.Scene, "Scenes/Levels/Arena"));
             CollectionAssert.AreEqual(new[] { "Assets/Scenes/Arena.unity" }, Resolve(SoftReferenceKind.Scene, "Assets/Scenes/Arena.unity"));
+            Assert.AreEqual(2, Resolve(SoftReferenceKind.Scene, "arena").Count, "Unity ignores the case of scene names");
+            CollectionAssert.AreEqual(new[] { "Assets/Scenes/Levels/Arena.unity" }, Resolve(SoftReferenceKind.Scene, "scenes/levels/arena"));
         }
 
         [Test]
@@ -116,19 +121,61 @@ class Spawner : MonoBehaviour
   - m_GUID: ABCDEFABCDEFABCDEFABCDEFABCDEF12
     m_Address: Assets/Prefabs/Hero.prefab
     m_ReadOnly: 0
+    m_SerializedLabels:
+    - characters
+    - 'main cast'
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 0123456789abcdef0123456789abcdef
     m_Address: 'hero'
     m_ReadOnly: 0
+    m_SerializedLabels: []
 ";
-            List<(string guid, string address)> entries = AddressablesCatalog.ParseGroup(group);
             CollectionAssert.AreEqual(new[]
             {
-                ("abcdefabcdefabcdefabcdefabcdef12", "Assets/Prefabs/Hero.prefab"),
-                ("0123456789abcdef0123456789abcdef", "hero"),
-            }, entries);
+                "abcdefabcdefabcdefabcdefabcdef12|Assets/Prefabs/Hero.prefab|characters,main cast",
+                "0123456789abcdef0123456789abcdef|hero|",
+            }, AddressablesCatalog.ParseGroup(group).Select(e => $"{e.guid}|{e.address}|{string.Join(",", e.labels)}"));
+        }
+
+        [Test]
+        public void AddressablesCatalog_FolderGivesItsAssets()
+        {
+            string[] paths = { "Assets/Remote", "Assets/Remote/Hero.prefab", "Assets/Remote/Sub/Wall.png", "Assets/Remote/Tool.cs", "Assets/RemoteOther/Boss.prefab" };
+            CollectionAssert.AreEqual(new[] { ("remote/Hero.prefab", "Assets/Remote/Hero.prefab"), ("remote/Sub/Wall.png", "Assets/Remote/Sub/Wall.png") },
+                AddressablesCatalog.GetFolderAssets("remote", "Assets/Remote", paths));
+        }
+
+        [Test]
+        public void SoftReferences_BelongToTheFile_NotToEachOfItsTypes()
+        {
+            const string path = "Temp/ConstellationSoftReferences.cs";
+            File.WriteAllText(path, "class A { void F() { Resources.Load(\"Constellation/NoSuchAsset\"); } } class B { }");
+            try
+            {
+                DependencyGraph graph = new();
+                graph.AddOrGetNode("file", path, NodeKind.Script, null, true);
+                graph.AddOrGetNode("type:B", path, NodeKind.Script, null, true).CodeType = CodeTypeKind.Class;
+                new SoftReferenceCollector().Collect(graph, ScanScope.Assets, null);
+
+                Assert.AreEqual(1, graph.GetOutgoing("file").Count);
+                Assert.IsEmpty(graph.GetOutgoing("type:B"));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
         }
 
         // ---------- Serialized field types ----------
+
+        [TestCase("System", true)]
+        [TestCase("System.Core", true)]
+        [TestCase("UnityEngine.CoreModule", true)]
+        [TestCase("Systems", false)]
+        [TestCase("UnityEngineExtensions", false)]
+        [TestCase("UnityEditorTools.Core", false)]
+        public void FrameworkAssembly_IsNotAnyNameStartingAlike(string name, bool expected) =>
+            Assert.AreEqual(expected, SerializedTypeWalker.IsFrameworkAssembly(name));
 
         public class WalkerTarget : MonoBehaviour
         {

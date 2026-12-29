@@ -50,30 +50,6 @@ namespace Constellation.Editor.Collectors.Code
 
         private static Dictionary<short, OpCode> _opCodes;
 
-        /// <param name="type">Class whose code is read (its nested classes included).</param>
-        /// <param name="isProjectClass">Classes worth a link (those of the project's scripts).</param>
-        public static List<CodeUsage> Scan(Type type, Func<Type, bool> isProjectClass)
-        {
-            List<CodeUsage> usages = new List<CodeUsage>();
-            HashSet<(Type, EdgeKind, string)> seen = new HashSet<(Type, EdgeKind, string)>();
-            foreach (Type declaring in SelfAndNested(type))
-            {
-                foreach (MethodBase method in declaring.GetMethods(AllDeclared).Cast<MethodBase>().Concat(declaring.GetConstructors(AllDeclared)))
-                {
-                    foreach ((Type target, EdgeKind kind, string member) in ScanMethod(method))
-                    {
-                        Type owner = GetOutermost(target);
-                        if (owner == null || owner == type || !isProjectClass(owner))
-                            continue;
-                        string description = $"{type.Name}.{GetMethodName(method)} → {member}";
-                        if (seen.Add((owner, kind, description)))
-                            usages.Add(new CodeUsage(owner, kind, description));
-                    }
-                }
-            }
-            return usages;
-        }
-
         /// <summary>
         /// Usages in the code of <paramref name="type"/> alone: its methods and the code the compiler moved out of them
         /// (lambdas, iterators, async), not the types declared inside it (each is scanned on its own).
@@ -282,17 +258,6 @@ namespace Constellation.Editor.Collectors.Code
             if (type == null || type.IsGenericParameter)
                 return null;
             return type.IsGenericType && !type.IsGenericTypeDefinition ? type.GetGenericTypeDefinition() : type;
-        }
-
-        /// <summary>The class itself and every class nested in it, compiler-generated ones included.</summary>
-        private static IEnumerable<Type> SelfAndNested(Type type)
-        {
-            yield return type;
-            foreach (Type nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
-            {
-                foreach (Type inner in SelfAndNested(nested))
-                    yield return inner;
-            }
         }
 
         /// <summary>The top-level class declaring <paramref name="type"/>, as a generic definition; null for generic parameters.</summary>

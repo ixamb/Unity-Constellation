@@ -37,17 +37,17 @@ namespace Constellation.Editor.Core
         }
 
         /// <summary>For each link, the bend that runs least over the items and their names.</summary>
-        public static float[] Choose(ForceLayout layout, Func<string, Footprint> room, IReadOnlyList<(string from, string to)> links)
+        public static float[] Choose(MapLayout layout, Func<string, Footprint> room, IReadOnlyList<(string from, string to)> links)
         {
             if (links.Count > MaxLinks)
                 return new float[links.Count];
 
             // Items by cell of a grid, to only test those near the curve.
-            List<(ForceLayout.Body body, Footprint room)> items = layout.Bodies.Select(b => (b, room(b.Id))).ToList();
+            List<(MapLayout.Body body, Footprint room)> items = layout.Bodies.Select(b => (b, room(b.Id))).ToList();
             Dictionary<(int, int), List<int>> grid = new Dictionary<(int, int), List<int>>();
             for (int i = 0; i < items.Count; i++)
             {
-                (ForceLayout.Body body, Footprint size) = items[i];
+                (MapLayout.Body body, Footprint size) = items[i];
                 for (int x = Cell(body.X - size.Left); x <= Cell(body.X + size.Right); x++)
                 {
                     for (int y = Cell(body.Y - size.Top); y <= Cell(body.Y + size.Bottom); y++)
@@ -63,7 +63,7 @@ namespace Constellation.Editor.Core
             float[] result = new float[links.Count];
             for (int i = 0; i < links.Count; i++)
             {
-                ForceLayout.Body a = layout.Get(links[i].from), b = layout.Get(links[i].to);
+                MapLayout.Body a = layout.Get(links[i].from), b = layout.Get(links[i].to);
                 if (a == null || b == null)
                     continue;
                 float length = (float)Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
@@ -83,7 +83,7 @@ namespace Constellation.Editor.Core
             }
             return result;
 
-            float LengthOverItems(ForceLayout.Body a, ForceLayout.Body b, float bend, float length, float limit)
+            float LengthOverItems(MapLayout.Body a, MapLayout.Body b, float bend, float length, float limit)
             {
                 (float cx, float cy) = GetControl(a.X, a.Y, b.X, b.Y, bend);
                 int samples = Math.Min(Math.Max((int)(length / SampleStep), 4), MaxSamples);
@@ -105,7 +105,7 @@ namespace Constellation.Editor.Core
             }
         }
 
-        private static bool IsOver((ForceLayout.Body body, Footprint room) item, float x, float y, ForceLayout.Body a, ForceLayout.Body b)
+        private static bool IsOver((MapLayout.Body body, Footprint room) item, float x, float y, MapLayout.Body a, MapLayout.Body b)
         {
             float dx = x - item.body.X, dy = y - item.body.Y;
             if (dx < -item.room.Left || dx > item.room.Right || dy < -item.room.Top || dy > item.room.Bottom)

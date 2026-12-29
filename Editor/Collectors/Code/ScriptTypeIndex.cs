@@ -84,12 +84,8 @@ namespace Constellation.Editor.Collectors.Code
         {
             foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                string name = assembly.GetName().Name;
-                if (assembly.IsDynamic || name.StartsWith("System", StringComparison.Ordinal) || name == "mscorlib"
-                    || name.StartsWith("UnityEngine", StringComparison.Ordinal) || name.StartsWith("UnityEditor", StringComparison.Ordinal))
-                {
+                if (assembly.IsDynamic || SerializedTypeWalker.IsFrameworkAssembly(assembly.GetName().Name))
                     continue;
-                }
                 Type[] types;
                 try
                 {
@@ -116,34 +112,14 @@ namespace Constellation.Editor.Collectors.Code
                 return;
 
             _typesByName = new Dictionary<string, List<Type>>(StringComparer.Ordinal);
-            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (Type type in GetProjectTypes())
             {
-                string name = assembly.GetName().Name;
-                if (assembly.IsDynamic || name.StartsWith("System", StringComparison.Ordinal) || name == "mscorlib"
-                    || name.StartsWith("UnityEngine", StringComparison.Ordinal) || name.StartsWith("UnityEditor", StringComparison.Ordinal))
-                {
+                if (type.IsNested)
                     continue;
-                }
-
-                Type[] types;
-                try
-                {
-                    types = assembly.GetTypes();
-                }
-                catch (ReflectionTypeLoadException exception)
-                {
-                    types = exception.Types.Where(t => t != null).ToArray();
-                }
-
-                foreach (Type type in types)
-                {
-                    if (type.IsNested)
-                        continue;
-                    string shortName = ShortName(type);
-                    if (!_typesByName.TryGetValue(shortName, out List<Type> list))
-                        _typesByName[shortName] = list = new List<Type>();
-                    list.Add(type);
-                }
+                string shortName = ShortName(type);
+                if (!_typesByName.TryGetValue(shortName, out List<Type> list))
+                    _typesByName[shortName] = list = new List<Type>();
+                list.Add(type);
             }
         }
     }
