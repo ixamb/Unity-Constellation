@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Constellation.Editor.Core;
 using Constellation.Editor.Export;
@@ -135,6 +136,30 @@ namespace Constellation.Tests.Tests.Editor
             Assert.AreEqual("field, requires", GraphExporter.GetShortLabel(EdgeKind.FieldType | EdgeKind.RequiresComponent));
             CollectionAssert.AreEqual(new[] { "UsesScript", "SoftReference" },
                 GraphExporter.GetKindNames(EdgeKind.UsesScript | EdgeKind.SoftReference));
+        }
+
+        [Test]
+        public void DiagnosticsReport_ListsTheGradeAndTheProblems()
+        {
+            // 40 types that all lead to the next one, in a loop.
+            DependencyGraph graph = new();
+            for (int i = 0; i < 40; i++)
+                graph.AddOrGetNode($"t{i}", $"Assets/My_Pool<T>{i}.cs", NodeKind.Script, null, true).CodeType = CodeTypeKind.Class;
+            for (int i = 0; i < 40; i++)
+                graph.AddEdge($"t{i}", $"t{(i + 1) % 40}", EdgeKind.TypeUse);
+            ArchitectureReport architecture = ArchitectureScore.Compute(graph, _ => true, null);
+
+            List<string> entries = Enumerable.Range(0, 25).Select(i => $"Asset{i} → x").Concat(new[] { "Asset0 → x" }).ToList();
+            string text = DiagnosticsReport.ToMarkdown("Assets", new DateTime(2026, 1, 2), graph, architecture, "a\nb",
+                new[] { ("Missing", entries), ("Empty", new List<string>()) }, 3);
+            StringAssert.Contains($"**{architecture.Grade} · {architecture.Score}/100**", text);
+            StringAssert.Contains("a  \nb", text);
+            StringAssert.Contains("My\\_Pool\\<T\\>", text);
+            StringAssert.Contains("## Missing (26)", text);
+            StringAssert.Contains("- Asset0 → x ×2", text);
+            StringAssert.DoesNotContain("Asset20 ", text, "only the first ones");
+            StringAssert.Contains(Localization.Tr("count.more", 5), text);
+            StringAssert.DoesNotContain("Empty", text);
         }
     }
 }

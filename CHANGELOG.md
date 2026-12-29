@@ -2,6 +2,10 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.46.0] - 2026-12-29
+
+- Added: **Export report…** in **Diagnostics** saves the grade, the priorities and the problems shown as a Markdown file.
+
 ## [1.45.0] - 2026-12-29
 
 - Added: **Diagnostics** can be limited to one assembly, namespace or folder, picked in a searchable list: the grade, the

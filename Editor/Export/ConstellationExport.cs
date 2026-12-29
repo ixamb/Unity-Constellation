@@ -73,6 +73,14 @@ namespace Constellation.Editor.Export
                 : WriteText(path, GraphExporter.UnusedToCsv(ConstellationIndex.GetUnusedAssets()), interactive: true);
         }
 
+        /// <param name="subject">Part of the project the report is about, for the name of the file.</param>
+        public static string SaveReportWithDialog(string subject, string markdown)
+        {
+            string name = string.Join("-", $"Constellation {subject} {DateTime.Now:yyyy-MM-dd}".Split(Path.GetInvalidFileNameChars()));
+            string path = EditorUtility.SaveFilePanel(Tr("export.save_report_title"), GetProjectRoot(), $"{name}.md", "md");
+            return string.IsNullOrEmpty(path) ? null : WriteText(path, markdown, interactive: true);
+        }
+
         public static void CopyToClipboard(GraphSlice slice, ExportFormat format)
         {
             EditorGUIUtility.systemCopyBuffer = Render(slice, format);

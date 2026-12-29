@@ -176,6 +176,7 @@ export.mermaid_too_large,"Ce graphe a {0} nœuds. Les outils Mermaid peinent au-
 export.mermaid_too_large.confirm,Exporter quand même
 export.save_title,Exporter Constellation
 export.save_unused_title,Exporter les éléments inutilisés
+export.save_report_title,Exporter le rapport de diagnostic
 export.inside_assets,Ce fichier est dans Assets/ : Unity l'importera dans le projet. L'enregistrer là quand même ?
 map.only,Seulement {0}
 map.only_cycles,Seulement les dépendances circulaires
@@ -397,6 +398,12 @@ diagnostics.part.pick,Choisir…
 diagnostics.part.pick_first,Choisis dans la barre du haut la partie du projet à diagnostiquer.
 diagnostics.part.empty,"Plus rien dans l'index ne correspond à « {0} ». Choisis une autre partie en haut."
 diagnostics.part.links,Seuls les liens internes à cette partie comptent ici.
+diagnostics.export,Exporter le rapport…
+diagnostics.export.tooltip,"Enregistre ce qui est affiché ici dans un fichier Markdown : note, priorités et problèmes, à partager ou à conserver"
+report.title,Rapport d'architecture : {0}
+report.criterion,Critère
+report.score,Note
+report.finding,Constat
 diagnostics.edit_rules,Modifier les règles
 diagnostics.edit_rules.tooltip,"Règles d'architecture du projet, dans les réglages : ce qui ne doit pas dépendre de quoi"
 diagnostics.nothing,"Rien à signaler : ni règle d'architecture enfreinte, ni référence manquante, ni dépendance circulaire, ni référence d'assembly inutilisée, ni type très connecté."

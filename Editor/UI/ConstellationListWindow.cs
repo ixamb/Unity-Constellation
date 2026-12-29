@@ -27,6 +27,12 @@ namespace Constellation.Editor.UI
         [SerializeField] private string diagnosedName = string.Empty;
 
         private VisualElement _partBar;
+        private Button _reportButton;
+
+        /// <summary>What the diagnostics show, for the report: title and entries of each list.</summary>
+        private readonly List<(string title, List<string> entries)> _reported = new();
+        private System.Func<string> _createReport;
+
         private ObjectField _pathField;
 
         /// <summary>Unused view: checked files, the checkboxes with the files each stands for, and the bar above the list.</summary>
@@ -600,6 +606,8 @@ namespace Constellation.Editor.UI
             diagnosedPart == ProjectPart.Project
             || (ScanScopes.IsOwn(node.Path) && ArchitectureRules.IsIn(node, diagnosedPart, diagnosedName, assemblyOf));
 
+        private string DiagnosedSubject => diagnosedPart == ProjectPart.Project ? TrEnum(diagnosedPart) : diagnosedName;
+
         private void Diagnose(ProjectPart part, string name)
         {
             diagnosedPart = part;
@@ -634,6 +642,13 @@ namespace Constellation.Editor.UI
                 _partBar.Add(pick);
             }
             _partBar.Add(new VisualElement { style = { flexGrow = 1 } });
+            _reportButton = new Button(() => ConstellationExport.SaveReportWithDialog(DiagnosedSubject, _createReport()))
+            {
+                text = Tr("diagnostics.export"),
+                tooltip = Tr("diagnostics.export.tooltip"),
+            };
+            _reportButton.SetEnabled(false); // until there is something to report on
+            _partBar.Add(_reportButton);
             _partBar.Add(new Button(() => ConstellationSettingsWindow.Open(SettingsScope.Lists))
             {
                 text = Tr("diagnostics.edit_rules"),
@@ -645,6 +660,7 @@ namespace Constellation.Editor.UI
         /// <summary>One section per sort of problem; the sorts without any are left out.</summary>
         private void BuildDiagnosticsView(DependencyGraph graph)
         {
+            _reported.Clear();
             ShowPartBar(graph);
             if (diagnosedPart != ProjectPart.Project && diagnosedName.Length == 0)
             {
@@ -670,7 +686,8 @@ namespace Constellation.Editor.UI
                 AddMessage(Tr("diagnostics.part.empty", diagnosedName));
                 return;
             }
-            AddArchitecture(graph, GetArchitecture(graph, assemblies, rules));
+            ArchitectureReport architecture = GetArchitecture(graph, assemblies, rules);
+            AddArchitecture(graph, architecture);
 
             IReadOnlyList<IgnoredDiagnostic> ignored = ConstellationRules.GetIgnored();
             HashSet<string> ignoredKeys = new(ignored.Select(d => d.key)), found = new();
@@ -780,6 +797,12 @@ namespace Constellation.Editor.UI
 
             AddIgnored(ignored, found);
 
+            if (unmatchedRules.Count > 0)
+                _reported.Add((Tr("diagnostics.idle_rules"), unmatchedRules.Select(u => Tr("diagnostics.idle_rules.row", u.rule, u.side)).ToList()));
+            _createReport = () => DiagnosticsReport.ToMarkdown(DiagnosedSubject, System.DateTime.Now, graph, architecture,
+                architecture.Score.HasValue && ConstellationIndex.ReferenceTime.HasValue ? DescribeProgress(architecture) : null, _reported, ignored.Count);
+            _reportButton.SetEnabled(true);
+
             string SourceOf(Edge link) => graph.TryGetNode(link.SourceId, out Node source) ? source.Name : link.SourceId;
         }
 
@@ -819,6 +842,8 @@ namespace Constellation.Editor.UI
         {
             if (problems.Count == 0)
                 return;
+            if (identify != null)
+                _reported.Add((title, problems.Select(p => identify(p).name).ToList()));
             Foldout section = new() { text = $"{title} ({problems.Count})", value = true };
             section.AddToClassList("cst-section");
             Label why = new(explanation);

@@ -176,6 +176,7 @@ export.mermaid_too_large,"This graph has {0} nodes. Mermaid renderers struggle a
 export.mermaid_too_large.confirm,Export anyway
 export.save_title,Export Constellation
 export.save_unused_title,Export unused assets
+export.save_report_title,Export the diagnostics report
 export.inside_assets,This file is inside Assets/: Unity will import it into the project. Save it there anyway?
 map.only,Only {0}
 map.only_cycles,Only circular dependencies
@@ -397,6 +398,12 @@ diagnostics.part.pick,Choose…
 diagnostics.part.pick_first,Choose in the bar above which part of the project to diagnose.
 diagnostics.part.empty,"Nothing in the index matches ""{0}"" any more. Choose another part above."
 diagnostics.part.links,Only the links inside this part count here.
+diagnostics.export,Export report…
+diagnostics.export.tooltip,"Saves what is shown here as a Markdown file: grade, priorities and problems, to share or to keep"
+report.title,Architecture report: {0}
+report.criterion,Criterion
+report.score,Score
+report.finding,Finding
 diagnostics.edit_rules,Edit rules
 diagnostics.edit_rules.tooltip,"Architecture rules of the project, in the settings: what must not depend on what"
 diagnostics.nothing,"Nothing to report: no broken architecture rule, missing reference, circular dependency, unused assembly reference or highly connected type."
