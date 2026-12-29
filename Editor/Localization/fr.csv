@@ -122,6 +122,8 @@ common.delete,Supprimer
 tag.missing,manquant
 tag.unresolved,introuvable
 tag.cycle,cycle
+tag.entry_point,point d'entrée
+tag.entry_point.tooltip,Ce qu'il utilise ne compte pas dans la note d'architecture. Clic droit pour changer.
 tag.out_of_scope,hors périmètre
 window.lists.title,Listes Constellation
 toolbar.follow_selection,Suivre la sélection
@@ -363,7 +365,9 @@ architecture.folders,Boucles entre dossiers : liens à couper ({0})
 architecture.folders.why,"Ces liens vont à contresens entre deux dossiers et ferment des boucles. Les couper tous ferait passer les types en boucle de {0} à {1} : seules les boucles internes à un dossier resteraient. C'est une suggestion : vérifie que le sens est logique."
 architecture.folders.cut,{0} → {1} — liens à couper : {2} (dans l'autre sens : {3})
 architecture.entry_points,Points d'entrée exemptés ({0})
-architecture.entry_points.why,Ce que ces types utilisent ne compte pas dans la note ; ce qui les utilise compte toujours. Clic droit sur l'un d'eux pour le compter de nouveau.
+architecture.entry_points.why,Ce que ces types utilisent ne compte pas dans la note ; ce qui les utilise compte toujours : déplie-en un pour le voir. Clic droit sur l'un d'eux pour le compter de nouveau.
+architecture.entry_points.user,utilisé par 1 type
+architecture.entry_points.users,utilisé par {0} types
 architecture.entry_points.gone,{0} n'existe plus : retirer
 architecture.no_cause,Aucun élément ne ressort.
 architecture.circularity,{0} types sur {1} sont dans une boucle
@@ -396,6 +400,15 @@ diagnostics.unused_references.tooltip,Clique pour montrer l'assembly definition
 diagnostics.hubs,Types très connectés
 diagnostics.hubs.why,Au moins {0} liens avec d'autre code : un changement s'y propage loin. Ce n'est pas toujours un défaut.
 diagnostics.hubs.tag,utilise {0} · utilisé par {1}
+diagnostics.ignore_hint,"Clic droit sur une entrée ci-dessous pour l'ignorer, pour toute l'équipe."
+diagnostics.ignore,Ignorer {0}
+diagnostics.ignore_all,Ignorer les {0} de {1} dans cette liste
+diagnostics.all_ignored,Rien d'autre à signaler : ce qui a été trouvé est ignoré.
+diagnostics.ignored,Ignorés ({0})
+diagnostics.ignored.why,Acceptés par l'équipe : absents des listes ci-dessus et de la vérification en CI. La note d'architecture et les liens rouges des cartes ne changent pas.
+diagnostics.ignored.gone,introuvable désormais
+diagnostics.ignored.rule,Règle enfreinte
+diagnostics.restore,Signaler de nouveau
 unused.summary,"{0} éléments ne sont utilisés par rien. {1} autres sont utilisés, mais seulement par des éléments que les racines du projet n'atteignent pas (une scène absente du build, par exemple). Racines : réglages du projet et scènes du build, Resources, Addressables, dossiers Editor/Tests, plugins et assembly definitions. Les noms construits à l'exécution et la réflexion ne sont pas vus : vérifie avant de supprimer."
 unused.orphans,utilisés par rien
 unused.not_reached,"utilisés, mais non atteints depuis le build"

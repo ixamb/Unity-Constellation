@@ -210,8 +210,7 @@ namespace Constellation.Editor.UI
                         // What it depends on, step by step, down to the target.
                         string through = Tr("impact.through", target.Name, string.Join(" › ", item.Through.Select(n => n.Name)));
                         Label way = new(through) { enableRichText = false, tooltip = through };
-                        way.AddToClassList("cst-summary");
-                        way.AddToClassList("cst-summary--row");
+                        way.AddToClassList("cst-way");
                         entry.Insert(1, way); // right under the name
                     }
                     section.Add(entry);
@@ -422,7 +421,11 @@ namespace Constellation.Editor.UI
             {
                 if (graph.TryGetNode(id, out Node node))
                 {
-                    list.Add(CreateRow(node, null, LinkDirection.Dependencies, new Ancestry(null, null)));
+                    // Unfolds to what uses it: that part still counts.
+                    VisualElement entry = CreateRow(node, null, LinkDirection.Dependents, new Ancestry(null, null));
+                    int users = graph.GetIncoming(id).Count(e => graph.TryGetNode(e.SourceId, out Node user) && user.IsCodeType);
+                    entry.Q(className: "cst-row").Add(CreateTag(users == 1 ? Tr("architecture.entry_points.user") : Tr("architecture.entry_points.users", users), null));
+                    list.Add(entry);
                     continue;
                 }
                 list.Add(new Button(() => ConstellationRules.ToggleEntryPoint(id))
@@ -476,20 +479,33 @@ namespace Constellation.Editor.UI
             if (ConstellationRules.Error != null)
                 AddMessage(ConstellationRules.Error);
             AddArchitecture(graph, GetArchitecture(graph, assemblies, rules));
-            if (missing.Count + cycles.Count + references.Count + hubs.Count + rules.Violations.Count + rules.Unmatched.Count == 0)
-            {
-                AddMessage(Tr("diagnostics.nothing"));
-                return;
-            }
 
-            foreach (IGrouping<ArchitectureRule, Edge> broken in rules.Violations.GroupBy(v => v.Value, v => v.Key))
+            IReadOnlyList<IgnoredDiagnostic> ignored = ConstellationRules.GetIgnored();
+            HashSet<string> ignoredKeys = new(ignored.Select(d => d.key)), found = new();
+            // Notes what is found, to tell the ignored diagnostics that no longer exist.
+            bool IsReported(IgnoredDiagnostic diagnostic)
+            {
+                found.Add(diagnostic.key);
+                return !ignoredKeys.Contains(diagnostic.key);
+            }
+            missing = missing.Where(l => IsReported(IgnoredDiagnostic.Missing(graph, l))).ToList();
+            cycles = cycles.Where(c => IsReported(IgnoredDiagnostic.Cycle(c))).ToList();
+            references = references.Where(r => IsReported(IgnoredDiagnostic.UnusedReference(r))).ToList();
+            hubs = hubs.Where(h => IsReported(IgnoredDiagnostic.Hub(h.node))).ToList();
+            List<KeyValuePair<Edge, ArchitectureRule>> violations = rules.Violations.Where(v => IsReported(IgnoredDiagnostic.BrokenRule(graph, v.Value, v.Key))).ToList();
+            if (missing.Count + cycles.Count + references.Count + hubs.Count + violations.Count + rules.Unmatched.Count == 0)
+                AddMessage(ignored.Count == 0 ? Tr("diagnostics.nothing") : Tr("diagnostics.all_ignored"));
+            else
+                AddMessage(Tr("diagnostics.ignore_hint"));
+
+            foreach (IGrouping<ArchitectureRule, Edge> broken in violations.GroupBy(v => v.Value, v => v.Key))
             {
                 AddProblems(Tr("diagnostics.broken_rule", broken.Key), Tr("diagnostics.broken_rule.why"), broken.ToList(), link =>
                 {
                     graph.TryGetNode(link.SourceId, out Node source);
                     graph.TryGetNode(link.TargetId, out Node target);
                     return CreateRow(source, link, LinkDirection.Dependencies, new Ancestry(null, null), target);
-                });
+                }, link => IgnoredDiagnostic.BrokenRule(graph, broken.Key, link), SourceOf);
             }
 
             AddProblems(Tr("diagnostics.idle_rules"), Tr("diagnostics.idle_rules.why"),
@@ -510,7 +526,7 @@ namespace Constellation.Editor.UI
                 tag.tooltip = target.Path;
                 entry.Q(className: "cst-row").Add(tag);
                 return entry;
-            });
+            }, link => IgnoredDiagnostic.Missing(graph, link), SourceOf);
 
             AddProblems(Tr("diagnostics.cycles"), Tr("diagnostics.cycles.why"), cycles, cycle =>
             {
@@ -541,7 +557,7 @@ namespace Constellation.Editor.UI
                     }
                 });
                 return loop;
-            });
+            }, IgnoredDiagnostic.Cycle);
 
             AddProblems(Tr("diagnostics.unused_references"), Tr("diagnostics.unused_references.why"), references, reference =>
             {
@@ -553,17 +569,53 @@ namespace Constellation.Editor.UI
                 row.RegisterCallback<ClickEvent>(_ => EditorGUIUtility.PingObject(
                     AssetDatabase.LoadMainAssetAtPath(ScriptAssemblies.GetDefinitionPath(reference.from))));
                 return row;
-            });
+            }, IgnoredDiagnostic.UnusedReference);
 
             AddProblems(Tr("diagnostics.hubs"), Tr("diagnostics.hubs.why", ProblemAnalysis.HubLinks), hubs, hub =>
             {
                 VisualElement entry = CreateRow(hub.node, null, LinkDirection.Dependents, new Ancestry(null, null));
                 entry.Q(className: "cst-row").Add(CreateTag(Tr("diagnostics.hubs.tag", hub.uses, hub.usedBy), null));
                 return entry;
-            });
+            }, hub => IgnoredDiagnostic.Hub(hub.node));
+
+            AddIgnored(ignored, found);
+
+            string SourceOf(Edge link) => graph.TryGetNode(link.SourceId, out Node source) ? source.Name : link.SourceId;
         }
 
-        private void AddProblems<T>(string title, string explanation, List<T> problems, System.Func<T, VisualElement> createRow)
+        /// <summary>The diagnostics left out, always listed, with a way back.</summary>
+        private void AddIgnored(IReadOnlyList<IgnoredDiagnostic> ignored, HashSet<string> found)
+        {
+            if (ignored.Count == 0)
+                return;
+            Foldout section = new() { text = Tr("diagnostics.ignored", ignored.Count), value = false };
+            section.AddToClassList("cst-section");
+            AddNote(section, Tr("diagnostics.ignored.why"));
+            foreach (IgnoredDiagnostic diagnostic in ignored)
+            {
+                VisualElement row = new();
+                row.AddToClassList("cst-row");
+                row.Add(new Button(() => ConstellationRules.Restore(diagnostic.key)) { text = Tr("diagnostics.restore") });
+                Label name = new($"{GetKind(diagnostic.key)} — {diagnostic.name}") { enableRichText = false };
+                name.AddToClassList("cst-name");
+                row.Add(name);
+                if (!found.Contains(diagnostic.key))
+                    row.Add(CreateTag(Tr("diagnostics.ignored.gone"), null));
+                section.Add(row);
+            }
+            _content.Add(section);
+
+            static string GetKind(string key) =>
+                key.StartsWith(IgnoredDiagnostic.RulePrefix, System.StringComparison.Ordinal) ? Tr("diagnostics.ignored.rule") :
+                key.StartsWith(IgnoredDiagnostic.MissingPrefix, System.StringComparison.Ordinal) ? Tr("diagnostics.missing") :
+                key.StartsWith(IgnoredDiagnostic.CyclePrefix, System.StringComparison.Ordinal) ? Tr("diagnostics.cycles") :
+                key.StartsWith(IgnoredDiagnostic.ReferencePrefix, System.StringComparison.Ordinal) ? Tr("diagnostics.unused_references") : Tr("diagnostics.hubs");
+        }
+
+        /// <param name="identify">For problems that can be ignored, with a right click.</param>
+        /// <param name="sourceOf">To ignore all those of the same source at once.</param>
+        private void AddProblems<T>(string title, string explanation, List<T> problems, System.Func<T, VisualElement> createRow,
+            System.Func<T, IgnoredDiagnostic> identify = null, System.Func<T, string> sourceOf = null)
         {
             if (problems.Count == 0)
                 return;
@@ -573,7 +625,25 @@ namespace Constellation.Editor.UI
             why.AddToClassList("cst-message");
             section.Add(why);
             foreach (T problem in problems.Take(MaxChildrenShown))
-                section.Add(createRow(problem));
+            {
+                VisualElement entry = createRow(problem);
+                section.Add(entry);
+                if (identify == null)
+                    continue;
+                entry.AddManipulator(new ContextualMenuManipulator(evt => // after the entries of the row, if any
+                {
+                    DropdownMenuAction.Status status = ConstellationRules.Error != null ? DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal;
+                    evt.menu.AppendSeparator();
+                    evt.menu.AppendAction(Tr("diagnostics.ignore", InMenu(identify(problem).name)), _ => ConstellationRules.Ignore(new[] { identify(problem) }), status);
+                    if (sourceOf == null)
+                        return;
+                    List<T> same = problems.Where(p => sourceOf(p) == sourceOf(problem)).ToList();
+                    if (same.Count > 1)
+                        evt.menu.AppendAction(Tr("diagnostics.ignore_all", same.Count, InMenu(sourceOf(problem))), _ => ConstellationRules.Ignore(same.Select(identify)), status);
+                }));
+            }
+
+            static string InMenu(string name) => name.Replace('/', '\u2215'); // a slash opens a submenu
             if (problems.Count > MaxChildrenShown)
             {
                 Label more = new(Tr("count.more", problems.Count - MaxChildrenShown));
@@ -722,10 +792,7 @@ namespace Constellation.Editor.UI
             if (node.Summary != null && ConstellationSettings.ShowLinkSummaries)
             {
                 // The documentation of a code type, in full, under its kind and path.
-                Label summary = new(node.Summary) { enableRichText = false };
-                summary.AddToClassList("cst-summary");
-                summary.AddToClassList("cst-summary--header");
-                texts.Add(summary);
+                texts.Add(NodeCardView.CreateSummary(node.Summary, "cst-summary--header"));
             }
             header.Add(texts);
 
@@ -818,6 +885,7 @@ namespace Constellation.Editor.UI
             Label name = new(node.Name) { enableRichText = false };
             name.AddToClassList("cst-name");
             row.Add(name);
+            AddEntryPointTag(row, node);
 
             Label kind = new(node.IsCodeType ? CodeTypeNodes.Describe(node) : TrEnum(node.Kind));
             kind.AddToClassList("cst-kind");
@@ -840,6 +908,7 @@ namespace Constellation.Editor.UI
                     Ping(farEnd);
                 });
                 row.Add(farName);
+                AddEntryPointTag(row, farEnd);
             }
 
             if (node.Kind == NodeKind.Missing)
@@ -856,10 +925,7 @@ namespace Constellation.Editor.UI
             if (node.Summary != null && ConstellationSettings.ShowLinkSummaries)
             {
                 // One line under the name; the whole text is in the row's tooltip.
-                Label summary = new(node.Summary) { enableRichText = false, pickingMode = PickingMode.Ignore };
-                summary.AddToClassList("cst-summary");
-                summary.AddToClassList("cst-summary--row");
-                entry.Add(summary);
+                entry.Add(NodeCardView.CreateSummary(node.Summary, "cst-summary--row"));
             }
             if (ConstellationSettings.ShowLinkDetails && edge != null && edge.Details.Count > 0)
                 entry.Add(CreateDetails(edge));
@@ -1015,6 +1081,15 @@ namespace Constellation.Editor.UI
                 container.Add(more);
             }
             return container;
+        }
+
+        private static void AddEntryPointTag(VisualElement row, Node node)
+        {
+            if (!node.IsCodeType || !ConstellationRules.GetEntryPoints().Contains(node.Id))
+                return;
+            Label tag = CreateTag(Tr("tag.entry_point"), "cst-tag--entry-point");
+            tag.tooltip = Tr("tag.entry_point.tooltip");
+            row.Add(tag);
         }
 
         private static Label CreateTag(string text, string extraClass)

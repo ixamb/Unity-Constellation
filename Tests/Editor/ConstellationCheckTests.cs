@@ -29,6 +29,13 @@ namespace Constellation.Tests.Tests.Editor
             StringAssert.StartsWith("Missing reference: Assets/UI/Menu.cs → ", all[2]);
 
             Assert.AreEqual(2, ConstellationCheck.Describe(graph, report, includeMissing: false).Count);
+
+            graph.TryGetEdge("save", "menu", out Edge broken);
+            graph.TryGetEdge("menu", "gone", out Edge missing);
+            string[] ignored = { IgnoredDiagnostic.BrokenRule(graph, report.Violations[broken], broken).key, IgnoredDiagnostic.Missing(graph, missing).key };
+            StringAssert.Contains("\"Assets/Gui\" not found", string.Join("\n", ConstellationCheck.Describe(graph, report, true, ignored)));
+            Assert.AreEqual(1, ConstellationCheck.Describe(graph, report, true, ignored).Count, "only the rule that checks nothing is left");
+
             Assert.IsEmpty(ConstellationCheck.Describe(new DependencyGraph(), new RuleReport(), includeMissing: true));
         }
     }

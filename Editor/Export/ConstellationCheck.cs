@@ -36,12 +36,14 @@ namespace Constellation.Editor.Export
                     throw new InvalidOperationException("The scan was canceled.");
 
                 DependencyGraph graph = ConstellationIndex.Graph;
-                List<string> problems = Describe(graph, ArchitectureRules.Check(graph, rules, ScriptAssemblies.Build().GetAssembly),
-                    includeMissing: Array.IndexOf(args, "-constellationRulesOnly") < 0);
+                RuleReport report = ArchitectureRules.Check(graph, rules, ScriptAssemblies.Build().GetAssembly);
+                bool includeMissing = Array.IndexOf(args, "-constellationRulesOnly") < 0;
+                List<string> problems = Describe(graph, report, includeMissing, new HashSet<string>(ConstellationRules.GetIgnored().Select(d => d.key)));
+                int ignored = Describe(graph, report, includeMissing).Count - problems.Count;
                 foreach (string problem in problems)
                     Log(LogType.Error, problem);
                 Log(problems.Count > 0 ? LogType.Error : LogType.Log,
-                    $"Check: {problems.Count} problem(s), {rules.Count(r => r.IsComplete)} rule(s), {graph.Nodes.Count(n => n.InScope)} elements scanned.");
+                    $"Check: {problems.Count} problem(s), {ignored} ignored, {rules.Count(r => r.IsComplete)} rule(s), {graph.Nodes.Count(n => n.InScope)} elements scanned.");
                 exitCode = problems.Count > 0 ? ProblemsFound : 0;
             }
             catch (Exception exception)
@@ -56,7 +58,8 @@ namespace Constellation.Editor.Export
         }
 
         /// <summary>One line per problem: broken rules, rules that check nothing, then missing references.</summary>
-        public static List<string> Describe(DependencyGraph graph, RuleReport rules, bool includeMissing)
+        /// <param name="ignored">Keys of the <see cref="IgnoredDiagnostic"/>s to leave out.</param>
+        public static List<string> Describe(DependencyGraph graph, RuleReport rules, bool includeMissing, ICollection<string> ignored = null)
         {
             string Name(string id) => !graph.TryGetNode(id, out Node node) ? id
                 : node.IsCodeType ? $"{node.Name} ({node.Path})" : node.Path;
@@ -64,10 +67,13 @@ namespace Constellation.Editor.Export
             string Line(Edge edge) => $"{Name(edge.SourceId)} → {Name(edge.TargetId)}"
                 + (edge.Details.Count > 0 ? $" [{edge.Details[0]}]" : string.Empty);
 
-            List<string> lines = rules.Violations.Select(v => $"Broken rule \"{v.Value}\": {Line(v.Key)}").OrderBy(l => l, StringComparer.Ordinal).ToList();
+            bool IsIgnored(IgnoredDiagnostic diagnostic) => ignored?.Contains(diagnostic.key) == true;
+
+            List<string> lines = rules.Violations.Where(v => !IsIgnored(IgnoredDiagnostic.BrokenRule(graph, v.Value, v.Key)))
+                .Select(v => $"Broken rule \"{v.Value}\": {Line(v.Key)}").OrderBy(l => l, StringComparer.Ordinal).ToList();
             lines.AddRange(rules.Unmatched.Select(u => $"Rule \"{u.rule}\" checks nothing: \"{u.side}\" not found"));
             if (includeMissing)
-                lines.AddRange(ProblemAnalysis.FindMissing(graph).Select(e => $"Missing reference: {Line(e)}"));
+                lines.AddRange(ProblemAnalysis.FindMissing(graph).Where(e => !IsIgnored(IgnoredDiagnostic.Missing(graph, e))).Select(e => $"Missing reference: {Line(e)}"));
             return lines;
         }
 

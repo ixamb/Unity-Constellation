@@ -2,6 +2,13 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.42.0] - 2026-12-29
+
+- Added: right-click an entry of **Diagnostics** to ignore it, or all those of the same element. The check in CI ignores it too. The list is shared in `ProjectSettings/ConstellationRules.json`, and **Ignored** lists them with a way back.
+- Added: types marked as **Entry point** have a tag next to their name in every list.
+- Changed: an entry point is no longer listed under **Look at these first**. The list of entry points tells how many types use each one, and unfolds to them.
+- Changed: the summary of a type stands out in its own block, marked `///`, in the lists and on the cards of the maps.
+
 ## [1.41.0] - 2026-12-29
 
 - Added: on the maps, drag the background to select several elements, or Shift + click them; dragging one moves them all. Right-click the selection for the path between its elements.

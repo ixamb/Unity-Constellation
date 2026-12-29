@@ -83,7 +83,17 @@ namespace Constellation.Editor.UI
 
             // Documentation.
             if (card.Summary != null)
-                Add(Text(card.Summary, "cst-card-summary"));
+                Add(CreateSummary(card.Summary, "cst-summary--card"));
+        }
+
+        /// <summary>The documentation of a type, set apart as in code: a bar, "///", then the text.</summary>
+        public static VisualElement CreateSummary(string summary, string place)
+        {
+            VisualElement block = Row("cst-summary");
+            block.AddToClassList(place);
+            block.Add(Text("///", "cst-summary__mark"));
+            block.Add(Text(summary, "cst-summary__text"));
+            return block;
         }
 
         public void Hide()

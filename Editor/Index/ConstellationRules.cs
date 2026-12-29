@@ -9,7 +9,7 @@ using static Constellation.Editor.Core.Localization;
 namespace Constellation.Editor.Index
 {
     /// <summary>
-    /// The architecture rules of the project and its entry points, in ProjectSettings/ConstellationRules.json: a file to
+    /// The architecture rules of the project, its entry points and the diagnostics it ignores, in ProjectSettings/ConstellationRules.json: a file to
     /// commit, shared by the team. Written only when the user edits them.
     /// </summary>
     public static class ConstellationRules
@@ -21,10 +21,12 @@ namespace Constellation.Editor.Index
         {
             public List<ArchitectureRule> rules = new();
             public List<string> entryPoints = new(); // full names of types
+            public List<IgnoredDiagnostic> ignored = new();
         }
 
         private static List<ArchitectureRule> _rules;
         private static List<string> _entryPoints = new();
+        private static List<IgnoredDiagnostic> _ignored = new();
         private static DateTime _readTime;
 
         /// <summary>Raised after the rules were edited here.</summary>
@@ -44,6 +46,7 @@ namespace Constellation.Editor.Index
             _readTime = time;
             _rules = new List<ArchitectureRule>();
             _entryPoints = new List<string>();
+            _ignored = new List<IgnoredDiagnostic>();
             _readError = null;
             if (time == default)
                 return _rules;
@@ -52,6 +55,7 @@ namespace Constellation.Editor.Index
                 Content content = JsonUtility.FromJson<Content>(File.ReadAllText(FilePath));
                 _rules = content?.rules ?? _rules;
                 _entryPoints = content?.entryPoints ?? _entryPoints;
+                _ignored = content?.ignored ?? _ignored;
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException || exception is ArgumentException)
             {
@@ -80,14 +84,34 @@ namespace Constellation.Editor.Index
                 names.Add(name);
             names.Sort(StringComparer.Ordinal);
             if (Error == null)
-                Write(new Content { rules = _rules, entryPoints = names });
+                Write(new Content { rules = _rules, entryPoints = names, ignored = _ignored });
+        }
+
+        /// <summary>Diagnostics the team accepts. Some may no longer be found.</summary>
+        public static IReadOnlyList<IgnoredDiagnostic> GetIgnored()
+        {
+            Get();
+            return _ignored;
+        }
+
+        /// <summary>Does nothing when the file is unreadable.</summary>
+        public static void Ignore(IEnumerable<IgnoredDiagnostic> diagnostics) =>
+            SetIgnored(GetIgnored().Concat(diagnostics).GroupBy(d => d.key).Select(g => g.First()));
+
+        /// <summary>Reports a diagnostic again. Does nothing when the file is unreadable.</summary>
+        public static void Restore(string key) => SetIgnored(GetIgnored().Where(d => d.key != key));
+
+        private static void SetIgnored(IEnumerable<IgnoredDiagnostic> ignored)
+        {
+            if (Error == null)
+                Write(new Content { rules = _rules, entryPoints = _entryPoints, ignored = ignored.OrderBy(d => d.key, StringComparer.Ordinal).ToList() });
         }
 
         /// <summary>Writes the complete rules. Does nothing when the file is unreadable: it is not ours to overwrite.</summary>
         public static void Save(IEnumerable<ArchitectureRule> rules)
         {
             IReadOnlyList<ArchitectureRule> current = Get();
-            Content content = new() { rules = rules.Where(r => r.IsComplete).ToList(), entryPoints = _entryPoints };
+            Content content = new() { rules = rules.Where(r => r.IsComplete).ToList(), entryPoints = _entryPoints, ignored = _ignored };
             if (Error != null || content.rules.Select(r => r.ToString()).SequenceEqual(current.Select(r => r.ToString())))
                 return;
             Write(content);

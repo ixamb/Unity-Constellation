@@ -162,17 +162,19 @@ namespace Constellation.Editor.Core
         private readonly List<Node> _nodes;
         private readonly List<Link> _links = new();
         private readonly bool _hasRules;
+        private readonly ICollection<string> _entryPoints;
 
         private ArchitectureScore(DependencyGraph graph, Func<Node, bool> isIncluded, ICollection<Edge> violations, ICollection<string> entryPoints)
         {
             _nodes = graph.Nodes.Where(n => n.IsCodeType && isIncluded(n)).OrderBy(n => n.Id, StringComparer.Ordinal).ToList();
             _hasRules = violations != null;
+            _entryPoints = entryPoints ?? Array.Empty<string>();
             Dictionary<string, int> indexOf = new(StringComparer.Ordinal);
             for (int i = 0; i < _nodes.Count; i++)
                 indexOf[_nodes[i].Id] = i;
             for (int i = 0; i < _nodes.Count; i++)
             {
-                if (entryPoints?.Contains(_nodes[i].Id) == true)
+                if (_entryPoints.Contains(_nodes[i].Id))
                     continue; // meant to know everything; what uses it still counts
                 foreach (Edge edge in graph.GetOutgoing(_nodes[i].Id))
                 {
@@ -251,7 +253,8 @@ namespace Constellation.Editor.Core
             int GetGain(int index) => (int)Math.Round(GetTotal(without[index]) - total);
 
             // By what each one weighs even past the worst score, where the points no longer move.
-            List<(int index, double weight)> Rank() => without
+            // Not the entry points: their role is accepted, what is left to fix is in the types that use them.
+            List<(int index, double weight)> Rank() => without.Where(w => !_entryPoints.Contains(_nodes[w.Key].Id))
                 .Select(w => (index: w.Key, weight: Enumerable.Range(0, Scales.Length).Where(c => GetScore(c, now.Shares[c]) < 100).Sum(c => GetWeight(c, w.Value))))
                 .Where(w => w.weight > 1e-9)
                 .OrderByDescending(w => w.weight).ThenBy(w => w.index).ToList();

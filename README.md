@@ -66,6 +66,10 @@ window. The gear opens the settings of that window; **Window > Constellation > S
 - **Unused assembly references**: declared in an `.asmdef`, but no known link needs them.
 - **Highly connected types**: 20 links or more with other code.
 
+Right-click an entry to ignore it once your team accepts it; missing references and broken rules can also be ignored for a
+whole element. **Ignored**, at the bottom, lists them. A new problem is still reported, and so is a loop that another
+element joins. The grade and the red links of the maps do not change.
+
 ### Architecture grade
 
 | Criterion | What lowers it | Weight |
@@ -86,7 +90,8 @@ order that leaves few links going backwards; it is a suggestion, not always the 
 
 **Entry points**: a composition root or a bootstrapper uses almost everything, on purpose. Right-click it on a map or in a
 list and choose **Entry point**: what it uses no longer counts in the grade nor in the highly connected types, but what
-uses it still does. **Diagnostics** always lists the types left out this way. Its loops stay under *Circular dependencies*.
+uses it still does. An entry point is never among the elements to look at first. **Diagnostics** always lists
+the types left out this way, with what uses them. Its loops stay under *Circular dependencies*.
 
 These are shares of the project, not totals. The weights and limits are a judgment, not a standard: follow the grade of
 one project over time rather than comparing projects. Under 30 types, there is no grade.
@@ -102,7 +107,7 @@ Add them in **Window > Constellation > Settings**, under *Architecture rules*. E
 
 Links that break a rule are red on the maps and listed in **Diagnostics**. Only direct links are checked.
 
-Rules and entry points are saved in `ProjectSettings/ConstellationRules.json`. Commit this file to share them with your team.
+Rules, entry points and ignored diagnostics are saved in `ProjectSettings/ConstellationRules.json`. Commit this file to share them with your team.
 
 ## Command line
 
@@ -119,7 +124,7 @@ Unity -batchmode -nographics -quit -projectPath . -logFile - \
 | 1 | The check could not run |
 | 2 | Broken rules, rules that match nothing, or missing references |
 
-Each problem is a line of the log that starts with `[Constellation]`.
+Each problem is a line of the log that starts with `[Constellation]`. Those ignored in **Diagnostics** do not count.
 
 | Option | Effect |
 |---|---|
@@ -184,6 +189,6 @@ deleted as a whole. Empty folders are left in place.
 |---|---|---|
 | `Library/Constellation` | Index, map layouts, reference scan | Scans and use of the maps |
 | Unity's editor preferences | Your settings and filters | When you change them |
-| `ProjectSettings/ConstellationRules.json` | Architecture rules, entry points | When you edit them |
+| `ProjectSettings/ConstellationRules.json` | Architecture rules, entry points, ignored diagnostics | When you edit them |
 | Unused files you choose | Moved to the system trash | When you delete them from **Unused assets**, after a confirmation |
 | The file you choose | Exports | When you export. The window asks before writing in `Assets` |

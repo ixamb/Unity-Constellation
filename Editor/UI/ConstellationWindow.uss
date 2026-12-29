@@ -183,6 +183,10 @@
     background-color: rgba(230, 150, 40, 0.4);
 }
 
+.cst-tag--entry-point {
+    background-color: rgba(70, 150, 230, 0.4);
+}
+
 .cst-tag--weight {
     background-color: rgba(230, 150, 40, 0.4);
 }
@@ -258,24 +262,60 @@
     text-overflow: ellipsis;
 }
 
-/* Doc summary of a code type (Links tab): in italics, set apart from the link details. */
+/* Doc summary of a code type: a block of its own, green like a comment in a code editor. */
 .cst-summary {
-    -unity-font-style: italic;
+    flex-direction: row;
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 1px 6px 1px 5px;
+    border-left-width: 2px;
+    border-left-color: rgb(95, 160, 95);
+    border-top-right-radius: 3px;
+    border-bottom-right-radius: 3px;
+    background-color: rgba(95, 160, 95, 0.12);
+}
+
+.cst-summary Label {
     font-size: 11px;
     padding: 0;
     margin: 0;
 }
 
-.cst-summary--header {
-    opacity: 0.8;
-    margin-top: 3px;
+.cst-summary .cst-summary__mark {
+    -unity-font-style: bold;
+    opacity: 0.7;
+    margin-right: 5px;
+    flex-shrink: 0;
+}
+
+.cst-summary .cst-summary__text {
+    -unity-font-style: italic;
+    flex-shrink: 1;
     white-space: normal;
 }
 
+.cst-summary--header {
+    margin-top: 4px;
+}
+
 .cst-summary--row {
+    align-self: stretch; /* within the row, whatever the length: the text ends with … */
+    margin: 0 4px 2px 42px;
+}
+
+.cst-summary--row .cst-summary__text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Impact: how an element reaches the target. */
+.cst-way {
+    font-size: 11px;
+    -unity-font-style: italic;
     opacity: 0.8;
-    padding-left: 42px;
-    margin-bottom: 1px;
+    padding: 0 0 0 42px;
+    margin: 0 0 1px 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -549,16 +589,13 @@
     flex-shrink: 0;
 }
 
-/* Doc summary: set apart at the bottom, in italics, a little warmer than the details. */
-.cst-card .cst-card-summary {
-    margin-top: 6px;
-    padding: 4px 0 0 0;
-    border-top-width: 1px;
-    border-top-color: rgba(225, 230, 245, 0.1);
+.cst-card .cst-summary--card {
+    margin-top: 7px;
+}
+
+.cst-card .cst-summary--card Label {
     font-size: 10px;
-    -unity-font-style: italic;
-    color: rgb(240, 236, 210);
-    white-space: normal;
+    color: rgb(225, 235, 225);
 }
 
 /* Bottom of the map: legend on the left, controls on the right. Left AND right are set so the width is

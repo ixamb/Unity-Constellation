@@ -79,5 +79,21 @@ namespace Constellation.Tests.Tests.Editor
             Assert.AreEqual(("hub", 1, 2), (node.Id, uses, usedBy));
             Assert.IsEmpty(ProblemAnalysis.FindHubs(graph, 4));
         }
+
+        [Test]
+        public void IgnoredLoop_IsReportedAgain_WhenAnotherElementJoins()
+        {
+            DependencyGraph graph = new DependencyGraph();
+            foreach (string id in new[] { "a", "b", "c" })
+                graph.AddOrGetNode(id, $"Assets/{id}.asset", NodeKind.ScriptableObject, null, true);
+            graph.AddEdge("a", "b", EdgeKind.References);
+            graph.AddEdge("b", "a", EdgeKind.References);
+            string key = IgnoredDiagnostic.Cycle(ProblemAnalysis.FindCycles(graph).Single()).key;
+            Assert.AreEqual(key, IgnoredDiagnostic.Cycle(ProblemAnalysis.FindCycles(graph).Single()).key);
+
+            graph.AddEdge("b", "c", EdgeKind.References);
+            graph.AddEdge("c", "a", EdgeKind.References);
+            Assert.AreNotEqual(key, IgnoredDiagnostic.Cycle(ProblemAnalysis.FindCycles(graph).Single()).key);
+        }
     }
 }

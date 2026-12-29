@@ -134,6 +134,9 @@ namespace Constellation.Tests.Tests.Editor
             Assert.AreEqual(100, Get(after, ArchitectureCriterion.Circularity).Score);
             Assert.Less(Get(after, ArchitectureCriterion.GlobalAccess).Score.Value, 100, "the type that goes through it still counts");
             Assert.Greater(after.Score.Value, before.Score.Value);
+            Assert.IsTrue(before.Priorities.Any(p => p.Node.Id == "t00"));
+            Assert.IsTrue(Get(after, ArchitectureCriterion.GlobalAccess).Causes.Any(c => c.Node.Id == "t00"), "it explains the score");
+            Assert.IsFalse(after.Priorities.Any(p => p.Node.Id == "t00"), "its role is accepted: the fix is in what uses it");
 
             Assert.IsTrue(ProblemAnalysis.FindHubs(graph).Any(h => h.node.Id == "t00"));
             Assert.IsFalse(ProblemAnalysis.FindHubs(graph, entryPoints: entryPoints).Any(h => h.node.Id == "t00"));
