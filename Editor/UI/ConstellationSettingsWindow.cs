@@ -167,6 +167,11 @@ namespace Constellation.Editor.UI
             nodeStyle.RegisterValueChangedCallback(evt => ConstellationSettings.NodeStyle = evt.newValue);
             map.Add(nodeStyle);
 
+            PopupField<MapTheme> theme = CreateChoice(Tr("settings.map_theme"), ConstellationSettings.MapTheme, choice => TrEnum(choice));
+            theme.tooltip = Tr("settings.map_theme.tooltip");
+            theme.RegisterValueChangedCallback(evt => ConstellationSettings.MapTheme = evt.newValue);
+            map.Add(theme);
+
             PopupField<HighlightTrigger> highlight = CreateChoice(Tr("settings.highlight"), ConstellationSettings.HighlightTrigger, trigger => TrEnum(trigger));
             highlight.tooltip = Tr("settings.highlight.tooltip");
             highlight.RegisterValueChangedCallback(evt => ConstellationSettings.HighlightTrigger = evt.newValue);
@@ -242,6 +247,7 @@ namespace Constellation.Editor.UI
                     return;
                 }
                 nodeStyle.SetValueWithoutNotify(ConstellationSettings.NodeStyle);
+                theme.SetValueWithoutNotify(ConstellationSettings.MapTheme);
                 highlight.SetValueWithoutNotify(ConstellationSettings.HighlightTrigger);
                 physics.SetValueWithoutNotify(ConstellationSettings.Physics);
                 details.SetValueWithoutNotify(ConstellationSettings.ShowLinkDetails);

@@ -127,12 +127,26 @@ tag.entry_point,entry point
 tag.entry_point.tooltip,What it uses does not count in the architecture grade. Right-click to change it.
 tag.out_of_scope,out of scope
 window.lists.title,Constellation Lists
+view.map.tooltip,"How is the project organized? By folder, assembly or namespace"
+view.constellation.tooltip,What surrounds this element? A graph of its neighbors
+view.links.tooltip,"What does this element use, and what uses it?"
+view.impact.tooltip,What may be affected if I change or delete it?
+view.path.tooltip,How are two elements linked?
+view.diagnostics.tooltip,"What deserves a look? Grade of the architecture, loops, missing references…"
+view.changes.tooltip,What was added or removed since a scan kept as a reference?
+view.unused.tooltip,What does nothing in the project use?
+toolbar.open_lists,Lists
+toolbar.open_lists.tooltip,"Opens the window of the lists: links, impact, path, diagnostics, changes, unused assets"
+toolbar.open_maps,Maps
+toolbar.open_maps.tooltip,"Opens the window of the maps: project map, constellation"
+toolbar.scan.tooltip,Reads the whole project again. Rarely needed: the changes are followed on their own.
+index.menu.tooltip,"What is scanned, and when"
+message.show_selected,Show {0}
+map.search.tooltip,Highlights the elements whose name contains this text
 toolbar.follow_selection,Follow selection
 toolbar.follow_selection.tooltip,Recenter on the asset selected in the Project window (folders are ignored).
 toolbar.include_packages,Include Packages
-toolbar.include_packages.tooltip,Also scan the packages under Packages/.
 toolbar.exclude_plugins,Exclude Plugins
-toolbar.exclude_plugins.tooltip,"Leave the ""Plugins"" (or ""Plugin"") folders out of the scan, wherever they are: their assets are neither read nor shown, and links to them are dropped."
 toolbar.scan,Scan
 toolbar.rescan,Rescan
 toolbar.update,Update ({0})
@@ -141,14 +155,14 @@ export.menu.whole_project,Whole project/{0}
 export.menu.constellation,Current constellation/{0}
 export.menu.copy_mermaid,Current constellation/Copy Mermaid to clipboard
 export.menu.unused,Unused assets (.csv)…
-index.menu,Index
+index.menu,Scan options
 index.menu.auto_update,Update automatically
 index.menu.apply_changes,Apply changes now
-index.menu.full_rescan,Full rescan
 index.menu.delete_cache,Delete cache (Library/Constellation)
 index.delete_cache.confirm,Delete the cached index and saved layouts? The project will need a new scan. Project files are not affected.
 message.not_scanned,The project has not been scanned yet. Click Scan to build the index.
-message.pick_asset,"Pick an asset in the field above, enable Follow selection, or right-click an asset in the Project window > Constellation."
+message.pick_first,"This view shows how two elements are linked. Start with the first one: drop an asset in the field above, or select one in the Project window."
+message.pick_asset,"This view shows one element. Drop an asset in the field above, or select one in the Project window."
 message.not_in_index,This asset is not in the index: it is outside the scanned scope or was created after the last scan.
 status.no_index,No index
 status.cached_scan,cached scan of {0:g} (loaded in {1:0} ms)
@@ -462,6 +476,11 @@ NodeStyle.Boxes,Boxes
 settings.node_style.tooltip,"Circles: a star per asset, its name beside it.
 Boxes: a box per asset in the color of its kind, its name written inside.
 Collapsed folders stay round (their size tells how many assets they hold)."
+settings.map_theme,Map background
+settings.map_theme.tooltip,"Background of the project map and the constellation. Same as Unity: light or dark, like the editor."
+MapTheme.Unity,Same as Unity
+MapTheme.Dark,Dark
+MapTheme.Light,Light
 settings.highlight,Highlight links on
 ProjectPart.Project,Whole project
 ProjectPart.Assembly,Assembly

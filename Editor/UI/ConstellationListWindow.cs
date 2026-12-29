@@ -108,7 +108,8 @@ namespace Constellation.Editor.UI
 
         protected override void UpdateControls(DependencyGraph graph)
         {
-            _pathField.style.display = view == View.Path ? DisplayStyle.Flex : DisplayStyle.None;
+            // The second end is asked for once there is a first one.
+            _pathField.style.display = view == View.Path && graph != null && graph.TryGetNode(targetGuid, out Node _) ? DisplayStyle.Flex : DisplayStyle.None;
             ShowInField(_pathField, GetPathEnd(graph), pathGuid);
             _deleteBar?.RemoveFromHierarchy(); // the unused view puts it back
             _partBar?.RemoveFromHierarchy(); // same for the diagnostics

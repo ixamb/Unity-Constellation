@@ -82,6 +82,25 @@ namespace Constellation.Editor.UI
             }
         }
 
+        /// <summary>Background of the constellation and the project map.</summary>
+        public static MapTheme MapTheme
+        {
+            get
+            {
+                int value = EditorPrefs.GetInt(Key("MapTheme"), (int)MapTheme.Unity);
+                return Enum.IsDefined(typeof(MapTheme), value) ? (MapTheme)value : MapTheme.Unity;
+            }
+            set
+            {
+                if (value == MapTheme)
+                    return;
+                EditorPrefs.SetInt(Key("MapTheme"), (int)value);
+                Changed?.Invoke();
+            }
+        }
+
+        internal static bool IsMapLight => MapTheme == MapTheme.Light || (MapTheme == MapTheme.Unity && !EditorGUIUtility.isProSkin);
+
         /// <summary>Items attract and repel each other; without it they are placed once, on columns, and stay there.</summary>
         public static bool Physics
         {

@@ -128,5 +128,16 @@ namespace Constellation.Tests.Tests.Editor
             layout.Settle(2000);
             AssertNoBoxOverlap(layout.Bodies);
         }
+
+        [Test]
+        public void ClusterNames_AreLeftOut_OnlyWhenTheyCoverSomething()
+        {
+            // Discs of 20 with a name of 60 under each: far apart, then one whose name runs over the next disc or name.
+            (UnityEngine.Rect, UnityEngine.Rect) At(float x, float y) => (new(x - 30f, y + 14f, 60f, 14f), new(x - 10f, y - 10f, 20f, 20f));
+            CollectionAssert.AreEqual(new[] { 0, 1 }, MapModelBuilder.PickNames(new[] { At(0f, 0f), At(100f, 0f) }, new UnityEngine.Rect[0]));
+            CollectionAssert.AreEqual(new[] { 0 }, MapModelBuilder.PickNames(new[] { At(0f, 0f), At(40f, 0f) }, new UnityEngine.Rect[0]));
+            CollectionAssert.AreEqual(new[] { 1 }, MapModelBuilder.PickNames(new[] { At(0f, 0f), At(0f, 20f) }, new UnityEngine.Rect[0]));
+            CollectionAssert.IsEmpty(MapModelBuilder.PickNames(new[] { At(0f, 0f) }, new[] { new UnityEngine.Rect(20f, 20f, 50f, 5f) }));
+        }
     }
 }

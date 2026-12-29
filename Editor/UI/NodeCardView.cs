@@ -12,8 +12,8 @@ namespace Constellation.Editor.UI
     /// </summary>
     public sealed class NodeCardView : VisualElement
     {
-        private static readonly Color InBuildColor = new Color32(126, 211, 150, 255);
-        private static readonly Color NotInBuildColor = new(0.75f, 0.78f, 0.85f, 1f);
+        private static Color InBuildColor => ConstellationPalette.ForMap(new Color32(126, 211, 150, 255));
+        private static Color NotInBuildColor => ConstellationPalette.ForMap(new Color(0.75f, 0.78f, 0.85f, 1f));
 
         private string _shownId;
 
@@ -40,7 +40,7 @@ namespace Constellation.Editor.UI
             {
                 Label chip = Text(tag, "cst-card-tag");
                 chip.style.backgroundColor = new Color(item.Color.r, item.Color.g, item.Color.b, 0.28f);
-                chip.style.color = Color.Lerp(item.Color, Color.white, 0.65f);
+                chip.style.color = Color.Lerp(item.Color, ConstellationPalette.Ink, 0.65f);
                 header.Add(chip);
             }
             if (card.IsCenter)

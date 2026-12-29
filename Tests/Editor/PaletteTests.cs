@@ -22,6 +22,27 @@ namespace Constellation.Tests.Tests.Editor
         }
 
         [Test]
+        public void LightMap_KeepsColorsReadableAndApart()
+        {
+            Color dark = ConstellationPalette.GetNodeColor(NodeKind.Prefab);
+            ConstellationPalette.IsLight = true;
+            try
+            {
+                Assert.AreNotEqual(dark, ConstellationPalette.GetNodeColor(NodeKind.Prefab));
+                List<Color> links = AllKinds.Select(k => ConstellationPalette.ForMap(ConstellationPalette.GetKindColor(k))).ToList();
+                List<Color> nodes = Enum.GetValues(typeof(NodeKind)).Cast<NodeKind>().Select(ConstellationPalette.GetNodeColor).ToList();
+                foreach (Color color in links.Concat(nodes).Append(ConstellationPalette.Highlight).Append(ConstellationPalette.Selection))
+                    Assert.GreaterOrEqual(ConstellationPalette.GetContrast(color, ConstellationPalette.Background), 4.5f, color.ToString());
+                Assert.AreEqual(links.Count, links.Select(c => (Color32)c).Distinct().Count(), "two link kinds share a color");
+            }
+            finally
+            {
+                ConstellationPalette.IsLight = false;
+            }
+            Assert.AreEqual(dark, ConstellationPalette.GetNodeColor(NodeKind.Prefab));
+        }
+
+        [Test]
         public void Split_IsOrderedMostSpecificFirst()
         {
             List<EdgeKind> kinds = ConstellationPalette.Split(EdgeKind.References | EdgeKind.PrefabInstance | EdgeKind.UsesScript).ToList();

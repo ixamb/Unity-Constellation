@@ -127,12 +127,26 @@ tag.entry_point,point d'entrée
 tag.entry_point.tooltip,Ce qu'il utilise ne compte pas dans la note d'architecture. Clic droit pour changer.
 tag.out_of_scope,hors périmètre
 window.lists.title,Listes Constellation
+view.map.tooltip,"Comment le projet est-il organisé ? Par dossier, assembly ou namespace"
+view.constellation.tooltip,Qu'y a-t-il autour de cet élément ? Un graphe de ses voisins
+view.links.tooltip,"Qu'est-ce que cet élément utilise, et qu'est-ce qui l'utilise ?"
+view.impact.tooltip,Qu'est-ce qui peut être touché si je le modifie ou le supprime ?
+view.path.tooltip,Comment deux éléments sont-ils reliés ?
+view.diagnostics.tooltip,"Qu'est-ce qui mérite un coup d'œil ? Note d'architecture, boucles, références manquantes…"
+view.changes.tooltip,Qu'est-ce qui a été ajouté ou supprimé depuis un scan gardé comme référence ?
+view.unused.tooltip,Qu'est-ce que rien n'utilise dans le projet ?
+toolbar.open_lists,Listes
+toolbar.open_lists.tooltip,"Ouvre la fenêtre des listes : liens, impact, chemin, diagnostics, changements, éléments inutilisés"
+toolbar.open_maps,Cartes
+toolbar.open_maps.tooltip,"Ouvre la fenêtre des cartes : carte du projet, constellation"
+toolbar.scan.tooltip,Relit tout le projet. Rarement nécessaire : les changements sont suivis tout seuls.
+index.menu.tooltip,"Ce qui est scanné, et quand"
+message.show_selected,Afficher {0}
+map.search.tooltip,Met en valeur les éléments dont le nom contient ce texte
 toolbar.follow_selection,Suivre la sélection
 toolbar.follow_selection.tooltip,Recentre sur l'asset sélectionné dans la fenêtre Project (les dossiers sont ignorés).
 toolbar.include_packages,Inclure les packages
-toolbar.include_packages.tooltip,Scanne aussi les packages du dossier Packages/.
 toolbar.exclude_plugins,Exclure Plugins
-toolbar.exclude_plugins.tooltip,"Laisse les dossiers « Plugins » (ou « Plugin ») hors du scan, où qu'ils soient : leurs assets ne sont ni lus ni affichés, et les liens vers eux sont ignorés."
 toolbar.scan,Scanner
 toolbar.rescan,Rescanner
 toolbar.update,Mettre à jour ({0})
@@ -141,14 +155,14 @@ export.menu.whole_project,Projet entier/{0}
 export.menu.constellation,Constellation affichée/{0}
 export.menu.copy_mermaid,Constellation affichée/Copier en Mermaid
 export.menu.unused,Éléments inutilisés (.csv)…
-index.menu,Index
+index.menu,Options du scan
 index.menu.auto_update,Mettre à jour automatiquement
 index.menu.apply_changes,Appliquer les changements
-index.menu.full_rescan,Rescan complet
 index.menu.delete_cache,Supprimer le cache
 index.delete_cache.confirm,Supprimer l'index en cache et les dispositions enregistrées ? Le projet devra être scanné de nouveau. Les fichiers du projet ne sont pas touchés.
 message.not_scanned,Le projet n'a pas encore été scanné. Clique sur Scanner pour construire l'index.
-message.pick_asset,"Choisis un asset dans le champ ci-dessus, active Suivre la sélection, ou fais un clic droit sur un asset dans la fenêtre Project > Constellation."
+message.pick_first,"Cette vue montre comment deux éléments sont reliés. Commence par le premier : glisse un asset dans le champ ci-dessus, ou sélectionnes-en un dans la fenêtre Project."
+message.pick_asset,"Cette vue montre un seul élément. Glisse un asset dans le champ ci-dessus, ou sélectionnes-en un dans la fenêtre Project."
 message.not_in_index,Cet asset n'est pas dans l'index : il est hors du périmètre scanné ou a été créé après le dernier scan.
 status.no_index,Aucun index
 status.cached_scan,scan en cache du {0:g} (chargé en {1:0} ms)
@@ -462,6 +476,11 @@ NodeStyle.Boxes,Encadrés
 settings.node_style.tooltip,"Ronds : une étoile par asset, son nom à côté.
 Encadrés : un cadre par asset, de la couleur de son type, avec son nom à l'intérieur.
 Les dossiers repliés restent ronds (leur taille indique combien d'assets ils contiennent)."
+settings.map_theme,Fond des cartes
+settings.map_theme.tooltip,"Fond de la carte du projet et de la constellation. Comme Unity : clair ou sombre, comme l'éditeur."
+MapTheme.Unity,Comme Unity
+MapTheme.Dark,Sombre
+MapTheme.Light,Clair
 settings.highlight,Mettre les liens en valeur au
 ProjectPart.Project,Projet entier
 ProjectPart.Assembly,Assembly

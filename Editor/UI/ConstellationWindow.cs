@@ -384,6 +384,7 @@ namespace Constellation.Editor.UI
 
         private void ShowGraph(bool show)
         {
+            _graphToolbar.style.display = show ? DisplayStyle.Flex : DisplayStyle.None; // its options act on the graph only
             _graphView.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             _content.style.display = show ? DisplayStyle.None : DisplayStyle.Flex;
         }
@@ -451,7 +452,7 @@ namespace Constellation.Editor.UI
                     return;
                 Vector2 origin = rect.center - new Vector2(size, size) * 0.5f;
                 Painter2D painter = context.painter2D;
-                painter.strokeColor = new Color(0.88f, 0.9f, 0.96f, 0.95f);
+                painter.strokeColor = ConstellationPalette.ForMap(new Color(0.88f, 0.9f, 0.96f, 0.95f));
                 painter.fillColor = painter.strokeColor;
                 painter.lineWidth = 1.3f;
                 painter.lineCap = LineCap.Round;
@@ -565,7 +566,7 @@ namespace Constellation.Editor.UI
             }
             toolbar.Add(kindsMenu);
 
-            ToolbarSearchField searchField = new() { value = graphSearch };
+            ToolbarSearchField searchField = new() { value = graphSearch, tooltip = Tr("map.search.tooltip") };
             searchField.AddToClassList("cst-graph-search");
             searchField.RegisterValueChangedCallback(evt =>
             {

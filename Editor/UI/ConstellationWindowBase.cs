@@ -34,17 +34,17 @@ namespace Constellation.Editor.UI
             Changes,
         }
 
-        /// <summary>In the order of the view menus.</summary>
-        private static readonly (View view, string label)[] Views =
+        /// <summary>In the order of the tabs.</summary>
+        private static readonly (View view, string label, string tooltip)[] Views =
         {
-            (View.Map, "view.map"),
-            (View.Constellation, "view.constellation"),
-            (View.Links, "view.links"),
-            (View.Impact, "view.impact"),
-            (View.Path, "view.path"),
-            (View.Diagnostics, "view.diagnostics"),
-            (View.Changes, "view.changes"),
-            (View.Unused, "view.unused"),
+            (View.Map, "view.map", "view.map.tooltip"),
+            (View.Constellation, "view.constellation", "view.constellation.tooltip"),
+            (View.Links, "view.links", "view.links.tooltip"),
+            (View.Impact, "view.impact", "view.impact.tooltip"),
+            (View.Path, "view.path", "view.path.tooltip"),
+            (View.Diagnostics, "view.diagnostics", "view.diagnostics.tooltip"),
+            (View.Changes, "view.changes", "view.changes.tooltip"),
+            (View.Unused, "view.unused", "view.unused.tooltip"),
         };
 
         /// <summary>
@@ -93,17 +93,17 @@ namespace Constellation.Editor.UI
         private ScriptAssemblies _scriptAssemblies;
         private int _scriptAssembliesRevision = -1;
 
-        private ToolbarMenu _viewMenu;
+        private readonly List<(View view, ToolbarButton button)> _tabs = new();
+        private Toolbar _targetBar;
         private ObjectField _targetField;
         private Toggle _followToggle;
-        private Toggle _packagesToggle;
-        private Toggle _pluginsToggle;
         private ToolbarButton _scanButton;
         private ToolbarButton _updateButton;
         private HelpBox _staleBox;
         private HelpBox _binaryBox;
         protected ScrollView _content;
         private string _shownLanguage;
+        private bool _shownDark;
         private Label _statusLabel;
 
         private ScanScope CurrentScope => ScanScopes.WithPluginsExcluded(
@@ -251,9 +251,18 @@ namespace Constellation.Editor.UI
         private void UpdateTitle() => titleContent = new GUIContent(Title, AssetDatabase.LoadAssetAtPath<Texture2D>(
                 $"{IconFolder}/{(EditorGUIUtility.isProSkin ? "d_" : string.Empty)}Constellation.png"));
 
+        /// <summary>Unity does not tell when its theme changes: looked at a few times a second.</summary>
+        private void OnInspectorUpdate()
+        {
+            if (_content == null || _shownDark == EditorGUIUtility.isProSkin)
+                return;
+            UpdateTitle();
+            RebuildGUI();
+        }
+
         protected virtual void OnSettingsChanged()
         {
-            if (_content != null && _shownLanguage != Localization.Current)
+            if (_content != null && (_shownLanguage != Localization.Current || ConstellationPalette.IsLight != ConstellationSettings.IsMapLight))
                 RebuildGUI();
             else
                 Refresh();
@@ -279,6 +288,8 @@ namespace Constellation.Editor.UI
 
         protected void OnSelectionChange()
         {
+            if (IsCentered(view) && string.IsNullOrEmpty(targetGuid))
+                Refresh(); // offers to show what is selected
             if (!followSelection || !IsCentered(view))
                 return;
             string path = AssetDatabase.GetAssetPath(Selection.activeObject);
@@ -292,20 +303,42 @@ namespace Constellation.Editor.UI
         protected void CreateGUI()
         {
             _shownLanguage = Localization.Current;
+            _shownDark = EditorGUIUtility.isProSkin;
+            ConstellationPalette.IsLight = ConstellationSettings.IsMapLight;
             StyleSheet styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>(StyleSheetPath);
             if (styleSheet != null)
                 rootVisualElement.styleSheets.Add(styleSheet);
             rootVisualElement.AddToClassList("cst-root");
 
-            Toolbar toolbar = new();
-            _viewMenu = new ToolbarMenu();
-            foreach ((View item, string label) in Views.Where(v => IsMap(v.view) == ShowsMaps))
+            // First row: every view of the window, then what acts on the whole project.
+            Toolbar tabs = new();
+            tabs.AddToClassList("cst-toolbar");
+            _tabs.Clear();
+            foreach ((View item, string label, string tooltip) in Views.Where(v => IsMap(v.view) == ShowsMaps))
             {
-                _viewMenu.menu.AppendAction(Tr(label), _ => SetView(item),
-                    _ => view == item ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+                ToolbarButton tab = new(() => SetView(item)) { text = Tr(label), tooltip = Tr(tooltip) };
+                tab.AddToClassList("cst-tab");
+                tabs.Add(tab);
+                _tabs.Add((item, tab));
             }
-            toolbar.Add(_viewMenu);
+            tabs.Add(new VisualElement { style = { flexGrow = 1 } }); // pushes the rest to the right end
+            tabs.Add(new ToolbarButton(() => OpenWindowOf(ShowsMaps ? View.Links : View.Map))
+            {
+                text = (ShowsMaps ? Tr("toolbar.open_lists") : Tr("toolbar.open_maps")) + " ↗",
+                tooltip = ShowsMaps ? Tr("toolbar.open_lists.tooltip") : Tr("toolbar.open_maps.tooltip"),
+            });
+            tabs.Add(CreateExportMenu());
+            _updateButton = new ToolbarButton(() => ConstellationIndex.ApplyPendingChanges());
+            tabs.Add(_updateButton);
+            _scanButton = new ToolbarButton(() => ConstellationIndex.Rebuild(CurrentScope)) { tooltip = Tr("toolbar.scan.tooltip") };
+            tabs.Add(_scanButton);
+            tabs.Add(CreateIndexMenu());
+            tabs.Add(CreateSettingsButton());
+            rootVisualElement.Add(tabs);
 
+            // Second row: the element shown, in the views about one.
+            _targetBar = new Toolbar();
+            _targetBar.AddToClassList("cst-toolbar");
             _targetField = new ObjectField { objectType = typeof(Object), allowSceneObjects = false };
             _targetField.AddToClassList("cst-toolbar-target");
             _targetField.RegisterValueChangedCallback(evt =>
@@ -313,10 +346,8 @@ namespace Constellation.Editor.UI
                 string path = AssetDatabase.GetAssetPath(evt.newValue);
                 FocusOn(string.IsNullOrEmpty(path) ? null : AssetDatabase.AssetPathToGUID(path), scanIfNeeded: false);
             });
-            toolbar.Add(_targetField);
-
-            AddToolbarFields(toolbar);
-
+            _targetBar.Add(_targetField);
+            AddToolbarFields(_targetBar);
             _followToggle = new Toggle
             {
                 text = Tr("toolbar.follow_selection"),
@@ -324,53 +355,9 @@ namespace Constellation.Editor.UI
                 tooltip = Tr("toolbar.follow_selection.tooltip"),
             };
             _followToggle.AddToClassList("cst-toolbar-checkbox");
-            _followToggle.RegisterValueChangedCallback(evt =>
-            {
-                followSelection = evt.newValue;
-                SavePreferences();
-                if (followSelection)
-                    OnSelectionChange();
-            });
-            toolbar.Add(_followToggle);
-
-            // Scan settings are real checkboxes (not toolbar push buttons): they change what is read, not the view.
-            _packagesToggle = new Toggle
-            {
-                text = Tr("toolbar.include_packages"),
-                tooltip = Tr("toolbar.include_packages.tooltip"),
-                value = includePackages,
-            };
-            _packagesToggle.AddToClassList("cst-toolbar-checkbox");
-            _pluginsToggle = new Toggle
-            {
-                text = Tr("toolbar.exclude_plugins"),
-                tooltip = Tr("toolbar.exclude_plugins.tooltip"),
-                value = excludePlugins,
-            };
-            _pluginsToggle.AddToClassList("cst-toolbar-checkbox");
-
-            _packagesToggle.RegisterValueChangedCallback(evt =>
-            {
-                includePackages = evt.newValue;
-                OnScopeChanged();
-            });
-            _pluginsToggle.RegisterValueChangedCallback(evt =>
-            {
-                excludePlugins = evt.newValue;
-                OnScopeChanged();
-            });
-            toolbar.Add(_packagesToggle);
-            toolbar.Add(_pluginsToggle);
-            toolbar.Add(CreateExportMenu());
-
-            _updateButton = new ToolbarButton(() => ConstellationIndex.ApplyPendingChanges());
-            toolbar.Add(_updateButton);
-            _scanButton = new ToolbarButton(() => ConstellationIndex.Rebuild(CurrentScope));
-            toolbar.Add(_scanButton);
-            toolbar.Add(CreateIndexMenu());
-            toolbar.Add(new VisualElement { style = { flexGrow = 1 } }); // pushes the gear to the right end
-            toolbar.Add(CreateSettingsButton());
-            rootVisualElement.Add(toolbar);
+            _followToggle.RegisterValueChangedCallback(evt => SetFollowSelection(evt.newValue));
+            _targetBar.Add(_followToggle);
+            rootVisualElement.Add(_targetBar);
 
             _staleBox = new HelpBox(string.Empty, HelpBoxMessageType.Warning);
             rootVisualElement.Add(_staleBox);
@@ -389,16 +376,28 @@ namespace Constellation.Editor.UI
             rootVisualElement.Add(_statusLabel);
 
             Refresh();
-            return;
+        }
 
-            // Changing the scope rescans right away (if the project was already scanned). If the user cancels
-            // the scan, the refresh sets the checkboxes back to the scope of the index actually shown.
-            void OnScopeChanged()
-            {
-                if (ConstellationIndex.Graph != null && ConstellationIndex.Scope != CurrentScope)
-                    ConstellationIndex.Rebuild(CurrentScope);
-                Refresh();
-            }
+        private void SetFollowSelection(bool follow)
+        {
+            followSelection = follow;
+            _followToggle.SetValueWithoutNotify(follow);
+            SavePreferences();
+            if (follow)
+                OnSelectionChange();
+        }
+
+        /// <summary>
+        /// Changing the scope rescans right away (if the project was already scanned). If the user cancels the scan, the
+        /// refresh goes back to the scope of the index actually shown.
+        /// </summary>
+        private void SetScope(bool packages, bool noPlugins)
+        {
+            includePackages = packages;
+            excludePlugins = noPlugins;
+            if (ConstellationIndex.Graph != null && ConstellationIndex.Scope != CurrentScope)
+                ConstellationIndex.Rebuild(CurrentScope);
+            Refresh();
         }
 
         /// <summary>The saved preferences, brought up to date; the defaults if there are none or they are unreadable.</summary>
@@ -469,16 +468,14 @@ namespace Constellation.Editor.UI
                 // The index is shared: the other window may have scanned with other options.
                 includePackages = ScanScopes.GetBase(ConstellationIndex.Scope) == ScanScope.AssetsAndPackages;
                 excludePlugins = ScanScopes.ExcludesPlugins(ConstellationIndex.Scope);
-                _packagesToggle.SetValueWithoutNotify(includePackages);
-                _pluginsToggle.SetValueWithoutNotify(excludePlugins);
             }
             SavePreferences(); // every filter or option change ends with a refresh
 
             _scanButton.text = graph == null ? Tr("toolbar.scan") : Tr("toolbar.rescan");
             UpdateStatus(graph);
-            _viewMenu.text = Tr(Views.First(v => v.view == view).label);
-            _targetField.style.display = IsCentered(view) ? DisplayStyle.Flex : DisplayStyle.None;
-            _followToggle.style.display = _targetField.style.display; // only the views centered on an asset follow it
+            foreach ((View item, ToolbarButton button) in _tabs)
+                button.EnableInClassList("cst-tab--on", item == view);
+            _targetBar.style.display = IsCentered(view) ? DisplayStyle.Flex : DisplayStyle.None;
             UpdateControls(graph);
 
             Node target = null;
@@ -489,11 +486,16 @@ namespace Constellation.Editor.UI
             if (graph == null)
             {
                 AddMessage(Tr("message.not_scanned"));
+                AddAction(Tr("toolbar.scan"), () => ConstellationIndex.Rebuild(CurrentScope));
                 return;
             }
             if (IsCentered(view) && string.IsNullOrEmpty(targetGuid))
             {
-                AddMessage(Tr("message.pick_asset"));
+                AddMessage(view == View.Path ? Tr("message.pick_first") : Tr("message.pick_asset"));
+                if (IsAssetSelected())
+                    AddAction(Tr("message.show_selected", Selection.activeObject.name), () => OpenViewOfSelection(view));
+                if (!followSelection)
+                    AddAction(Tr("toolbar.follow_selection"), () => SetFollowSelection(true));
                 return;
             }
             if (IsCentered(view) && target == null)
@@ -542,14 +544,18 @@ namespace Constellation.Editor.UI
 
         private ToolbarMenu CreateIndexMenu()
         {
-            ToolbarMenu menu = new() { text = Tr("index.menu") };
+            ToolbarMenu menu = new() { text = Tr("index.menu"), tooltip = Tr("index.menu.tooltip") };
             menu.menu.AppendAction(Tr("index.menu.auto_update"), _ => ConstellationIndex.AutoUpdate = !ConstellationIndex.AutoUpdate,
                 _ => ConstellationIndex.AutoUpdate ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             menu.menu.AppendAction(Tr("index.menu.apply_changes"), _ => ConstellationIndex.ApplyPendingChanges(),
                 _ => ConstellationIndex.PendingChangeCount > 0 && ConstellationIndex.RescanReason == null
                     ? DropdownMenuAction.Status.Normal
                     : DropdownMenuAction.Status.Disabled);
-            menu.menu.AppendAction(Tr("index.menu.full_rescan"), _ => ConstellationIndex.Rebuild(CurrentScope));
+            menu.menu.AppendSeparator();
+            menu.menu.AppendAction(Tr("toolbar.include_packages"), _ => SetScope(!includePackages, excludePlugins),
+                _ => includePackages ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+            menu.menu.AppendAction(Tr("toolbar.exclude_plugins"), _ => SetScope(includePackages, !excludePlugins),
+                _ => excludePlugins ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
             menu.menu.AppendSeparator();
             AddIndexActions(menu.menu);
             menu.menu.AppendAction(Tr("index.menu.delete_cache"), _ =>
@@ -610,6 +616,14 @@ namespace Constellation.Editor.UI
             Label label = new(message);
             label.AddToClassList("cst-message");
             _content.Add(label);
+        }
+
+        /// <summary>A button under a message, to do what it says.</summary>
+        private void AddAction(string text, System.Action action)
+        {
+            Button button = new(action) { text = text, enableRichText = false };
+            button.AddToClassList("cst-message-action");
+            _content.Add(button);
         }
 
         protected static void Ping(Node node)

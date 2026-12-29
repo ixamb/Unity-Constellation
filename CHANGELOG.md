@@ -2,6 +2,19 @@
 
 Versions without an entry were intermediate steps, included in the next one listed.
 
+## [1.48.0] - 2026-12-29
+
+- Changed: the views are tabs, with what each one answers in its tooltip, instead of a menu. Each window has a button to
+  open the other.
+- Changed: **Include Packages** and **Exclude Plugins** moved to the **Scan options** menu (formerly **Index**).
+- Added: an empty view offers a button to show the selected asset, or to scan.
+- Changed: the options of the constellation, and the second field of the path, are hidden until an element is chosen.
+- Added: a light version of the maps, with adapted colors. They follow the theme of Unity, unless **Map background** (settings)
+  forces dark or light.
+- Fixed: open windows kept some colors and icons of the former theme when the theme of Unity changed.
+- Fixed: zoomed out, most clusters of the project map had no name. A name is now left out only when it would cover another.
+- Fixed: in a narrow window, the toolbar and the texts of the map no longer cover each other.
+
 ## [1.47.0] - 2026-12-29
 
 - Changed: in the grade, static members count as **global access** only when their class keeps static state. Extension

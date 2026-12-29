@@ -5,6 +5,15 @@ using UnityEngine;
 
 namespace Constellation.Editor.UI
 {
+    /// <summary>Background of the maps (values are saved: keep them).</summary>
+    public enum MapTheme
+    {
+        /// <summary>Light or dark like the editor (the default).</summary>
+        Unity = 0,
+        Dark = 1,
+        Light = 2,
+    }
+
     /// <summary>What brings out an item's direct links on the map (values are saved: keep them).</summary>
     public enum HighlightTrigger
     {

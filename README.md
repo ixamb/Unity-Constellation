@@ -42,11 +42,13 @@ The index then follows your changes. When a full scan is needed, the window says
 | **Changes** | What was added, removed or moved since a scan I kept as a reference? |
 | **Unused assets** | What can no root of the project reach (scenes in build, Resources, Addressables…)? |
 
-The project map and the constellation share one window; the lists have their own. Switch views with the first menu of each
-window. The gear opens the settings of that window; **Window > Constellation > Settings** has them all. Under **General**, choose the language: English (default) or French. The **?** button at the bottom right of the maps lists their controls.
+The project map and the constellation share one window; the lists have their own. The tabs at the top of each
+window switch between its views, and **Lists ↗** / **Maps ↗** opens the other window. **Scan options** chooses what is scanned:
+packages, `Plugins` folders. The gear opens the settings of that window; **Window > Constellation > Settings** has them all. Under **General**, choose the language: English (default) or French. The **?** button at the bottom right of the maps lists their controls.
 
 ### Reading the maps
 
+- The maps are light or dark like the editor. **Map background**, in the settings, forces one or the other.
 - Each class, interface, struct, record, enum or delegate is an element of its own, with its own shape. The legend at the
   bottom left names the shapes and link colors on screen.
 - On the map grouped by folder, folders that hold an `.asmdef` have a dashed orange outline and a badge.

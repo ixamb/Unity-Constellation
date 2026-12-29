@@ -93,6 +93,7 @@ namespace Constellation.Editor.UI
             focusable = true;
             style.flexGrow = 1;
             style.overflow = Overflow.Hidden;
+            EnableInClassList("cst-graph--light", ConstellationPalette.IsLight);
             style.backgroundColor = ConstellationPalette.Background;
             generateVisualContent += Draw;
 
@@ -151,6 +152,7 @@ namespace Constellation.Editor.UI
             RegisterCallback<KeyDownEvent>(OnKeyDown);
             RegisterCallback<GeometryChangedEvent>(_ =>
             {
+                EnableInClassList("cst-graph--narrow", contentRect.width < 760f);
                 if (_frameWhenSized && contentRect.width > 1f && contentRect.height > 1f)
                 {
                     _frameWhenSized = false;
@@ -272,7 +274,7 @@ namespace Constellation.Editor.UI
                     label.EnableInClassList("cst-graph-label--cluster", item.IsCluster);
                     label.EnableInClassList("cst-graph-label--center", item.IsCenter);
                     label.EnableInClassList("cst-graph-label--boxed", IsBoxed(item));
-                    label.style.color = IsBoxed(item) ? Color.Lerp(item.Color, Color.white, 0.55f) : item.Color;
+                    label.style.color = IsBoxed(item) ? Color.Lerp(item.Color, ConstellationPalette.Ink, 0.55f) : item.Color;
                     if (item.Assembly != null)
                     {
                         // A collapsed assembly folder: the same badge as on the tab of its zone.
@@ -285,7 +287,7 @@ namespace Constellation.Editor.UI
                         Label letter = new(CodeTypeGlyph.GetLetter(item.Node.CodeType)) { pickingMode = PickingMode.Ignore };
                         letter.AddToClassList("cst-graph-kind-letter");
                         letter.EnableInClassList("cst-graph-kind-letter--abstract", (item.Node.CodeTraits & CodeTypeTraits.Abstract) != 0);
-                        letter.style.color = Color.Lerp(item.Color, Color.white, 0.75f);
+                        letter.style.color = Color.Lerp(item.Color, ConstellationPalette.Ink, 0.75f);
                         _labelLayer.Add(letter);
                         _kindLetters[item.Id] = letter;
                     }
@@ -1064,7 +1066,9 @@ namespace Constellation.Editor.UI
                 uint hash = ForceLayout.StableHash("bg" + i);
                 float x = Mathf.Repeat((hash & 0xFFFF) / 65535f * size.x + _pan.x * 0.15f, size.x);
                 float y = Mathf.Repeat((hash >> 16) / 65535f * size.y + _pan.y * 0.15f, size.y);
-                painter.fillColor = new Color(1f, 1f, 1f, 0.08f + (hash % 5) * 0.04f);
+                Color star = ConstellationPalette.Ink;
+                star.a = 0.08f + (hash % 5) * 0.04f;
+                painter.fillColor = star;
                 Circle(painter, new Vector2(x, y), 0.4f + (hash % 7) * 0.15f);
                 painter.Fill();
             }
@@ -1083,7 +1087,8 @@ namespace Constellation.Editor.UI
             bool touchesHover = _hoveredLink != null
                 ? link == _hoveredLink
                 : onPath || (_hoveredId != null && (link.From == _hoveredId || link.To == _hoveredId));
-            float lineAlpha = !IsFocused ? 0.45f : touchesHover ? 0.95f : 0.06f;
+            float restAlpha = ConstellationPalette.IsLight ? 0.8f : 0.45f; // thin pale lines lose their hue on white
+            float lineAlpha = !IsFocused ? restAlpha : touchesHover ? 0.95f : 0.06f;
             float arrowAlpha = !IsFocused ? 0.85f : touchesHover ? 1f : 0.08f;
 
             // One strand per kind of link, side by side, each in the color of its kind.
@@ -1103,9 +1108,9 @@ namespace Constellation.Editor.UI
             else
             {
                 foreach (EdgeKind kind in ConstellationPalette.Split(link.Kinds & _model.VisibleKinds))
-                    strands.Add(ConstellationPalette.GetKindColor(kind));
+                    strands.Add(ConstellationPalette.ForMap(ConstellationPalette.GetKindColor(kind)));
                 if (strands.Count == 0)
-                    strands.Add(ConstellationPalette.GetEdgeColor(link.Kinds));
+                    strands.Add(ConstellationPalette.ForMap(ConstellationPalette.GetEdgeColor(link.Kinds)));
             }
 
             float width = link.Declared
@@ -1346,7 +1351,7 @@ namespace Constellation.Editor.UI
         private float GetKindBadgeWidth() => MapModelBuilder.KindBadgeWidth * BoxScale;
 
         /// <summary>Gray dashes around an asset that a player build does not include.</summary>
-        private static Color NotInBuildColor => new(0.75f, 0.78f, 0.85f, 1f);
+        private static Color NotInBuildColor => ConstellationPalette.ForMap(new Color(0.75f, 0.78f, 0.85f, 1f));
 
         private static void DashedCircle(Painter2D painter, Vector2 center, float radius, Color color, float lineWidth)
         {
@@ -1517,6 +1522,8 @@ namespace Constellation.Editor.UI
             }
 
             bool showAllStars = _zoom >= (IsStatic ? StaticLayout.MinNameZoom : 1.25f) || _items.Count <= 25;
+            // Zoomed out, names are wider than the room kept for them.
+            HashSet<string> namedClusters = IsStatic && !IsFocused && _zoom < StaticLayout.MinNameZoom ? PickClusterNames(showAllStars) : null;
             foreach (ForceLayout.Body body in _simulation.Bodies)
             {
                 MapItem item = _items[body.Id];
@@ -1566,9 +1573,7 @@ namespace Constellation.Editor.UI
                 bool visible = item.IsCluster
                     ? GetScreenRadius(item) >= 10f || _hoveredId == item.Id
                     : showAllStars || item.IsCenter || MatchesSearch(item) || (IsFocused && highlighted);
-                // Zoomed out, a name wider than its cluster would run over its neighbors.
-                if (IsStatic && item.IsCluster && !IsFocused && _zoom < StaticLayout.MinNameZoom
-                    && item.Label.Length * 6.4f > GetScreenRadius(item) * 2.5f)
+                if (namedClusters != null && item.IsCluster && !namedClusters.Contains(item.Id))
                     visible = false;
                 if (item.IsCluster && _hoveredLink != null && highlighted)
                     visible = true;
@@ -1583,10 +1588,9 @@ namespace Constellation.Editor.UI
                 float radius = GetScreenRadius(item);
                 if (item.IsCluster)
                 {
-                    // Centered under the nebula; the width is estimated, Unity lays the text out later.
-                    label.style.left = position.x - item.Label.Length * 3.2f
-                        - MapModelBuilder.GetAssemblyBadgeRoom(item.AssemblyBadge) * 0.5f;
-                    label.style.top = position.y + radius + 4f;
+                    Rect name = GetClusterNameRect(body, item);
+                    label.style.left = name.x;
+                    label.style.top = name.y;
                 }
                 else
                 {
@@ -1597,6 +1601,34 @@ namespace Constellation.Editor.UI
                         label.style.translate = new Translate(Length.Percent(-100f), 0f);
                 }
             }
+        }
+
+        /// <summary>Centered under the nebula; the width is estimated, Unity lays the text out later.</summary>
+        private Rect GetClusterNameRect(ForceLayout.Body body, MapItem item)
+        {
+            Vector2 position = ToScreen(body);
+            float width = item.Label.Length * 6.4f + MapModelBuilder.GetAssemblyBadgeRoom(item.AssemblyBadge);
+            return new Rect(position.x - width * 0.5f, position.y + GetScreenRadius(item) + 4f, width, 14f);
+        }
+
+        /// <summary>The clusters whose name fits without covering another, those off screen included: panning changes nothing.</summary>
+        private HashSet<string> PickClusterNames(bool starsAreNamed)
+        {
+            const int MaxNames = 300; // more would not be readable, nor quick to compare
+            List<Rect> taken = new();
+            if (starsAreNamed)
+            {
+                foreach (ForceLayout.Body body in _simulation.Bodies.Where(b => !_items[b.Id].IsCluster))
+                {
+                    Rect bounds = GetScreenBounds(body);
+                    float room = IsBoxed(_items[body.Id]) ? 0f : _items[body.Id].Label.Length * 6.4f;
+                    taken.Add(new Rect(bounds.x - (_items[body.Id].NameRoom < 0f ? room : 0f), bounds.y, bounds.width + room, bounds.height));
+                }
+            }
+            List<ForceLayout.Body> clusters = _simulation.Bodies.Where(b => _items[b.Id].IsCluster && GetScreenRadius(_items[b.Id]) >= 10f)
+                .OrderByDescending(b => _items[b.Id].Radius).ThenBy(b => b.Id, StringComparer.Ordinal).Take(MaxNames).ToList();
+            return new HashSet<string>(MapModelBuilder.PickNames(
+                clusters.Select(b => (GetClusterNameRect(b, _items[b.Id]), GetScreenBounds(b))).ToList(), taken).Select(i => clusters[i].Id));
         }
 
         /// <summary>"+12" at the top right of an item: links the view does not show.</summary>
@@ -1792,7 +1824,7 @@ namespace Constellation.Editor.UI
             VisualElement linksRow = new();
             linksRow.AddToClassList("cst-graph-legend-row");
             foreach (EdgeKind kind in ConstellationPalette.Split(present))
-                linksRow.Add(CreateLinkEntry(ConstellationPalette.GetKindColor(kind), ConstellationPalette.GetKindLabel(kind)));
+                linksRow.Add(CreateLinkEntry(ConstellationPalette.ForMap(ConstellationPalette.GetKindColor(kind)), ConstellationPalette.GetKindLabel(kind)));
             if (declared)
                 linksRow.Add(CreateLinkEntry(ConstellationPalette.Assembly, Tr("legend.declared_unused")));
             if (_model.Links.Any(l => l.BreaksRule))

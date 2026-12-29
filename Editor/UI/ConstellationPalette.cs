@@ -27,23 +27,67 @@ namespace Constellation.Editor.UI
     /// <summary>Colors and groupings shared by the constellation view and its legend.</summary>
     public static class ConstellationPalette
     {
-        public static readonly Color Background = new Color32(9, 12, 24, 255);
-        public static readonly Color Highlight = new Color32(255, 230, 120, 255);
+        /// <summary>The maps are drawn on a light background. Set by the window before it builds its map.</summary>
+        public static bool IsLight { get; set; }
+
+        public static Color Background => IsLight ? new Color32(243, 245, 250, 255) : new Color32(9, 12, 24, 255);
+
+        /// <summary>The far end of the background: colors go toward it to be read better.</summary>
+        public static Color Ink => IsLight ? Color.black : Color.white;
+
+        public static Color Highlight => ForMap(new Color32(255, 230, 120, 255));
 
         /// <summary>Items selected together on a map.</summary>
-        public static readonly Color Selection = new Color32(90, 170, 255, 255);
-        public static readonly Color Unused = new Color32(239, 71, 111, 255);
+        public static Color Selection => ForMap(new Color32(90, 170, 255, 255));
+        public static Color Unused => ForMap(new Color32(239, 71, 111, 255));
 
         /// <summary>Links that break an architecture rule.</summary>
-        public static readonly Color BrokenRule = new Color32(255, 40, 40, 255);
+        public static Color BrokenRule => ForMap(new Color32(255, 40, 40, 255));
 
         /// <summary>Items of the same assembly as the hovered one, and declared assembly references.</summary>
-        public static readonly Color Assembly = new Color32(255, 159, 67, 255);
+        public static Color Assembly => ForMap(new Color32(255, 159, 67, 255));
 
         private const EdgeKind CodeKinds = EdgeKind.Inherits | EdgeKind.FieldType | EdgeKind.RequiresComponent | EdgeKind.EditorFor;
         private const EdgeKind PrefabKinds = EdgeKind.PrefabInstance | EdgeKind.PrefabVariant;
 
-        public static Color GetNodeColor(NodeKind kind)
+        /// <summary>Results of <see cref="ForMap"/>, asked for each link at each redraw.</summary>
+        private static readonly Dictionary<Color, Color> LightColors = new();
+
+        /// <summary>
+        /// A color chosen for the dark background, as drawn on the current one. On the light one it keeps its hue and gets
+        /// dark enough to be read as text; grays are reversed, so that they stay apart from each other.
+        /// </summary>
+        public static Color ForMap(Color color)
+        {
+            if (!IsLight)
+                return color;
+            if (LightColors.TryGetValue(color, out Color known))
+                return known;
+            Color.RGBToHSV(color, out float hue, out float saturation, out float value);
+            if (saturation < 0.15f)
+                value = 1.1f - value;
+            else
+                saturation = Math.Min(saturation * 1.3f + 0.1f, 1f);
+            Color adapted = Color.HSVToRGB(hue, saturation, value);
+            while (GetContrast(adapted, Background) < 4.5f)
+                adapted = Color.HSVToRGB(hue, saturation, value *= 0.96f);
+            adapted.a = color.a;
+            return LightColors[color] = adapted;
+        }
+
+        /// <summary>Contrast ratio of the WCAG: 1 (same) to 21 (black on white); 4.5 is the least for small text.</summary>
+        public static float GetContrast(Color a, Color b)
+        {
+            double x = Luminance(a), y = Luminance(b);
+            return (float)((Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05));
+
+            static double Luminance(Color c) => 0.2126 * Linear(c.r) + 0.7152 * Linear(c.g) + 0.0722 * Linear(c.b);
+            static double Linear(float v) => v <= 0.04045f ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+        }
+
+        public static Color GetNodeColor(NodeKind kind) => ForMap(GetDarkNodeColor(kind));
+
+        private static Color GetDarkNodeColor(NodeKind kind)
         {
             switch (kind)
             {
@@ -83,7 +127,7 @@ namespace Constellation.Editor.UI
             EdgeKind.DeclaredIn,
         };
 
-        /// <summary>One distinct color per link kind (chosen to stay apart from each other on the dark background).</summary>
+        /// <summary>One distinct color per link kind (chosen to stay apart from each other on the dark background; see <see cref="ForMap"/>).</summary>
         public static Color GetKindColor(EdgeKind kind)
         {
             switch (kind)

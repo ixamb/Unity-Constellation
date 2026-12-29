@@ -166,6 +166,25 @@ namespace Constellation.Editor.UI
 
         // ---------- Global mode ----------
 
+        /// <summary>
+        /// Indexes of the items whose name can be written without covering another item, another name or what is
+        /// <paramref name="taken"/>; the first ones have priority.
+        /// </summary>
+        public static List<int> PickNames(IReadOnlyList<(Rect name, Rect item)> items, IEnumerable<Rect> taken)
+        {
+            List<Rect> used = new(taken);
+            List<int> picked = new();
+            for (int i = 0; i < items.Count; i++)
+            {
+                Rect name = items[i].name;
+                if (used.Any(name.Overlaps) || items.Where((_, other) => other != i).Any(o => name.Overlaps(o.item)))
+                    continue;
+                used.Add(name);
+                picked.Add(i);
+            }
+            return picked;
+        }
+
         /// <summary>World radius of a cluster holding <paramref name="count"/> assets.</summary>
         public static float GetClusterRadius(int count) => 16f + Mathf.Sqrt(count) * 5f;
 
@@ -238,7 +257,7 @@ namespace Constellation.Editor.UI
                     Label = $"{name} ({item.Count})",
                     Tag = item,
                     IsCluster = true,
-                    Color = Color.Lerp(ConstellationPalette.GetNodeColor(dominant), Color.white, 0.25f),
+                    Color = Color.Lerp(ConstellationPalette.GetNodeColor(dominant), ConstellationPalette.Ink, 0.25f),
                     Radius = GetClusterRadius(item.Count),
                     Composition = item.Composition
                         .OrderByDescending(p => p.Value).ThenBy(p => p.Key)
@@ -404,7 +423,7 @@ namespace Constellation.Editor.UI
                 {
                     Id = folder.ItemId,
                     Label = GetGroupName(folder, grouping),
-                    Color = Color.HSVToRGB((hash % 360) / 360f, 0.45f, 0.95f),
+                    Color = ConstellationPalette.ForMap(Color.HSVToRGB((hash % 360) / 360f, 0.45f, 0.95f)),
                     Depth = parent != null ? parent.Depth + 1 : 0,
                     ParentId = parent?.Id,
                     MemberIds = ids,

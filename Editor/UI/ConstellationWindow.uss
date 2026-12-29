@@ -2,6 +2,39 @@
     flex-grow: 1;
 }
 
+/* Goes on under itself when the window is narrow, instead of covering its own buttons. */
+.cst-toolbar {
+    height: auto;
+    min-height: 21px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+.cst-tab {
+    padding-left: 8px;
+    padding-right: 8px;
+    border-bottom-width: 2px;
+    border-bottom-color: rgba(0, 0, 0, 0);
+}
+
+.cst-tab--on {
+    -unity-font-style: bold;
+    border-bottom-color: rgb(90, 160, 255);
+    background-color: rgba(120, 160, 230, 0.18);
+}
+
+.cst-message-action {
+    align-self: flex-start;
+    margin: 0 0 6px 10px;
+    padding: 3px 10px;
+}
+
+/* Under the buttons of the top right corner when both do not fit side by side. */
+.cst-graph--narrow > .cst-graph-info {
+    top: 34px;
+    max-width: 95%;
+}
+
 .cst-toolbar-target {
     flex-grow: 1;
     flex-shrink: 1;
@@ -15,6 +48,10 @@
 }
 
 .cst-status {
+    flex-shrink: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     padding: 2px 6px;
     opacity: 0.7;
     border-top-width: 1px;
@@ -393,8 +430,54 @@
 
 /* ---------- Constellation view ---------- */
 
+/* Colors of what is written over the map; the map itself takes its own from ConstellationPalette. */
 .cst-graph {
     flex-grow: 1;
+    --map-ink-85: rgba(225, 230, 245, 0.85);
+    --map-ink-12: rgba(225, 230, 245, 0.12);
+    --map-ink-55: rgba(225, 230, 245, 0.55);
+    --map-ink-75: rgba(225, 230, 245, 0.75);
+    --map-ink-50: rgba(225, 230, 245, 0.5);
+    --map-ink-10: rgba(225, 230, 245, 0.1);
+    --map-ink-8: rgba(225, 230, 245, 0.08);
+    --map-ink-60: rgba(225, 230, 245, 0.6);
+    --map-ink-25: rgba(225, 230, 245, 0.25);
+    --map-ink-90: rgba(225, 230, 245, 0.9);
+    --map-ink: rgb(225, 230, 245);
+    --map-ink-strong: rgb(240, 242, 250);
+    --map-panel: rgba(9, 12, 24, 0.7);
+    --map-card: rgba(12, 15, 30, 0.9);
+    --map-button: rgba(255, 255, 255, 0.08);
+    --map-button-strong: rgba(255, 255, 255, 0.18);
+    --map-note: rgba(190, 175, 255, 0.8);
+    --map-accent: rgb(255, 230, 120);
+    --map-accent-soft: rgba(255, 230, 120, 0.7);
+}
+
+.cst-graph--light {
+    --map-ink-85: rgba(20, 26, 45, 1);
+    --map-ink-12: rgba(20, 26, 45, 0.12);
+    --map-ink-55: rgba(20, 26, 45, 0.85);
+    --map-ink-75: rgba(20, 26, 45, 1);
+    --map-ink-50: rgba(20, 26, 45, 0.8);
+    --map-ink-10: rgba(20, 26, 45, 0.1);
+    --map-ink-8: rgba(20, 26, 45, 0.08);
+    --map-ink-60: rgba(20, 26, 45, 0.9);
+    --map-ink-25: rgba(20, 26, 45, 0.25);
+    --map-ink-90: rgba(20, 26, 45, 1);
+    --map-ink: rgb(20, 26, 45);
+    --map-ink-strong: rgb(10, 14, 28);
+    --map-panel: rgba(255, 255, 255, 0.8);
+    --map-card: rgba(255, 255, 255, 0.95);
+    --map-button: rgba(20, 26, 45, 0.06);
+    --map-button-strong: rgba(20, 26, 45, 0.2);
+    --map-note: rgb(95, 70, 180);
+    --map-accent: rgb(115, 85, 0);
+    --map-accent-soft: rgb(115, 85, 0);
+}
+
+.cst-graph--light .cst-graph-label {
+    opacity: 1;
 }
 
 .cst-graph-labels {
@@ -444,7 +527,7 @@
     padding: 0;
     margin: 0 4px 0 0;
     border-radius: 2px;
-    color: rgb(240, 240, 250);
+    color: var(--map-ink-strong);
 }
 
 .cst-graph-label--center {
@@ -486,12 +569,12 @@
     left: 6px;
     top: 6px;
     font-size: 10px;
-    color: rgba(225, 230, 245, 0.85);
+    color: var(--map-ink-85);
     white-space: normal;
     max-width: 70%;
     padding: 3px 6px;
     border-radius: 3px;
-    background-color: rgba(9, 12, 24, 0.7);
+    background-color: var(--map-panel);
 }
 
 .cst-graph-info > Label {
@@ -504,9 +587,9 @@
 .cst-graph-info--card {
     padding: 6px 9px 7px 9px;
     border-radius: 5px;
-    background-color: rgba(12, 15, 30, 0.9);
+    background-color: var(--map-card);
     border-width: 1px;
-    border-color: rgba(225, 230, 245, 0.12);
+    border-color: var(--map-ink-12);
     max-width: 380px;
 }
 
@@ -532,7 +615,7 @@
 .cst-card .cst-card-title {
     font-size: 12px;
     -unity-font-style: bold;
-    color: rgb(240, 242, 250);
+    color: var(--map-ink-strong);
     margin-right: 6px;
 }
 
@@ -545,17 +628,17 @@
 
 .cst-card .cst-card-tag--center {
     background-color: rgba(255, 230, 120, 0.2);
-    color: rgb(255, 230, 120);
+    color: var(--map-accent);
 }
 
 .cst-card .cst-card-subtitle {
     font-size: 9px;
-    color: rgba(225, 230, 245, 0.55);
+    color: var(--map-ink-55);
     margin-top: 2px;
 }
 
 .cst-card .cst-card-subtitle--name {
-    color: rgba(225, 230, 245, 0.75);
+    color: var(--map-ink-75);
 }
 
 .cst-card-path-row {
@@ -565,7 +648,7 @@
 
 .cst-card .cst-card-note {
     margin-left: 4px;
-    color: rgba(190, 175, 255, 0.8);
+    color: var(--map-note);
 }
 
 .cst-card-field,
@@ -577,13 +660,13 @@
 
 .cst-card .cst-card-key {
     font-size: 9px;
-    color: rgba(225, 230, 245, 0.5);
+    color: var(--map-ink-50);
     min-width: 52px;
 }
 
 .cst-card .cst-card-value {
     font-size: 10px;
-    color: rgba(225, 230, 245, 0.85);
+    color: var(--map-ink-85);
     flex-shrink: 1;
 }
 
@@ -592,7 +675,7 @@
     margin-top: 6px;
     padding-top: 5px;
     border-top-width: 1px;
-    border-top-color: rgba(225, 230, 245, 0.1);
+    border-top-color: var(--map-ink-10);
 }
 
 .cst-card-stat {
@@ -604,19 +687,19 @@
 .cst-card .cst-card-stat-count {
     font-size: 13px;
     -unity-font-style: bold;
-    color: rgb(240, 242, 250);
+    color: var(--map-ink-strong);
     margin-right: 3px;
 }
 
 .cst-card .cst-card-stat-label {
     font-size: 9px;
-    color: rgba(225, 230, 245, 0.55);
+    color: var(--map-ink-55);
     padding-bottom: 2px;
 }
 
 .cst-card .cst-card-hint {
     font-size: 9px;
-    color: rgba(255, 230, 120, 0.7);
+    color: var(--map-accent-soft);
     margin-top: 1px;
 }
 
@@ -641,7 +724,7 @@
 
 .cst-card .cst-summary--card Label {
     font-size: 10px;
-    color: rgb(225, 235, 225);
+    color: var(--map-ink);
 }
 
 /* Bottom of the map: legend on the left, controls on the right. Left AND right are set so the width is
@@ -684,7 +767,7 @@
 .cst-graph-action.cst-graph-action--on {
     background-color: rgba(255, 230, 120, 0.25);
     border-color: rgba(255, 230, 120, 0.6);
-    color: rgb(255, 230, 120);
+    color: var(--map-accent);
 }
 
 .cst-graph-action.cst-graph-action--on:hover {
@@ -696,9 +779,9 @@
     margin-bottom: 4px;
     padding: 4px 7px;
     border-radius: 4px;
-    background-color: rgba(9, 12, 24, 0.7);
+    background-color: var(--map-panel);
     border-width: 1px;
-    border-color: rgba(225, 230, 245, 0.08);
+    border-color: var(--map-ink-8);
 }
 
 .cst-graph-control {
@@ -710,7 +793,7 @@
 
 .cst-graph-control > .cst-graph-control-action {
     font-size: 9px;
-    color: rgba(225, 230, 245, 0.6);
+    color: var(--map-ink-60);
     padding: 0;
     margin: 0 0 0 6px;
     -unity-text-align: middle-left;
@@ -720,7 +803,7 @@
 .cst-graph-control > .cst-graph-control-key {
     font-size: 8px;
     -unity-font-style: bold;
-    color: rgb(225, 230, 245);
+    color: var(--map-ink);
     padding: 0 4px;
     margin: 0;
     min-width: 14px;
@@ -728,8 +811,8 @@
     border-radius: 3px;
     border-width: 1px;
     border-bottom-width: 2px;
-    border-color: rgba(225, 230, 245, 0.25);
-    background-color: rgba(225, 230, 245, 0.08);
+    border-color: var(--map-ink-25);
+    background-color: var(--map-ink-8);
 }
 
 .cst-graph-legend-row {
@@ -739,7 +822,7 @@
     padding: 2px 6px;
     margin-top: 2px;
     border-radius: 3px;
-    background-color: rgba(9, 12, 24, 0.7);
+    background-color: var(--map-panel);
     max-width: 100%;
 }
 
@@ -751,7 +834,7 @@
 
 .cst-graph-legend-item > Label {
     font-size: 10px;
-    color: rgba(225, 230, 245, 0.75);
+    color: var(--map-ink-75);
     padding: 0;
     margin: 0;
 }
@@ -880,21 +963,21 @@
     align-items: center;
     padding: 2px 4px;
     border-radius: 3px;
-    background-color: rgba(9, 12, 24, 0.7);
+    background-color: var(--map-panel);
 }
 
 .cst-graph-action {
     font-size: 10px;
     margin: 0 0 0 4px;
     padding: 1px 6px;
-    color: rgba(225, 230, 245, 0.9);
-    background-color: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.18);
+    color: var(--map-ink-90);
+    background-color: var(--map-button);
+    border-color: var(--map-button-strong);
     border-radius: 3px;
 }
 
 .cst-graph-action:hover {
-    background-color: rgba(255, 255, 255, 0.18);
+    background-color: var(--map-button-strong);
 }
 
 .cst-graph-action-toggle {
@@ -908,7 +991,7 @@
 
 .cst-graph-action-toggle .unity-toggle__text {
     font-size: 10px;
-    color: rgba(225, 230, 245, 0.9);
+    color: var(--map-ink-90);
     margin-left: 3px;
 }
 
